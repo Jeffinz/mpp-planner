@@ -129,7 +129,8 @@ list คืน 20 แถวต่อหน้า และมี label `จำ�
 
 `scripts/mpp-sync.mjs` (`npm run mpp:sync`) ล็อกอินด้วย `MPP_USER`/`MPP_PASS`
 แล้วดึง mission ทุกประเภท + วันหยุดของปีงบประมาณ เขียน JSON ก้อนเดียวที่
-`backups/mpp/<timestamp>.json`:
+`backups/mpp/<timestamp>.json` และสำเนาที่ `mpp-data.json` ซึ่ง planner
+fetch จากโดเมนเดียวกัน (`js/domain/mpp.js` แปลงเป็นรายวัน):
 
 ```json
 {
@@ -147,6 +148,8 @@ list คืน 20 แถวต่อหน้า และมี label `จำ�
 ```
 
 สคริปต์เรียกเฉพาะ endpoint อ่าน (`*_list`) ไม่เรียก add/edit/del/updt_st
+
+ไฟล์ผลลัพธ์มีชื่อบุคคลจริง จึงถูก gitignore และไม่ควรแชร์หรือ deploy ขึ้นโฮสต์สาธารณะ
 
 ## หมายเหตุและข้อจำกัด
 

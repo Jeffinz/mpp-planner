@@ -6,13 +6,16 @@ import { parseHolidayRows, parseMissionRows, parseRowCount } from "./lib/mpp-par
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
 const MAX_PAGES = 100;
+// The planner fetches this file from its own origin; it is gitignored because it holds names.
+const SERVE_FILE = "mpp-data.json";
 
 function usage() {
   console.log(`Usage: node scripts/mpp-sync.mjs [--year 2570] [--out-dir backups/mpp]
 
 Reads MPP mission lists (ทั้ง 6 ประเภท) and the holiday list for one Thai fiscal year.
 --year is the Thai (BE) year shown in the UI; the API receives it as CE (BE - 543).
-Requires MPP_USER and MPP_PASS in the environment. Writes one JSON file; never changes MPP.`);
+Requires MPP_USER and MPP_PASS in the environment. Writes one archive file in --out-dir
+and mpp-data.json next to the app; never changes MPP.`);
 }
 
 function currentFiscalYear() {
@@ -156,8 +159,11 @@ async function main() {
   const stamp = dump.generatedAt.replace(/[:.]/g, "-");
   const file = `${args.outDir}/${stamp}.json`;
   await mkdir(args.outDir, { recursive: true });
-  await writeFile(file, JSON.stringify(dump, null, 2));
+  const json = JSON.stringify(dump, null, 2);
+  await writeFile(file, json);
+  await writeFile(SERVE_FILE, json);
   console.log(`wrote ${file}`);
+  console.log(`wrote ${SERVE_FILE} (the planner reads this file)`);
 }
 
 main().catch((err) => {
