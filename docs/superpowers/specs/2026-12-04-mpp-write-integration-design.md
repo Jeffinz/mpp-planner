@@ -47,15 +47,15 @@ mpp.sbpac.go.th
 
 ```
 POST /missions            Authorization: Bearer <Firebase ID token>
-body: { type: 1..6, fields: {...}, yr: 2570 }
+body: { type: 1..6, entries: Array<[string, string]> }
 → { status: "success" | "time_out" | "dup_snd" | "duplc" | "error",
     message?, mppId? }
 
-GET  /reference?kind=district&id=..   (proxy อ่าน dropdown จาก api_core)
+GET  /reference/:kind?...   (proxy อ่าน dropdown จาก api_core)
 → JSON array
 ```
 
-- `POST /missions`: Worker login → `GET /mission/mission<N>_add` → ดึง `token` → ประกอบ multipart → `POST /mission/mission<N>_add` → คืน `status` ตามที่ MPP ตอบ
+- `POST /missions`: Worker login → `GET /mission/mission<N>_add` → ดึง `token` → ประกอบ multipart → `POST /api/mission/mission<N>_add` → คืน `status` ตามที่ MPP ตอบ (planner คำนวณ `yr_bg` เองจากวันที่ของงาน จึงไม่ส่ง `yr` แยก)
 - หลังสำเร็จ Worker ดึง list ตามวันที่และหัวข้อเพื่อหา `id`; ถ้าไม่พบ คืน status เฉย ๆ ไม่ถือว่าล้มเหลว
 - CORS: allow เฉพาะ origin `https://jeffinz.github.io` (เบราว์เซอร์ส่ง Origin โดยไม่มี path จึงครอบ `/mpp-planner/` อยู่แล้ว) และ `http://localhost:4173` พร้อม header `Authorization`, `Content-Type`
 

@@ -137,7 +137,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement the client**
 
-Behavior: one login per call; cookie from `Set-Cookie`; `GET /mission/mission<N>_add` then extract `<input ... name="token" value="...">`; build `FormData` from entries plus `token`; post to `/mission/mission<N>_add`; parse JSON `{status}`; on success attempt `GET`-free list lookup with `POST /api/mission/mission<N>_list` filtered by `date_b`/`date_e` equal to the mission date (both formats of the date), match the first row whose `topic` equals the submitted `topic`, and return its `id` as `mppId`; any failure there leaves `mppId` undefined. `parseFormOptions` returns every `<select name=...>` option and every `input[type=checkbox|radio][name]` grouped by name, decoding entities.
+Behavior: one login per call; cookie from `Set-Cookie`; `GET /mission/mission<N>_add` then extract `<input ... name="token" value="...">`; build `FormData` from entries plus `token`; post to `/api/mission/mission<N>_add` (the page at `/mission/mission<N>_add` is the form; `docs/mpp-api.md:51` gives the POST path); parse JSON `{status}`; on success attempt `GET`-free list lookup with `POST /api/mission/mission<N>_list` filtered by `date_b`/`date_e` equal to the mission date (both formats of the date), match the first row whose `topic` equals the submitted `topic`, and return its `id` as `mppId`; any failure there leaves `mppId` undefined. `parseFormOptions` returns every `<select name=...>` option and every `input[type=checkbox|radio][name]` grouped by name, decoding entities.
 
 - [ ] **Step 4: Run the test to verify it passes**
 
