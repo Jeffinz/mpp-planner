@@ -98,7 +98,7 @@ collection ใหม่ `mppProfile` เอกสารเดียว `default`
 | 1 วิเคราะห์เชิงพื้นที่ | `topic`, `type_cnflct_id`, `cnflct_decs`, `type_cnflct_lv_id`, `type_cnflct_lv_decs`, `cnflct_axs[]` (≥1), `type_manage_id`, และตารางผู้มีส่วนได้ส่วนเสีย (เพิ่มแถวได้ ต้องกรอกทุกแถว) |
 | 2 สื่อสาร | `topic`, `num_prtcpnt`, `rslt_act` |
 | 3 ประสานความร่วมมือ | `topic`, `type_vlntr_id`, `type_cprtn_id`, `rslt_act` |
-| 4 สนับสนุน ศอ.ต. | `type_org_id`, `obj_prjct`, `msn_vlntr`, `rslt_act`, `num_prtcpnt` |
+| 4 สนับสนุน ศอ.ต. | `type_org_id`, `prjct_name`, `obj_prjct`, `msn_vlntr`, `rslt_act`, `num_prtcpnt` |
 | 5 จิตอาสา | `type_vlntr_id`, `type_org_id`, `act_name`, `obj_prjct`, `place`, `rslt_act` |
 | 6 ของดีพื้นที่ | `type_org_id`, `topic`, `detail` |
 
@@ -109,7 +109,7 @@ collection ใหม่ `mppProfile` เอกสารเดียว `default`
 
 | มาจากไหน | ฟิลด์ MPP |
 | --- | --- |
-| ฟอร์มงาน | `date_work`, `time_b`, `time_e`, `topic` (จาก `project`) |
+| ฟอร์มงาน | `date_work`, `time_b`, `time_e`, ชื่อเรื่องตามประเภท (`topic` / `prjct_name` / `act_name`) จาก `project` |
 | โปรไฟล์ | `province_id`, `district_id`, `tambon_id`, `mcode`, `spvr_name`, `spvr_pstn`, `type_org_id`, `type_org_list_id`, `type_psn` |
 | คำนวณจากวันที่งาน | `yr_bg` (ปีงบประมาณไทย ต.ค.–ก.ย. แปลงเป็น ค.ศ.) |
 | ส่วน MPP ต่อประเภท | ฟิลด์บรรยายและตัวเลือกที่เหลือตามตาราง |

@@ -43,6 +43,7 @@
   - `formatMppDate(iso: string): string` — `"dd/mm/yyyy"` in BE.
   - `assembleMission({type, task, profile, values}): {entries: Array<[string,string]>, missing: Array<{name,label}>}`.
   - `allowedFieldNames(type: number): Set<string>`.
+  - The task's `project` maps to that type's title field: `1,2,3,6 → topic`, `4 → prjct_name`, `5 → act_name`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -74,7 +75,7 @@ test("assembleMission fills task, profile and per-type values", () => {
     yr_bg: "2027", date_work: "05/11/2569", time_b: "08:30", time_e: "12:00",
     province_id: "94", district_id: "9401", tambon_id: "940101", mcode: "94010101",
     spvr_name: "ผู้รับรอง", spvr_pstn: "ตำแหน่ง", type_org_id: "TO-000001",
-    type_org_list_id: "1", topic: "กิจกรรมทดสอบ",
+    type_org_list_id: "1", prjct_name: "กิจกรรมทดสอบ",
     obj_prjct: "วัตถุประสงค์", msn_vlntr: "ภารกิจ", rslt_act: "ผล", num_prtcpnt: "10",
   });
 });
@@ -98,7 +99,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement `js/domain/mpp-form.js`**
 
-Write the schema for type 4 (and placeholders for 1,2,3,5,6 filled by Task 7) with the required fields recorded in the spec. Profile mapping: `provinceId→province_id`, `districtId→district_id`, `tambonId→tambon_id`, `mcode→mcode`, `supervisorName→spvr_name`, `supervisorPstn→spvr_pstn`, `typeOrgId→type_org_id`, `orgListId→type_org_list_id`. Task mapping: `project→topic`, `date→date_work`, `timeStart→time_b`, `timeEnd→time_e`. Build `entries` in schema order; skip empty values; `missing` lists required fields with empty value (profile names use the friendly label from the schema).
+Write the schema for type 4 (and placeholders for 1,2,3,5,6 filled by Task 7) with the required fields recorded in the spec. Profile mapping: `provinceId→province_id`, `districtId→district_id`, `tambonId→tambon_id`, `mcode→mcode`, `supervisorName→spvr_name`, `supervisorPstn→spvr_pstn`, `typeOrgId→type_org_id`, `orgListId→type_org_list_id`. Task mapping: `project→` the type's title field per the interface above, `date→date_work`, `timeStart→time_b`, `timeEnd→time_e`. Build `entries` in schema order; skip empty values; `missing` lists required fields with empty value (profile names use the friendly label from the schema).
 
 - [ ] **Step 4: Run the test to verify it passes**
 
