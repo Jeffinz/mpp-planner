@@ -10,9 +10,13 @@ import {
   parseRowCount,
 } from "../../scripts/lib/mpp-parse.mjs";
 
-const MISSION_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 1 รายการ</label></div>
-<table><thead><tr class="fw-bold"><th>ลำดับ</th></tr></thead>
-<tbody><tr>
+// Every mission type has its own table headers and no <tbody>; these fixtures copy
+// the real layouts found on 2026-12-04 (mission1 8 columns down to mission6 6 columns).
+const MISSION1_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 1 รายการ</label></div>
+<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>หัวข้อ/ประเภทความขัดแย้ง</th><th>ผู้รับรอง</th><th>ผู้ดำเนินการ</th><th>สถานะ</th><td>Action</td>
+</tr></thead>
+<tr>
   <td class="text-center align-middle">1</td>
   <td class="text-center align-middle">2570</td>
   <td class="text-center align-middle">5 พ.ย. 2569</td>
@@ -33,7 +37,50 @@ const MISSION_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 1
     <a class="btn-shw" href-val="abc123==" data-original-title="รายละเอียด"></a>
     <a href="/mission/mission1_edit?id=abc123==">แก้ไข</a>
   </td>
-</tr></tbody></table>`;
+</tr></table>`;
+
+const MISSION2_FRAGMENT = `<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>ประเด็นสื่อสาร</th><th>ผู้รับรอง</th><th>ผู้ดำเนินการ</th><td>Action</td>
+</tr></thead>
+<tr>
+  <td>1</td><td>2570</td><td>10 พ.ย. 2569</td>
+  <td>จัดเวทีประชุม</td>
+  <td>ผู้รับรองทดสอบ<br><label>ตำแหน่ง</label></td>
+  <td>ผู้ดำเนินการทดสอบ<br><label>10 พ.ย. 2569 09:00:00</label></td>
+  <td><a href="/mission/mission2_edit?id=m2">แก้ไข</a></td>
+</tr></table>`;
+
+const MISSION4_FRAGMENT = `<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>ชื่อโครงการ/กิจกรรม</th><th>จำนวนผู้เข้าร่วม</th><th>ผู้ดำเนินการ</th><td>Action</td>
+</tr></thead>
+<tr>
+  <td>1</td><td>2570</td><td>23 พ.ย. 2569</td>
+  <td>ประชุมคัดเลือกคณะกรรมการหมู่บ้าน</td>
+  <td>50</td>
+  <td>ผู้ดำเนินการทดสอบ<br><label>23 พ.ย. 2569 09:00:00</label></td>
+  <td><a href="/mission/mission4_edit?id=m4">แก้ไข</a></td>
+</tr></table>`;
+
+const MISSION5_FRAGMENT = `<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>ชื่อกิจกรรม</th><th>สถานที่</th><th>ผู้ดำเนินการ</th><td>Action</td>
+</tr></thead>
+<tr>
+  <td>1</td><td>2570</td><td>18 พ.ย. 2569</td>
+  <td>จิตอาสาพัฒนาปรับปรุงภูมิทัศน์</td>
+  <td>ถนนสายหลัก</td>
+  <td>ผู้ดำเนินการทดสอบ<br><label>18 พ.ย. 2569 09:00:00</label></td>
+  <td><a href="/mission/mission5_edit?id=m5">แก้ไข</a></td>
+</tr></table>`;
+
+const MISSION6_FRAGMENT = `<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>ชื่อคลิป</th><th>ผู้ดำเนินการ</th><td>Action</td>
+</tr></thead>
+<tr>
+  <td>1</td><td>2570</td><td>2 ธ.ค. 2569</td>
+  <td>คลิปของดีพื้นที่</td>
+  <td>ผู้ดำเนินการทดสอบ<br><label>2 ธ.ค. 2569 09:00:00</label></td>
+  <td><a href="/mission/mission6_edit?id=m6">แก้ไข</a></td>
+</tr></table>`;
 
 const HOLIDAY_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 3 รายการ</label></div>
 <table><thead><tr><th>ลำดับ</th></tr></thead>
@@ -58,12 +105,12 @@ test("cellText turns <br> into newlines and drops markup", () => {
 });
 
 test("parseRowCount reads the Thai total", () => {
-  assert.equal(parseRowCount(MISSION_FRAGMENT), 1);
+  assert.equal(parseRowCount(MISSION1_FRAGMENT), 1);
   assert.equal(parseRowCount("<div>ไม่มีข้อมูล</div>"), null);
 });
 
-test("parseMissionRows maps every column", () => {
-  const rows = parseMissionRows(MISSION_FRAGMENT);
+test("parseMissionRows maps every mission1 column", () => {
+  const rows = parseMissionRows(MISSION1_FRAGMENT);
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0], {
     seq: 1,
@@ -78,6 +125,33 @@ test("parseMissionRows maps every column", () => {
     status: "อยู่ระหว่างดำเนินการ",
     id: "abc123==",
   });
+});
+
+test("parseMissionRows reads mission2 by its own headers", () => {
+  const [row] = parseMissionRows(MISSION2_FRAGMENT);
+  assert.equal(row.topic, "จัดเวทีประชุม");
+  assert.equal(row.supervisorName, "ผู้รับรองทดสอบ");
+  assert.equal(row.status, "");
+  assert.equal(row.id, "m2");
+});
+
+test("parseMissionRows keeps the participant count for mission4", () => {
+  const [row] = parseMissionRows(MISSION4_FRAGMENT);
+  assert.equal(row.topic, "ประชุมคัดเลือกคณะกรรมการหมู่บ้าน");
+  assert.equal(row.participants, "50");
+  assert.equal(row.status, "");
+});
+
+test("parseMissionRows keeps the place for mission5", () => {
+  const [row] = parseMissionRows(MISSION5_FRAGMENT);
+  assert.equal(row.topic, "จิตอาสาพัฒนาปรับปรุงภูมิทัศน์");
+  assert.equal(row.place, "ถนนสายหลัก");
+});
+
+test("parseMissionRows reads the mission6 title column", () => {
+  const [row] = parseMissionRows(MISSION6_FRAGMENT);
+  assert.equal(row.topic, "คลิปของดีพื้นที่");
+  assert.equal(row.recordedBy, "ผู้ดำเนินการทดสอบ");
 });
 
 test("parseHolidayRows maps date, detail and id", () => {
