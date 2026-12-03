@@ -193,23 +193,25 @@ test("entries naming a field outside the type's whitelist are 400", async () => 
   assert.equal(calls.length, 0);
 });
 
+// One field per type, plus both names each checkbox group repeats.
+const TYPE_ENTRIES = {
+  1: [["topic", "x"], ["cnflct_axs[]", "TX-1"], ["cnflct_axs[]", "TX-2"]],
+  2: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
+  3: [["topic", "x"], ["type_vlntr_id", "TV-1"], ["obj_space", "y"]],
+  4: [["prjct_name", "x"]],
+  5: [["act_name", "x"], ["type_org_list_id", "11"]],
+  6: [["topic", "x"], ["detail", "y"]],
+};
+
 test("every configured type accepts its own fields, repeated checkbox names included", async () => {
-  const { app, calls } = buildApp();
+  for (const [type, entries] of Object.entries(TYPE_ENTRIES)) {
+    const { app, calls } = buildApp();
 
-  const response = await app(
-    postRequest({
-      body: {
-        type: 2,
-        entries: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
-      },
-    })
-  );
+    const response = await app(postRequest({ body: { type: Number(type), entries } }));
 
-  assert.equal(response.status, 200);
-  assert.deepEqual(calls[0].args[0], {
-    type: 2,
-    entries: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
-  });
+    assert.equal(response.status, 200, `type ${type}`);
+    assert.deepEqual(calls[0].args[0], { type: Number(type), entries }, `type ${type}`);
+  }
 });
 
 test("a non-JSON body is 400, never 500", async () => {

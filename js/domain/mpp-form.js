@@ -22,7 +22,8 @@ const SIGNOFF_FIELDS = [
 ];
 
 // Field names for each mission type's form, as MPP's add page expects them.
-// Entries follow the order of that page's add form; labels are the form's own Thai text.
+// Field order follows each add form, except type 4, whose sign-off block comes before its
+// project fields. Labels are the form's own Thai text.
 export const MPP_FIELD_SCHEMA = {
   1: [
     ...SCHEDULE_FIELDS,
@@ -43,6 +44,9 @@ export const MPP_FIELD_SCHEMA = {
     { name: "cmm_gdln_id[]", label: "แนวทางการสื่อสาร", kind: "checkboxes", required: true, options: "form" },
     { name: "resolve_issue", label: "ระบุการสื่อสารเพื่อแก้ไข", kind: "textarea", required: false },
     { name: "cmm_id[]", label: "ช่องทางการสื่อสาร", kind: "checkboxes", required: false, options: "form" },
+    // MPP requires both when a guideline asks for a referral; the schema cannot say "conditional".
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: false },
+    { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
   ],
@@ -51,6 +55,14 @@ export const MPP_FIELD_SCHEMA = {
     { name: "topic", label: "หัวข้อ/กิจกรรมประสานความมือ", kind: "text", required: true },
     { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
     { name: "type_cprtn_id", label: "ประสานความร่วมมือ", kind: "select", required: true, options: "form" },
+    // Each cooperation type requires its own block; both ship optional for the user to fill.
+    { name: "obj_space", label: "วัตถุประสงค์", kind: "textarea", required: false },
+    { name: "trgt_space", label: "กลุ่มเป้าหมาย", kind: "textarea", required: false },
+    { name: "prtcpnt_space", label: "จำนวนผู้เข้าร่วม", kind: "number", required: false },
+    { name: "obj_cprtn", label: "วัตถุประสงค์", kind: "textarea", required: false },
+    { name: "prtnr_id", label: "ภาคีเครือข่าย", kind: "text", required: false },
+    { name: "trgt_cprtn", label: "กลุ่มเป้าหมาย", kind: "textarea", required: false },
+    { name: "prtcpnt_cprtn", label: "จำนวนผู้เข้าร่วม", kind: "number", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
   ],
@@ -69,6 +81,7 @@ export const MPP_FIELD_SCHEMA = {
     ...SCHEDULE_FIELDS,
     { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
+    { name: "type_org_list_id", label: "หน่วยงาน", kind: "text", required: false },
     { name: "act_name", label: "ชื่อกิจกรรม", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์กิจกรรม", kind: "textarea", required: true },
     { name: "place", label: "สถานที่", kind: "text", required: true },
@@ -78,6 +91,7 @@ export const MPP_FIELD_SCHEMA = {
   6: [
     ...SCHEDULE_FIELDS,
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
+    { name: "type_org_list_id", label: "หน่วยงาน", kind: "text", required: false },
     { name: "topic", label: "ชื่อคลิป", kind: "text", required: true },
     { name: "detail", label: "รายละเอียดโดยสังเขป", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,

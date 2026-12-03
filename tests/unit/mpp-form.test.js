@@ -16,17 +16,23 @@ const SCHEDULE = ["yr_bg", "date_work", "time_b", "time_e",
   "province_id", "district_id", "tambon_id", "mcode"];
 const SIGNOFF = ["spvr_name", "spvr_pstn"];
 
+// Fields each cooperation type adds to mission 3, in the order its add form shows them.
+const COOPERATION_FIELDS = [
+  "obj_space", "trgt_space", "prtcpnt_space", "obj_cprtn", "prtnr_id", "trgt_cprtn", "prtcpnt_cprtn",
+];
+
 // Field names in the order MPP's own add form lays them out, checked against the
 // captured /mission/mission<N>_add pages.
 const SCHEMA_ORDER = {
   1: [...SCHEDULE, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
   2: [...SCHEDULE, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
+    "type_org_id", "frwd_dt", "rslt_act", ...SIGNOFF],
+  3: [...SCHEDULE, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
     "rslt_act", ...SIGNOFF],
-  3: [...SCHEDULE, "topic", "type_vlntr_id", "type_cprtn_id", "rslt_act", ...SIGNOFF],
-  5: [...SCHEDULE, "type_vlntr_id", "type_org_id", "act_name", "obj_prjct", "place", "rslt_act",
-    ...SIGNOFF],
-  6: [...SCHEDULE, "type_org_id", "topic", "detail", ...SIGNOFF],
+  5: [...SCHEDULE, "type_vlntr_id", "type_org_id", "type_org_list_id", "act_name", "obj_prjct",
+    "place", "rslt_act", ...SIGNOFF],
+  6: [...SCHEDULE, "type_org_id", "type_org_list_id", "topic", "detail", ...SIGNOFF],
 };
 
 // Required fields per type, as the add form's validator config marks them.
@@ -93,7 +99,17 @@ test("every mission type requires the fields its add form marks required", () =>
 });
 
 test("fields MPP only requires in some cases stay optional", () => {
-  for (const [type, name] of [[1, "cnflct_othr"], [2, "cmm_id[]"], [2, "resolve_issue"]]) {
+  const conditional = [
+    [1, "cnflct_othr"],
+    [2, "cmm_id[]"],
+    [2, "resolve_issue"],
+    [2, "type_org_id"],
+    [2, "frwd_dt"],
+    ...COOPERATION_FIELDS.map((name) => [3, name]),
+    [5, "type_org_list_id"],
+    [6, "type_org_list_id"],
+  ];
+  for (const [type, name] of conditional) {
     assert.ok(allowedFieldNames(type).has(name), `type ${type} should allow ${name}`);
     const { missing } = assembleMission({ type });
     assert.ok(!missing.some((field) => field.name === name), `type ${type} should not require ${name}`);
@@ -161,6 +177,7 @@ test("types 5 and 6 take the org and title from the profile and task", () => {
   const profile = {
     provinceId: "94", districtId: "9401", tambonId: "940101", mcode: "94010101",
     supervisorName: "ผู้รับรอง", supervisorPstn: "ตำแหน่ง", typeOrgId: "TO-000001",
+    orgListId: "11",
   };
   const type5 = assembleMission({
     type: 5, task, profile,
@@ -170,14 +187,55 @@ test("types 5 and 6 take the org and title from the profile and task", () => {
   assert.deepEqual(Object.fromEntries(type5.entries), {
     yr_bg: "2027", date_work: "05/11/2569", time_b: "08:30", time_e: "12:00",
     province_id: "94", district_id: "9401", tambon_id: "940101", mcode: "94010101",
-    type_vlntr_id: "TV-000001", type_org_id: "TO-000001", act_name: "ชื่อกิจกรรม",
-    obj_prjct: "วัตถุประสงค์", place: "สถานที่", rslt_act: "ผล",
+    type_vlntr_id: "TV-000001", type_org_id: "TO-000001", type_org_list_id: "11",
+    act_name: "ชื่อกิจกรรม", obj_prjct: "วัตถุประสงค์", place: "สถานที่", rslt_act: "ผล",
     spvr_name: "ผู้รับรอง", spvr_pstn: "ตำแหน่ง",
   });
   const type6 = assembleMission({ type: 6, task, profile, values: { detail: "รายละเอียด" } });
   assert.deepEqual(type6.missing, []);
   assert.equal(Object.fromEntries(type6.entries).topic, "ชื่อกิจกรรม");
   assert.equal(Object.fromEntries(type6.entries).detail, "รายละเอียด");
+  assert.equal(Object.fromEntries(type6.entries).type_org_list_id, "11");
+});
+
+test("type 3 sends the cooperation details the chosen type needs", () => {
+  const { entries, missing } = assembleMission({
+    type: 3,
+    values: {
+      topic: "กิจกรรมประสาน",
+      type_vlntr_id: "TV-000001",
+      type_cprtn_id: "TC-000001",
+      obj_space: "วัตถุประสงค์พื้นที่",
+      trgt_space: "กลุ่มเป้าหมายพื้นที่",
+      prtcpnt_space: "20",
+      obj_cprtn: "วัตถุประสงค์ความร่วมมือ",
+      prtnr_id: "PR-000001",
+      trgt_cprtn: "กลุ่มเป้าหมายความร่วมมือ",
+      prtcpnt_cprtn: "15",
+      rslt_act: "ผล",
+    },
+  });
+  assert.ok(!missing.some((field) => COOPERATION_FIELDS.includes(field.name)));
+  assert.deepEqual(entries.filter(([name]) => COOPERATION_FIELDS.includes(name)), [
+    ["obj_space", "วัตถุประสงค์พื้นที่"],
+    ["trgt_space", "กลุ่มเป้าหมายพื้นที่"],
+    ["prtcpnt_space", "20"],
+    ["obj_cprtn", "วัตถุประสงค์ความร่วมมือ"],
+    ["prtnr_id", "PR-000001"],
+    ["trgt_cprtn", "กลุ่มเป้าหมายความร่วมมือ"],
+    ["prtcpnt_cprtn", "15"],
+  ]);
+});
+
+test("type 2 sends the forwarding detail and the org the profile supplies", () => {
+  const { entries } = assembleMission({
+    type: 2,
+    profile: { typeOrgId: "TO-000002" },
+    values: { frwd_dt: "ส่งต่อให้ อบต." },
+  });
+  const sent = Object.fromEntries(entries);
+  assert.equal(sent.frwd_dt, "ส่งต่อให้ อบต.");
+  assert.equal(sent.type_org_id, "TO-000002");
 });
 
 test("autoFieldNames holds the title, schedule and profile fields for every type", () => {
