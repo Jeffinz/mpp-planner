@@ -43,6 +43,7 @@ npx http-server -p 4173 -s -c-1
 
 - `npm run check` รัน lint และ unit test ต้องผ่านก่อน commit
 - `npm run backup` ดึงข้อมูลทุก collection เก็บเป็น JSON ใน `backups/` (ไม่เข้า git) ควรรันก่อนแก้ Security Rules หรือโครงสร้างข้อมูล
+- `npm run mpp:sync` ดึงภารกิจและวันหยุดจาก MPP แบบอ่านอย่างเดียว เก็บที่ `backups/mpp/` ต้องมี `MPP_USER` และ `MPP_PASS` ใน environment — สรุป API อยู่ที่ `docs/mpp-api.md`
 - กฎของปฏิทินอยู่ใน `js/domain/` และไม่แตะ DOM หรือ Firestore จึงทดสอบได้ด้วย `node --test`
 
 ## ข้อควรทราบด้านความปลอดภัย

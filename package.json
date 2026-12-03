@@ -8,7 +8,8 @@
     "test:e2e": "sh scripts/test-e2e",
     "test:rules": "sh scripts/test-rules",
     "check": "sh scripts/check",
-    "backup": "node scripts/backup.mjs"
+    "backup": "node scripts/backup.mjs",
+    "mpp:sync": "node scripts/mpp-sync.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
