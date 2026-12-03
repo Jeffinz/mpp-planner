@@ -1,6 +1,8 @@
 // ABOUTME: Shared MPP form schema and the mission assembly from planner task, profile and values.
 // ABOUTME: Pure domain code for the browser app and the Worker; no DOM, no network.
 
+import { formatThaiInput } from "./calendar.js";
+
 // Field names for each mission type's form, as MPP's add page expects them.
 // Types 1, 2, 3, 5 and 6 stay empty until their fields are verified against the real forms.
 export const MPP_FIELD_SCHEMA = {
@@ -58,21 +60,24 @@ function text(value) {
 
 /**
  * Returns the CE year of the Thai fiscal year (October to September) holding an ISO date.
- * MPP's `yr_bg` is that year: a date in Oct–Dec belongs to the next BE year, so 2026-11-05 is 2027.
+ * MPP's `yr_bg` is that year: a date in Oct–Dec belongs to the next fiscal year.
+ * @returns {number|null} the CE fiscal year, or null when the date is unreadable.
  */
 export function fiscalYear(iso) {
   const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(text(iso));
   if (!match) return null;
-  const be = Number(match[1]) + 543;
-  const month = Number(match[2]);
-  return (month >= 10 ? be + 1 : be) - 543;
+  return Number(match[2]) >= 10 ? Number(match[1]) + 1 : Number(match[1]);
 }
 
 /** Formats an ISO date as MPP's Buddhist-era "dd/mm/yyyy", or "" for an unreadable date. */
 export function formatMppDate(iso) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(iso));
-  if (!match) return "";
-  return `${match[3]}/${match[2]}/${Number(match[1]) + 543}`;
+  const value = text(iso);
+  if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(value)) return "";
+  return formatThaiInput(value);
+}
+
+function fieldsOf(type) {
+  return Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
 }
 
 function fieldValue(name, { type, task, profile, values }) {
@@ -96,7 +101,7 @@ function fieldValue(name, { type, task, profile, values }) {
 export function assembleMission({ type, task = {}, profile = {}, values = {} }) {
   const entries = [];
   const missing = [];
-  for (const field of MPP_FIELD_SCHEMA[type] ?? []) {
+  for (const field of fieldsOf(type)) {
     const value = fieldValue(field.name, { type, task, profile, values });
     if (value === "") {
       if (field.required) missing.push({ name: field.name, label: field.label });
@@ -109,5 +114,5 @@ export function assembleMission({ type, task = {}, profile = {}, values = {} }) 
 
 /** Field names a mission of this type may submit, for the relay's whitelist. */
 export function allowedFieldNames(type) {
-  return new Set((MPP_FIELD_SCHEMA[type] ?? []).map((field) => field.name));
+  return new Set(fieldsOf(type).map((field) => field.name));
 }
