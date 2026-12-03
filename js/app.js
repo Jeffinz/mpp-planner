@@ -1013,14 +1013,6 @@ async function saveProfile() {
 
 // ---------- MPP send ----------
 
-const MPP_TYPE_LABELS = {
-  1: "วิเคราะห์ความขัดแย้ง",
-  2: "พัฒนาคน/ทีม",
-  3: "กิจกรรมจิตอาสา",
-  4: "โครงการ/ภารกิจ",
-  5: "เผยแพร่ประชาสัมพันธ์",
-  6: "อื่น ๆ",
-};
 const MPP_DEFAULT_TYPE = 4;
 const MPP_STATUS_TEXT = {
   sent: "ส่งเข้า MPP แล้ว",
@@ -1060,7 +1052,8 @@ function showMppMessage(message) {
 function populateMppTypes() {
   const select = $("task-mpp-type");
   select.replaceChildren();
-  for (const [value, label] of Object.entries(MPP_TYPE_LABELS)) {
+  // The picker speaks MPP's own categories, so the chosen number always matches the label.
+  for (const [value, label] of Object.entries(MPP_TYPES)) {
     select.append(el("option", { value }, label));
   }
   select.value = String(MPP_DEFAULT_TYPE);

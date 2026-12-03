@@ -2,6 +2,7 @@
 // ABOUTME: The relay is stubbed, so no live MPP request or real credential is used.
 import { test, expect } from "@playwright/test";
 import { resetEmulators, signInAsOwner, stubRelay } from "./helpers.js";
+import { MPP_TYPES } from "../../js/domain/mpp.js";
 
 // Option shapes are stand-ins: Task 7 verifies the live relay response keys.
 const FORM = {
@@ -192,6 +193,16 @@ test("(e) opening a sent task shows its values and does not resend on edit", asy
   await expect(
     page.locator(".calendar .badge.mpp-sent", { hasText: "งานส่งแล้ว แก้ไข" }),
   ).toBeVisible();
+});
+
+test("the type picker lists MPP's own mission categories", async ({ page }) => {
+  await stubRelay(page, {});
+  await openTaskModal(page);
+
+  const options = page.locator("#task-mpp-type option");
+  await expect(options).toHaveCount(Object.keys(MPP_TYPES).length);
+  expect(await options.evaluateAll((nodes) => nodes.map((node) => [node.value, node.textContent])))
+    .toEqual(Object.entries(MPP_TYPES));
 });
 
 test("the MPP section is disabled with a profile link when no profile exists", async ({ page }) => {
