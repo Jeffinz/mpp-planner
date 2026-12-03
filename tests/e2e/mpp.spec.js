@@ -8,6 +8,9 @@ const DUMP = {
   year: 2570,
   apiYear: 2027,
   holidays: [{ seq: 1, holidayDate: "26/11/2569", detail: "วันหยุดทดสอบ", id: "h1" }],
+  development: [
+    { seq: 1, year: 2570, title: "อบรมทดสอบ", category: "อบรม", date: "12 พ.ย. 2569", id: "dv1" },
+  ],
   missions: {
     mission1: [
       {
@@ -30,12 +33,15 @@ test.beforeEach(async ({ page }) => {
   await signInAsOwner(page);
 });
 
-test("shows MPP missions and holidays on the calendar", async ({ page }) => {
+test("shows MPP missions, holidays and self-development on the calendar", async ({ page }) => {
   await expect(
     page.locator(".calendar .mpp-item", { hasText: "ทดสอบภารกิจ" }),
   ).toBeVisible();
   await expect(
     page.locator(".calendar .mpp-item.holiday", { hasText: "วันหยุดทดสอบ" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".calendar .mpp-item", { hasText: "อบรมทดสอบ" }),
   ).toBeVisible();
 });
 

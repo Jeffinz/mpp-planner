@@ -102,6 +102,18 @@ POST /api/mission/holiday_del     id
 GET  /mission/holiday_edit?id=<id>
 ```
 
+### การพัฒนาตนเอง
+
+```
+POST /api/devlp/devslf_list    dev_type_id, dev_name, yr_bg, page
+POST /api/devlp/devslf_del     id
+GET  /devlp/devslf_list        หน้าเว็บ (HTML เต็ม)
+GET  /devlp/devslf_edit?id=<id> หน้าฟอร์มแก้ไข
+```
+
+คอลัมน์: ลำดับ, ปีงบประมาณ, ชื่อหลักสูตร/กิจกรรม, ประเภทการพัฒนา, วันที่, Action
+`yr_bg` เป็น ค.ศ. เหมือน mission (2570 → 2027)
+
 ### ข้อมูลอ้างอิง
 
 ```
@@ -133,7 +145,7 @@ list คืน 20 แถวต่อหน้า และมี label `จำ�
 ## สคริปต์ที่มีในโปรเจ็ค
 
 `scripts/mpp-sync.mjs` (`npm run mpp:sync`) ล็อกอินด้วย `MPP_USER`/`MPP_PASS`
-แล้วดึง mission ทุกประเภท + วันหยุดของปีงบประมาณ เขียน JSON ก้อนเดียวที่
+แล้วดึง mission ทุกประเภท + วันหยุด + การพัฒนาตนเองของปีงบประมาณ เขียน JSON ก้อนเดียวที่
 `backups/mpp/<timestamp>.json` และสำเนาที่ `mpp-data.json` ซึ่ง planner
 fetch จากโดเมนเดียวกัน (`js/domain/mpp.js` แปลงเป็นรายวัน):
 
@@ -144,6 +156,8 @@ fetch จากโดเมนเดียวกัน (`js/domain/mpp.js` แ�
   "year": 2570,
   "apiYear": 2027,
   "holidays": [{ "seq": 1, "holidayDate": "27/12/2569", "detail": "วันหยุด", "id": "..." }],
+  "development": [{ "seq": 1, "year": 2570, "title": "ชื่อหลักสูตร", "category": "อบรม",
+                    "date": "24 พ.ย. 2569", "id": "..." }],
   "missions": {
     "mission1": [{ "seq": 1, "year": 2570, "workDate": "5 พ.ย. 2569", "topic": "...",
                    "conflictType": "...", "supervisorName": "...", "supervisorPosition": "...",

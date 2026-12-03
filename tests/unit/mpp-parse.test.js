@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   cellText,
   decodeEntities,
+  parseDevelopmentRows,
   parseHolidayRows,
   parseMissionRows,
   parseRowCount,
@@ -82,6 +83,19 @@ const MISSION6_FRAGMENT = `<table><thead><tr class="fw-bold bg-gray-100">
   <td><a href="/mission/mission6_edit?id=m6">แก้ไข</a></td>
 </tr></table>`;
 
+const DEVELOPMENT_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 1 รายการ</label></div>
+<table><thead><tr class="fw-bold bg-gray-100">
+<th>ลำดับ</th><th>ปีงบประมาณ</th><th>ชื่อหลักสูตร/กิจกรรม</th><th>ประเภทการพัฒนา</th><th>วันที่</th><td>Action</td>
+</tr></thead>
+<tr>
+  <td class="text-center">1</td>
+  <td class="text-center">2570</td>
+  <td style="max-width: 300px;" class="text-truncate">อบรมทดสอบ</td>
+  <td class="text-center">อบรม</td>
+  <td class="text-center">24 พ.ย. 2569</td>
+  <td class="text-center"><a href="/devlp/devslf_edit?id=dv1">แก้ไข</a></td>
+</tr></table>`;
+
 const HOLIDAY_FRAGMENT = `<div class="w-100 text-right"><label>จำนวน 3 รายการ</label></div>
 <table><thead><tr><th>ลำดับ</th></tr></thead>
 <tbody><tr>
@@ -152,6 +166,20 @@ test("parseMissionRows reads the mission6 title column", () => {
   const [row] = parseMissionRows(MISSION6_FRAGMENT);
   assert.equal(row.topic, "คลิปของดีพื้นที่");
   assert.equal(row.recordedBy, "ผู้ดำเนินการทดสอบ");
+});
+
+test("parseDevelopmentRows reads the self-development list", () => {
+  const rows = parseDevelopmentRows(DEVELOPMENT_FRAGMENT);
+  assert.deepEqual(rows, [
+    {
+      seq: 1,
+      year: 2570,
+      title: "อบรมทดสอบ",
+      category: "อบรม",
+      date: "24 พ.ย. 2569",
+      id: "dv1",
+    },
+  ]);
 });
 
 test("parseHolidayRows maps date, detail and id", () => {

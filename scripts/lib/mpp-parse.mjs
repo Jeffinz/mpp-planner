@@ -123,6 +123,35 @@ export function parseMissionRows(html) {
   return rows;
 }
 
+/**
+ * Self-development rows (api/devlp/devslf_list).
+ * Columns: ลำดับ, ปีงบประมาณ, ชื่อหลักสูตร/กิจกรรม, ประเภทการพัฒนา, วันที่, Action.
+ */
+export function parseDevelopmentRows(html) {
+  const headers = headerCells(html);
+  if (headers.length === 0) return [];
+  const at = (name) => headers.indexOf(name);
+  const titleIndex = at("ชื่อหลักสูตร/กิจกรรม");
+  const categoryIndex = at("ประเภทการพัฒนา");
+  const dateIndex = at("วันที่");
+  const pick = (cols, index) => (index >= 0 ? cols[index] ?? "" : "");
+
+  const rows = [];
+  for (const rowHtml of bodyRows(html)) {
+    const cols = cells(rowHtml);
+    if (cols.length < 3) continue;
+    rows.push({
+      seq: Number.parseInt(cols[0], 10),
+      year: Number.parseInt(cols[1], 10),
+      title: pick(cols, titleIndex),
+      category: pick(cols, categoryIndex),
+      date: pick(cols, dateIndex),
+      id: rowId(rowHtml),
+    });
+  }
+  return rows;
+}
+
 /** Holiday list rows: ลำดับ, วันหยุด, รายละเอียด, Action. */
 export function parseHolidayRows(html) {
   const rows = [];

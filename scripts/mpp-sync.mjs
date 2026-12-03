@@ -1,7 +1,12 @@
 // ABOUTME: Read-only pull of MPP (mpp.sbpac.go.th) mission and holiday lists into a JSON file.
 // ABOUTME: Signs in with MPP_USER/MPP_PASS, never writes to MPP, and prints only counts.
 import { mkdir, writeFile } from "node:fs/promises";
-import { parseHolidayRows, parseMissionRows, parseRowCount } from "./lib/mpp-parse.mjs";
+import {
+  parseDevelopmentRows,
+  parseHolidayRows,
+  parseMissionRows,
+  parseRowCount,
+} from "./lib/mpp-parse.mjs";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -133,6 +138,7 @@ async function main() {
     year: beYear,
     apiYear,
     holidays: [],
+    development: [],
     missions: {},
   };
 
@@ -155,6 +161,15 @@ async function main() {
     dump.missions[`mission${type}`] = rows;
     console.log(`mission${type}: ${rows.length}`);
   }
+
+  // Self-development is its own MPP section ("การพัฒนาตนเอง"), outside the six missions.
+  dump.development = await readAllPages(
+    cookie,
+    "/api/devlp/devslf_list",
+    { dev_type_id: "", dev_name: "", yr_bg: apiYear },
+    parseDevelopmentRows
+  );
+  console.log(`development: ${dump.development.length}`);
 
   const stamp = dump.generatedAt.replace(/[:.]/g, "-");
   const file = `${args.outDir}/${stamp}.json`;
