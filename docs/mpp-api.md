@@ -1,0 +1,162 @@
+# MPP API — สรุปที่ตรวจพบ
+
+ระบบ: **Matuphumi Peace Platform (MPP)** — `https://mpp.sbpac.go.th/`
+สแตก: Apache + PHP (session cookie ชื่อ `MPP`), frontend Metronic + jQuery
+ตรวจเมื่อ 2026-12-03 จากหน้าเว็บจริงด้วยบัญชี role `บัณฑิตอาสา`
+
+ทั้งหมดเป็นข้อสังเกตจากการใช้งานจริง ไม่ใช่เอกสารทางการของ ศอ.บต.
+
+## การยืนยันตัวตน
+
+```
+POST /api/login/check_login
+Content-Type: application/x-www-form-urlencoded
+
+user=<ชื่อผู้ใช้>&pass=<รหัสผ่าน>
+```
+
+ตอบ JSON `{"status":"success"}` และตั้ง cookie `MPP=<session>` — ไม่มี header
+`Access-Control-Allow-Origin` ทุก response จึงเรียกจาก origin อื่นด้วย `fetch` ในเบราว์เซอร์ไม่ได้
+
+- ชื่อผู้ใช้ถูกแปลงเป็นตัวพิมพ์เล็กฝั่ง client ก่อนส่ง
+- เมื่อ session หมดอายุ endpoint ที่คืน JSON จะตอบ `{"status":"time_out"}`
+- `POST /api/login/logout` ออกจากระบบ (พบใน `js_script/home/home.js`)
+
+## รูปแบบ response
+
+| แบบ | ใช้กับ | หมายเหตุ |
+| --- | --- | --- |
+| HTML fragment | endpoint `*_list`, `ds_vlntr` | เป็นตาราง/การ์ดที่หน้าเว็บยัดลง `#show_data` ตรง ๆ |
+| JSON `{status}` | endpoint add/edit/del/updt_st | ค่าที่พบ: `success`, `time_out`, `dup_snd`, `duplc` |
+| JSON array | `api_core/*` | ใช้เติม dropdown |
+
+ทุก request ของหน้าเว็บส่ง `X-Requested-With: XMLHttpRequest` และ `Content-Type: application/x-www-form-urlencoded`
+(ยกเว้น add/edit ที่ส่ง `multipart/form-data` เพราะมีไฟล์แนบ)
+
+## Endpoint ที่พบ
+
+### Dashboard
+
+```
+POST /api/home/ds_vlntr     yr_bg
+```
+
+คืน HTML การ์ดสรุป + กราฟ (Highcharts) ของปีงบประมาณที่เลือก
+
+### ภารกิจ — 6 ประเภท
+
+```
+POST /api/mission/mission<N>_list     N = 1..6
+     yr_bg, topic, province_id, district_id, tambon_id, date_b, date_e, page
+POST /api/mission/mission<N>_add      multipart/form-data
+POST /api/mission/mission<N>_edit     multipart/form-data
+POST /api/mission/mission<N>_del      id
+POST /api/mission/mission_updt_st     id, msn_st = Y | N
+GET  /iframe/mission/mission<N>_dt?id=<id>
+GET  /preview/mission<N>_excel?export=excel&yr_bg=..&topic=..&province_id=..&district_id=..&tambon_id=..&date_b=..&date_e=..
+GET  /mission/mission<N>_list         หน้าเว็บ (HTML เต็ม)
+GET  /mission/mission<N>_add          หน้าฟอร์ม
+GET  /mission/mission<N>_edit?id=<id> หน้าฟอร์มแก้ไข
+```
+
+ประเภทที่เห็นในเมนู: 1 การวิเคราะห์เชิงพื้นที่, 2 สื่อสารและสร้างความเข้าใจ,
+3 ประสานความร่วมมือ, 4 สนับสนุน ศอ.บต., 5 จิตอาสา, 6 ของดีพื้นที่ จชต.
+
+`mission_updt_st` ใช้ปุ่ม "ผลการดำเนินการ": `Y` = จบภารกิจ, `N` = อยู่ระหว่างดำเนินการ
+
+### ฟิลด์ฟอร์มภารกิจประเภท 1
+
+ตรวจจาก `js_script/mission/mission1_add.js` (validator + FormData):
+
+| ฟิลด์ | ชนิด / ข้อกำหนด |
+| --- | --- |
+| `yr_bg` | ปีงบประมาณ (พ.ศ.) |
+| `date_work` | วันที่ปฏิบัติงาน |
+| `time_b`, `time_e` | เวลาไป / กลับ |
+| `province_id`, `district_id`, `tambon_id` | จังหวัด / อำเภอ / ตำบล |
+| `mcode` | รหัสหมู่บ้าน (มาจาก `api_core/get_moo`) |
+| `topic` | หัวข้อการวิเคราะห์ |
+| `type_cnflct_id` | ประเภทความขัดแย้ง (ต้องมี `cnflct_othr` เมื่อเลือก `TF-000006`) |
+| `cnflct_decs` | บรรยายปัญหาที่พบ |
+| `type_cnflct_lv_id` | ระดับความรุนแรง |
+| `type_cnflct_lv_decs` | บรรยายระดับความรุนแรง |
+| `cnflct_axs[]` | ระนาบความขัดแย้ง ≥ 1 ค่า |
+| `type_manage_id` | ศักยภาพ/ทางเลือกในการจัดการ |
+| `file_attch` | PDF เท่านั้น ≤ 60 MB |
+| `spvr_name`, `spvr_pstn` | ผู้รับรอง + ตำแหน่ง |
+| `latitude`, `longitude` | เติมอัตโนมัติจากตำบล เลือกผ่านแผนที่ได้ |
+
+ประเภท 2 เรียก `api_core/get_org_list` และ `api/mission/get_msn1` เพิ่ม;
+ประเภท 5 เรียก `api_core/get_org_list`
+
+### วันหยุด
+
+```
+POST /api/mission/holiday_list    yr, holiday_dt, page
+POST /api/mission/holiday_del     id
+GET  /mission/holiday_edit?id=<id>
+```
+
+### ข้อมูลอ้างอิง
+
+```
+POST /api/api_core/list_topic     q            → JSON array (autocomplete หัวข้อ)
+POST /api/api_core/get_district   id           → [{district_id, district_name_thai}]
+POST /api/api_core/get_tambon     id           → [{tambon_id, tambon_name_thai, lat, lng}]
+POST /api/api_core/get_moo        id           → หมู่บ้านของตำบล
+POST /api/api_core/get_org_list   id           → หน่วยงาน
+POST /api/api_core/get_type_psn   ?            → ประเภทบุคลากร
+```
+
+## การแบ่งหน้า
+
+list คืน 20 แถวต่อหน้า และมี label `จำนวน N รายการ` อยู่บน fragment
+ตัวเลือกหน้าเป็น `<a class="page" href-val="2">` (หน้าแรกเป็น `class="... active ..."`
+และไม่มี class `page`) — ตัวเลขใน `href-val` คือค่า `page` ที่ต้องส่งรอบถัดไป
+
+## ปีงบประมาณ
+
+`yr_bg` ของ mission list ต้องเป็น **ค.ศ.** ไม่ใช่ พ.ศ. ทั้งที่หน้าเว็บแสดง พ.ศ.
+
+- UI แสดง `2570` → ส่ง `yr_bg=2027` (ลิงก์ Excel export ในหน้า list ยืนยันค่านี้)
+- ส่ง `2570` ตรง ๆ จะได้ 0 แถว
+- ปัจจุบันปีงบประมาณไทยเริ่มตุลาคม
+
+`holiday_list` ใช้ `yr` เป็น ค.ศ. ของวันหยุด; ส่งปีที่ไม่มีข้อมูลจะได้ 0 แถว
+ส่งค่าว่างจะได้ทั้งหมด — `scripts/mpp-sync.mjs` จึงไม่ส่ง `yr`
+
+## สคริปต์ที่มีในโปรเจ็ค
+
+`scripts/mpp-sync.mjs` (`npm run mpp:sync`) ล็อกอินด้วย `MPP_USER`/`MPP_PASS`
+แล้วดึง mission ทุกประเภท + วันหยุดของปีงบประมาณ เขียน JSON ก้อนเดียวที่
+`backups/mpp/<timestamp>.json`:
+
+```json
+{
+  "generatedAt": "...",
+  "baseUrl": "https://mpp.sbpac.go.th",
+  "year": 2570,
+  "apiYear": 2027,
+  "holidays": [{ "seq": 1, "holidayDate": "27/12/2569", "detail": "วันหยุด", "id": "..." }],
+  "missions": {
+    "mission1": [{ "seq": 1, "year": 2570, "workDate": "5 พ.ย. 2569", "topic": "...",
+                   "conflictType": "...", "supervisorName": "...", "supervisorPosition": "...",
+                   "recordedBy": "...", "recordedAt": "...", "status": "...", "id": "..." }]
+  }
+}
+```
+
+สคริปต์เรียกเฉพาะ endpoint อ่าน (`*_list`) ไม่เรียก add/edit/del/updt_st
+
+## หมายเหตุและข้อจำกัด
+
+- ไม่มี public API, ไม่มี OpenAPI/Swagger — ทุก path ที่ไม่รู้จักคืนหน้า login ด้วย HTTP 200
+- `id` ใน URL เป็น token ไม่โปร่งใส (base64 13 ไบต์สำหรับภารกิจ, 12 ไบต์สำหรับวันหยุด)
+  ถอดด้วย XOR ง่าย ๆ ไม่ได้ — ต้องใช้ค่าที่ API คืนมาเท่านั้น
+- endpoint list เป็น POST ที่คืน HTML ไม่ใช่ REST/JSON จึงต้อง parse HTML
+  (ตัว parse อยู่ใน `scripts/lib/mpp-parse.mjs`)
+- ยังไม่ได้ตรวจ: หน้า `/devlp/devslf_list`, `/vlntr/vlntr_agrmnt`, `/news/news_list`,
+  `/download/list_doc`, `/user/profile` และรูปแบบไฟล์จาก `/preview/*_excel`
+- ตัวเลขบน dashboard (เช่น "ภารกิจทั้งหมด 63 รายการ") ยังไม่ยืนยันว่าเป็นยอดของบัญชี
+  หรือยอดระดับศูนย์
+- การอ่านของ `scripts/mpp-sync.mjs` เป็น read-only: ไม่เรียก endpoint ที่เขียนข้อมูล
