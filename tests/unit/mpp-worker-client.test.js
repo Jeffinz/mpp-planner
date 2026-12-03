@@ -27,6 +27,11 @@ const ADD_PAGE = `<!doctype html><html><body>
   <input type="checkbox" name="flag" value="Y">
 </form></body></html>`;
 
+const ADD_PAGE_WITH_SESSION_CHECK = ADD_PAGE.replace(
+  '<form id="formdata">',
+  '<a href="/api/login/check_login">ตรวจสอบเซสชัน</a>\n<form id="formdata">'
+);
+
 const LIST_PAGE = `<div class="w-100 text-right"><label>จำนวน 1 รายการ</label></div>
 <table><thead><tr>
 <th>ลำดับ</th><th>ปีงบประมาณ</th><th>วันที่ปฏิบัติงาน</th><th>ชื่อโครงการ/กิจกรรม</th><th>จำนวนผู้เข้าร่วม</th><th>ผู้ดำเนินการ</th><td>Action</td>
@@ -110,6 +115,31 @@ test("an add page without a token fails at the add form stage", async () => {
     /add form/i
   );
   assert.equal(calls.length, 2);
+});
+
+test("an add page that is the login page fails at the add form stage", async () => {
+  const { mpp, calls } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(LOGIN_PAGE),
+  ]);
+  await assert.rejects(
+    () => mpp.formOptions(4),
+    /add form failed: MPP returned its login page/i
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("a valid add page that mentions check_login is not mistaken for a login page", async () => {
+  const { mpp, calls } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(ADD_PAGE_WITH_SESSION_CHECK),
+    jsonResponse({ status: "success" }),
+  ]);
+
+  const result = await mpp.createMission({ type: 4, entries: [["date_work", "05/11/2569"]] });
+
+  assert.equal(result.status, "success");
+  assert.equal(calls.length, 3);
 });
 
 test("createMission posts multipart fields and returns the looked-up id", async () => {

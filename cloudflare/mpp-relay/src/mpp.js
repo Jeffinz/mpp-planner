@@ -121,8 +121,11 @@ function missionType(type) {
   return value;
 }
 
-function looksLikeLoginPage(text) {
-  return /check_login|name=["']?pass\b/i.test(text);
+function hasPasswordInput(html) {
+  for (const match of String(html ?? "").matchAll(INPUT_RE)) {
+    if ((attributes(match[1]).type ?? "").toLowerCase() === "password") return true;
+  }
+  return false;
 }
 
 function sessionCookie(response) {
@@ -189,7 +192,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       }),
     });
     const text = await response.text();
-    if (looksLikeLoginPage(text)) {
+    if (hasPasswordInput(text)) {
       throw new Error("MPP login failed: MPP returned its login page");
     }
     let payload;
@@ -212,7 +215,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       headers: { cookie, "x-requested-with": "XMLHttpRequest" },
     });
     const html = await response.text();
-    if (looksLikeLoginPage(html)) {
+    if (hasPasswordInput(html)) {
       throw new Error("MPP add form failed: MPP returned its login page");
     }
     return html;
