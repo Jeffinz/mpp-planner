@@ -49,6 +49,17 @@ test("signed-out visitors cannot read or write", async () => {
   await assertFails(setDoc(doc(anonymous(), "tasks/t2"), { id: "t2" }));
 });
 
+test("owner can read and write the MPP profile", async () => {
+  const profile = { provinceId: "94", supervisorName: "owner" };
+  await assertSucceeds(setDoc(doc(owner(), "mppProfile/default"), profile));
+  await assertSucceeds(getDoc(doc(owner(), "mppProfile/default")));
+});
+
+test("other signed-in users cannot read or write the MPP profile", async () => {
+  await assertFails(getDoc(doc(stranger(), "mppProfile/default")));
+  await assertFails(setDoc(doc(stranger(), "mppProfile/default"), { provinceId: "95" }));
+});
+
 test("other signed-in users cannot read or write", async () => {
   await assertFails(getDoc(doc(stranger(), "tasks/t1")));
   await assertFails(setDoc(doc(stranger(), "holidays/2026-11-10"), {}));

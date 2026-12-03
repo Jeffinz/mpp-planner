@@ -358,6 +358,10 @@ dialog::backdrop {
 }
 .stack { display: flex; flex-direction: column; gap: 0.6rem; padding: var(--space-lg); }
 .stack p { margin: 0; }
+.profile-section { display: flex; flex-direction: column; gap: 0.6rem; }
+.profile-section h3 { font-size: 0.95rem; font-weight: 600; margin: 0; }
+.profile-section select { width: 100%; }
+#profile-status.error { color: var(--danger); }
 .list-box {
   display: flex;
   flex-direction: column;

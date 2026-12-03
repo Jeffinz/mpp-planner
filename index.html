@@ -121,6 +121,36 @@
                 <button id="settings-close" class="icon" type="button" aria-label="ปิด">×</button>
             </header>
             <div class="stack">
+                <section id="mpp-profile" class="profile-section" aria-labelledby="mpp-profile-title">
+                    <h3 id="mpp-profile-title">โปรไฟล์ MPP</h3>
+                    <p>ข้อมูลนี้ใช้เติมในฟอร์มภารกิจ MPP ทุกครั้ง</p>
+                    <label>ชื่อผู้รับรอง
+                        <input type="text" id="profile-supervisor-name" autocomplete="name" />
+                    </label>
+                    <label>ตำแหน่งผู้รับรอง
+                        <input type="text" id="profile-supervisor-pstn" autocomplete="organization-title" />
+                    </label>
+                    <label>จังหวัด
+                        <select id="profile-province"></select>
+                    </label>
+                    <label>อำเภอ
+                        <select id="profile-district"></select>
+                    </label>
+                    <label>ตำบล
+                        <select id="profile-tambon"></select>
+                    </label>
+                    <label>หมู่บ้าน
+                        <select id="profile-mcode"></select>
+                    </label>
+                    <label>ประเภทหน่วยงาน
+                        <select id="profile-type-org"></select>
+                    </label>
+                    <label>รายการหน่วยงาน
+                        <select id="profile-org-list"></select>
+                    </label>
+                    <button id="profile-save" class="primary wide" type="button">บันทึกโปรไฟล์ MPP</button>
+                    <p id="profile-status" role="status"></p>
+                </section>
                 <button id="btn-clear-all" class="danger wide" type="button">ล้างข้อมูลงานทั้งหมด</button>
                 <p>วันหยุดพิเศษจะไม่ถูกลบ</p>
             </div>

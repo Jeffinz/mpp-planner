@@ -20,6 +20,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
+import { createRelayClient } from "./domain/mpp-relay-client.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
 import {
@@ -54,6 +55,7 @@ const state = {
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
   mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
+  profile: null, // the saved MPP profile (mppProfile/default), or null before it exists
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
 
@@ -738,6 +740,224 @@ async function clearAllTasks() {
   );
 }
 
+// ---------- MPP profile ----------
+
+const profileRef = doc(db, "mppProfile", "default");
+// The client awaits the getter, so it must hand back a token string, never the User object.
+const relay = createRelayClient({
+  getIdToken: () => auth.currentUser?.getIdToken(),
+});
+
+// Text inputs and selects that make up the profile, and the Firestore field each one holds.
+const PROFILE_TEXT_FIELDS = {
+  "profile-supervisor-name": "supervisorName",
+  "profile-supervisor-pstn": "supervisorPstn",
+};
+const PROFILE_SELECT_FIELDS = {
+  "profile-province": "provinceId",
+  "profile-district": "districtId",
+  "profile-tambon": "tambonId",
+  "profile-mcode": "mcode",
+  "profile-type-org": "typeOrgId",
+  "profile-org-list": "orgListId",
+};
+const PROFILE_REQUIRED = [
+  ["supervisorName", "ชื่อผู้รับรอง"],
+  ["supervisorPstn", "ตำแหน่งผู้รับรอง"],
+  ["provinceId", "จังหวัด"],
+  ["districtId", "อำเภอ"],
+  ["tambonId", "ตำบล"],
+  ["mcode", "หมู่บ้าน"],
+  ["typeOrgId", "ประเภทหน่วยงาน"],
+  ["orgListId", "รายการหน่วยงาน"],
+];
+
+// Dependent select -> the reference lookup that fills it, and the select whose value is the lookup id.
+const PROFILE_DEPENDENTS = {
+  "profile-district": { kind: "district", parent: "profile-province" },
+  "profile-tambon": { kind: "tambon", parent: "profile-district" },
+  "profile-mcode": { kind: "moo", parent: "profile-tambon" },
+  "profile-org-list": { kind: "orgs", parent: "profile-type-org" },
+};
+// Each parent select and its descendants in load order (immediate child first).
+const PROFILE_DESCENDANTS = {
+  "profile-province": ["profile-district", "profile-tambon", "profile-mcode"],
+  "profile-district": ["profile-tambon", "profile-mcode"],
+  "profile-tambon": ["profile-mcode"],
+  "profile-type-org": ["profile-org-list"],
+};
+
+// Live MPP rows have not been verified yet (Task 7 does that), so each row is read by the
+// first key present. Form options already use value/label; reference rows vary by endpoint.
+const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "id"];
+const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "name"];
+const PROFILE_PLACEHOLDER = "— เลือก —";
+
+const profileLoadSeq = new Map(); // select id -> newest request number, to drop stale answers
+const profileOptionSource = {}; // select id -> parent value its current options were loaded for
+let profileBaseLoaded = false;
+let profileBaseLoading = null;
+
+function setProfileStatus(message, kind = "ok") {
+  const node = $("profile-status");
+  node.textContent = message;
+  node.className = kind === "error" ? "error" : "";
+}
+
+function optionOf(row) {
+  const fields = row ?? {};
+  const valueKey = OPTION_VALUE_KEYS.find(
+    (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== "",
+  );
+  const labelKey = OPTION_LABEL_KEYS.find(
+    (key) => typeof fields[key] === "string" && fields[key] !== "",
+  );
+  const value = valueKey === undefined ? "" : String(fields[valueKey]);
+  return { value, label: labelKey === undefined ? value : fields[labelKey] };
+}
+
+function optionsOf(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .map(optionOf)
+    .filter((option) => option.value !== "");
+}
+
+// Rebuilds one select, keeping `selected` only when that value is in the new list.
+function setSelectOptions(id, options, selected = "") {
+  const select = $(id);
+  select.replaceChildren(el("option", { value: "" }, PROFILE_PLACEHOLDER));
+  for (const option of options) select.append(el("option", { value: option.value }, option.label));
+  select.value = selected;
+}
+
+// Drops a select's options and any answer still in flight for it.
+function clearProfileSelect(id) {
+  profileLoadSeq.set(id, (profileLoadSeq.get(id) ?? 0) + 1);
+  profileOptionSource[id] = null;
+  const select = $(id);
+  select.disabled = false;
+  setSelectOptions(id, []);
+}
+
+// Fills one select from the relay. A stale answer for an earlier parent choice is dropped,
+// and a relay failure lands in the status line instead of escaping the change handler.
+async function loadProfileSelect(id, loadRows, selected = "") {
+  const select = $(id);
+  const seq = (profileLoadSeq.get(id) ?? 0) + 1;
+  profileLoadSeq.set(id, seq);
+  select.disabled = true;
+  try {
+    const rows = await loadRows();
+    if (profileLoadSeq.get(id) !== seq) return false;
+    setSelectOptions(id, optionsOf(rows), selected);
+    return true;
+  } catch (err) {
+    if (profileLoadSeq.get(id) !== seq) return false;
+    console.error(err);
+    setProfileStatus(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`, "error");
+    setSelectOptions(id, []);
+    return false;
+  } finally {
+    if (profileLoadSeq.get(id) === seq) select.disabled = false;
+  }
+}
+
+// Province and org type share one form-options call, so they load together.
+async function loadProfileBaseOptions(profile) {
+  if (profileBaseLoaded) return true;
+  if (profileBaseLoading) return profileBaseLoading;
+  for (const id of ["profile-province", "profile-type-org"]) $(id).disabled = true;
+  profileBaseLoading = (async () => {
+    try {
+      const { fields } = await relay.formOptions(4);
+      setSelectOptions("profile-province", optionsOf(fields?.province_id), profile.provinceId ?? "");
+      setSelectOptions("profile-type-org", optionsOf(fields?.type_org_id), profile.typeOrgId ?? "");
+      profileBaseLoaded = true;
+      return true;
+    } catch (err) {
+      console.error(err);
+      setProfileStatus(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`, "error");
+      setSelectOptions("profile-province", []);
+      setSelectOptions("profile-type-org", []);
+      return false;
+    } finally {
+      for (const id of ["profile-province", "profile-type-org"]) $(id).disabled = false;
+      profileBaseLoading = null;
+    }
+  })();
+  return profileBaseLoading;
+}
+
+async function reloadDependentSelect(id, selected = "") {
+  const { kind, parent } = PROFILE_DEPENDENTS[id];
+  const parentValue = $(parent).value;
+  profileOptionSource[id] = null;
+  if (!parentValue) {
+    setSelectOptions(id, []);
+    return false;
+  }
+  const loaded = await loadProfileSelect(
+    id,
+    () => relay.reference(kind, { id: parentValue }),
+    selected,
+  );
+  if (loaded) profileOptionSource[id] = parentValue;
+  return loaded;
+}
+
+// A parent changed: its whole subtree resets, then the immediate child loads from the new value.
+async function onProfileParentChange(parentId) {
+  const descendants = PROFILE_DESCENDANTS[parentId] ?? [];
+  descendants.forEach(clearProfileSelect);
+  if (descendants.length > 0) await reloadDependentSelect(descendants[0]);
+}
+
+async function ensureProfileOptions() {
+  const profile = state.profile ?? {};
+  if (!await loadProfileBaseOptions(profile)) return;
+  // Options already loaded for the same parent value are reused, so reopening is free.
+  for (const [id, { parent }] of Object.entries(PROFILE_DEPENDENTS)) {
+    const parentValue = $(parent).value;
+    if (!parentValue || profileOptionSource[id] === parentValue) continue;
+    await reloadDependentSelect(id, profile[PROFILE_SELECT_FIELDS[id]] ?? "");
+  }
+}
+
+function fillProfileForm(profile) {
+  for (const [id, key] of Object.entries(PROFILE_TEXT_FIELDS)) $(id).value = profile[key] ?? "";
+  for (const [id, key] of Object.entries(PROFILE_SELECT_FIELDS)) $(id).value = profile[key] ?? "";
+}
+
+function readProfileForm() {
+  const profile = {};
+  for (const [id, key] of Object.entries(PROFILE_TEXT_FIELDS)) profile[key] = $(id).value.trim();
+  for (const [id, key] of Object.entries(PROFILE_SELECT_FIELDS)) profile[key] = $(id).value;
+  return profile;
+}
+
+async function openSettings() {
+  setProfileStatus("");
+  fillProfileForm(state.profile ?? {});
+  showModal("settings-modal", true);
+  await ensureProfileOptions();
+}
+
+async function saveProfile() {
+  const profile = readProfileForm();
+  const missing = PROFILE_REQUIRED
+    .filter(([key]) => profile[key] === "")
+    .map(([, label]) => label);
+  if (missing.length > 0) {
+    setProfileStatus(`กรอกข้อมูลโปรไฟล์ให้ครบก่อนบันทึก: ${missing.join(", ")}`, "error");
+    return;
+  }
+  await persist(
+    () => setDoc(profileRef, profile),
+    "บันทึกโปรไฟล์ MPP แล้ว",
+    () => setProfileStatus("บันทึกโปรไฟล์ MPP แล้ว"),
+  );
+}
+
 // ---------- wiring ----------
 
 function bindEvents() {
@@ -770,13 +990,15 @@ function bindEvents() {
     showModal("holiday-modal", false),
   );
 
-  $("btn-settings").addEventListener("click", () =>
-    showModal("settings-modal", true),
-  );
+  $("btn-settings").addEventListener("click", openSettings);
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
   $("btn-clear-all").addEventListener("click", clearAllTasks);
+  $("profile-save").addEventListener("click", saveProfile);
+  for (const parentId of Object.keys(PROFILE_DESCENDANTS)) {
+    $(parentId).addEventListener("change", () => onProfileParentChange(parentId));
+  }
 
   // Backdrop click and Escape are handled natively by <dialog>.
   // For backdrop click: clicks on the dialog element itself (outside the .sheet) close it.
@@ -824,6 +1046,14 @@ function startRealtimeSync() {
     },
     onError("workdays"),
   ));
+  stops.push(onSnapshot(
+    profileRef,
+    (snapshot) => {
+      state.profile = snapshot.exists() ? snapshot.data() : null;
+      if ($("settings-modal").open) fillProfileForm(state.profile ?? {});
+    },
+    onError("mppProfile"),
+  ));
   return () => stops.forEach((stop) => stop());
 }
 
@@ -853,6 +1083,7 @@ function onAuthChange(user) {
   state.holidays = new Set();
   state.workdays = new Set();
   state.loaded = new Set();
+  state.profile = null;
   document.querySelectorAll("dialog[open]").forEach((m) => m.close());
 
   $("signin").hidden = Boolean(user);

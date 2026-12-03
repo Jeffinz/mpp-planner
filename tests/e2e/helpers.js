@@ -2,6 +2,7 @@
 // ABOUTME: The owner uid comes from firestore.rules, the one place it lives.
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { RELAY_URL } from "../../js/mpp-relay-config.js";
 
 const PROJECT = "demo-mpp-planner";
 const AUTH = `http://127.0.0.1:4183`;
@@ -59,4 +60,60 @@ export async function signInAsOwner(page, attempts = 3) {
       if (attempt === attempts) throw err;
     }
   }
+}
+
+// Stubs every request to the relay Worker, so e2e runs never reach the live MPP.
+// `routes` may hold `form`, `reference` and `missions` handlers; each receives
+// {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.
+export async function stubRelay(page, routes = {}) {
+  await page.route(`${RELAY_URL}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const origin = request.headers().origin;
+    const cors = origin ? { "access-control-allow-origin": origin } : {};
+
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: { ...cors, "access-control-allow-headers": "authorization, content-type" },
+      });
+      return;
+    }
+
+    const handler = relayRoute(routes, url.pathname);
+    if (!handler) {
+      await route.fulfill({ status: 404, headers: cors, json: { error: `no relay stub for ${url.pathname}` } });
+      return;
+    }
+
+    const raw = request.postData();
+    let body = null;
+    if (raw !== null) {
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        body = raw;
+      }
+    }
+
+    const answer = await handler({ url, method: request.method(), body });
+    const stubbed = relayAnswer(answer);
+    await route.fulfill({ status: stubbed.status, headers: cors, json: stubbed.body });
+  });
+}
+
+function relayRoute(routes, pathname) {
+  if (pathname === "/missions") return routes.missions;
+  if (pathname.startsWith("/form/")) return routes.form;
+  if (pathname.startsWith("/reference/")) return routes.reference;
+  return undefined;
+}
+
+// A numeric `status` marks an explicit {status, body} answer; mission payloads carry
+// a string status, so they pass through as plain JSON.
+function relayAnswer(answer) {
+  if (answer !== null && typeof answer === "object" && typeof answer.status === "number" && "body" in answer) {
+    return { status: answer.status, body: answer.body };
+  }
+  return { status: 200, body: answer };
 }
