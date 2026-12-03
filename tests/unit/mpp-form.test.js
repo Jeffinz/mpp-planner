@@ -2,7 +2,13 @@
 // ABOUTME: Pure domain tests for node --test; no DOM, no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fiscalYear, formatMppDate, assembleMission, allowedFieldNames } from "../../js/domain/mpp-form.js";
+import {
+  fiscalYear,
+  formatMppDate,
+  assembleMission,
+  allowedFieldNames,
+  autoFieldNames,
+} from "../../js/domain/mpp-form.js";
 
 test("fiscalYear follows October to September", () => {
   assert.equal(fiscalYear("2026-11-05"), 2027);
@@ -41,4 +47,22 @@ test("assembleMission reports missing required fields by label", () => {
 test("allowedFieldNames matches the schema", () => {
   assert.ok(allowedFieldNames(4).has("msn_vlntr"));
   assert.ok(!allowedFieldNames(4).has("cnflct_decs"));
+});
+
+test("autoFieldNames holds the title, schedule and profile fields for every type", () => {
+  const shared = [
+    "yr_bg", "date_work", "time_b", "time_e",
+    "province_id", "district_id", "tambon_id", "mcode",
+    "spvr_name", "spvr_pstn", "type_org_id", "type_org_list_id",
+  ];
+  const titles = { 1: "topic", 2: "topic", 3: "topic", 4: "prjct_name", 5: "act_name", 6: "topic" };
+  for (const type of [1, 2, 3, 4, 5, 6]) {
+    const auto = autoFieldNames(type);
+    for (const name of [...shared, titles[type]]) {
+      assert.ok(auto.has(name), `type ${type} should auto-fill ${name}`);
+    }
+  }
+  // Descriptive fields stay in the modal; they are not filled from the task or profile.
+  assert.ok(!autoFieldNames(4).has("obj_prjct"));
+  assert.ok(!autoFieldNames(4).has("num_prtcpnt"));
 });

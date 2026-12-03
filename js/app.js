@@ -21,6 +21,7 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
+import { MPP_FIELD_SCHEMA, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
 import {
@@ -252,16 +253,18 @@ function mppDevelopmentNode(entry) {
 
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
+  const marker = MPP_NODE_CLASS[task.mpp?.status];
   return el(
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}`,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}`,
       title: task.project,
       onclick: () => openTaskModal(task.id),
     },
     el("span", { class: "time" }, thaiTimeRange(task)),
     el("span", { class: "proj" }, task.project),
+    mppMarkerNode(task),
   );
 }
 
@@ -351,11 +354,12 @@ function renderList() {
 
 function listRow(iso, task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
+  const marker = MPP_NODE_CLASS[task.mpp?.status];
   return el(
     "button",
     {
       type: "button",
-      class: `row ${slot.cls}`,
+      class: `row ${slot.cls}${marker ? ` ${marker}` : ""}`,
       onclick: () => openTaskModal(task.id),
     },
     el(
@@ -367,6 +371,7 @@ function listRow(iso, task) {
         `${thaiDate(iso)} · ${slot.label} · ${thaiTimeRange(task)}`,
       ),
       el("strong", {}, task.project),
+      mppMarkerNode(task),
     ),
   );
 }
@@ -541,9 +546,11 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
   const form = $("task-form");
   form.reset();
   $("btn-delete").hidden = true;
+  $("task-save").disabled = false;
 
+  let task = null;
   if (taskId) {
-    const task = state.tasks.find((t) => t.id === taskId);
+    task = state.tasks.find((t) => t.id === taskId);
     if (!task) return;
     $("modal-title").textContent = "แก้ไขข้อมูลงาน";
     $("task-id").value = task.id;
@@ -559,6 +566,7 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     $("task-slot").value = slot;
     applySlotTimes();
   }
+  setupMppSection(task);
   showModal("task-modal", true);
   $("task-project").focus();
 }
@@ -579,6 +587,7 @@ async function saveTask(event) {
   }
 
   const id = $("task-id").value || doc(collection(db, "tasks")).id;
+  $("task-id").value = id; // the MPP status update finds this task by the same id
   const date = readThaiDate("task-date");
   if (!date) return;
   const slot = $("task-slot").value;
@@ -593,6 +602,23 @@ async function saveTask(event) {
     }
   }
 
+  // The task is the source of truth, so it is saved with the MPP values before any relay call.
+  const stored = existing?.mpp ?? null;
+  const previous = stored ? effectiveMpp(stored) : null;
+  let mpp = stored;
+  let sending = false;
+  if (state.profile && $("task-mpp-enabled").checked) {
+    const type = Number($("task-mpp-type").value);
+    const values = readMppValues();
+    if (previous && (previous.status === "sent" || previous.status === "needs_check")) {
+      // Already at MPP, or waiting for the user's check: never send twice from an edit.
+      mpp = { ...stored, type, values, status: previous.status };
+    } else {
+      mpp = { type, values, status: "sending" };
+      sending = true;
+    }
+  }
+
   const data = mergeTask(existing, {
     id,
     date,
@@ -600,12 +626,25 @@ async function saveTask(event) {
     timeStart,
     timeEnd,
     project,
+    ...(mpp ? { mpp } : {}),
   });
-  await persist(
-    () => setDoc(doc(db, "tasks", id), data),
-    "บันทึกข้อมูลสำเร็จ",
-    () => showModal("task-modal", false),
-  );
+  if (sending) $("task-save").disabled = true;
+  try {
+    await setDoc(doc(db, "tasks", id), data);
+  } catch (err) {
+    console.error(err);
+    $("task-save").disabled = false;
+    toast("บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง", "error");
+    return;
+  }
+  toast("บันทึกข้อมูลสำเร็จ");
+  if (sending) {
+    showMppStatus({ status: "sending" });
+    await sendTaskToMpp(id, data);
+    $("task-save").disabled = false;
+    return; // keep the modal open so the send result is visible
+  }
+  showModal("task-modal", false);
 }
 
 async function deleteTask() {
@@ -972,6 +1011,251 @@ async function saveProfile() {
   );
 }
 
+// ---------- MPP send ----------
+
+const MPP_TYPE_LABELS = {
+  1: "วิเคราะห์ความขัดแย้ง",
+  2: "พัฒนาคน/ทีม",
+  3: "กิจกรรมจิตอาสา",
+  4: "โครงการ/ภารกิจ",
+  5: "เผยแพร่ประชาสัมพันธ์",
+  6: "อื่น ๆ",
+};
+const MPP_DEFAULT_TYPE = 4;
+const MPP_STATUS_TEXT = {
+  sent: "ส่งเข้า MPP แล้ว",
+  needs_check: "ส่งแล้ว แต่ต้องตรวจสอบใน MPP",
+  sending: "กำลังส่ง...",
+};
+// The three states a calendar or list task node can wear.
+const MPP_NODE_CLASS = { sent: "mpp-sent", needs_check: "mpp-needs-check", error: "mpp-error" };
+const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
+
+let mppFieldsSeq = 0; // bumped on every render, so stale form-option answers are dropped
+
+// A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
+// and the task is never resent on save.
+function effectiveMpp(mpp) {
+  return mpp.status === "sending" ? { ...mpp, status: "needs_check" } : mpp;
+}
+
+function mppStatusText(mpp) {
+  if (!mpp) return "";
+  if (mpp.status === "error") return mpp.message || "ส่งเข้า MPP ไม่สำเร็จ";
+  return MPP_STATUS_TEXT[mpp.status] ?? "";
+}
+
+function showMppStatus(mpp) {
+  const node = $("task-mpp-status");
+  node.textContent = mppStatusText(mpp);
+  node.className = mpp?.status === "error" ? "error" : "";
+}
+
+function showMppMessage(message) {
+  const node = $("task-mpp-status");
+  node.textContent = message;
+  node.className = "error";
+}
+
+function populateMppTypes() {
+  const select = $("task-mpp-type");
+  select.replaceChildren();
+  for (const [value, label] of Object.entries(MPP_TYPE_LABELS)) {
+    select.append(el("option", { value }, label));
+  }
+  select.value = String(MPP_DEFAULT_TYPE);
+}
+
+function mppFieldValue(value) {
+  if (Array.isArray(value)) return value.join(", ");
+  return value == null ? "" : String(value);
+}
+
+// Text, textarea and number controls, plus the text stand-in a form-option control starts as.
+function mppFieldInput(field, value) {
+  if (field.kind === "textarea") {
+    const node = el("textarea", { rows: 2, "data-field": field.name });
+    node.value = mppFieldValue(value);
+    return node;
+  }
+  return el("input", {
+    type: field.kind === "number" ? "number" : "text",
+    "data-field": field.name,
+    value: mppFieldValue(value),
+  });
+}
+
+// A loaded form-option control: a select, or a checkbox group when the schema asks for many.
+function mppChoiceInput(field, value, options) {
+  if (field.kind === "checkboxes") {
+    const chosen = Array.isArray(value) ? value : String(value ?? "").split(",").map((v) => v.trim());
+    const group = el("div", { class: "mpp-checks", "data-field": field.name, "data-group": "1" });
+    for (const option of options) {
+      const box = el("input", { type: "checkbox", value: option.value });
+      box.checked = chosen.includes(option.value);
+      group.append(el("label", { class: "mpp-check" }, box, option.label));
+    }
+    return group;
+  }
+  const select = el("select", { "data-field": field.name });
+  select.append(el("option", { value: "" }, MPP_FIELDS_PLACEHOLDER));
+  for (const option of options) select.append(el("option", { value: option.value }, option.label));
+  select.value = mppFieldValue(value);
+  return select;
+}
+
+function mppFieldWrap(field, control) {
+  // A checkbox group already holds labels, so it gets a heading instead of a wrapping label.
+  if (field.kind === "checkboxes") {
+    return el("div", { class: "mpp-group" }, el("span", { class: "mpp-label" }, field.label), control);
+  }
+  return el("label", {}, field.label, control);
+}
+
+// Replaces a form-option field's text stand-in with its loaded control. A failed load
+// leaves the text field usable and reports the reason.
+async function loadMppOptions(type, field, control, value, seq) {
+  if (!state.profile || !$("task-mpp-enabled").checked) return;
+  try {
+    const { fields } = await relay.formOptions(type);
+    if (seq !== mppFieldsSeq) return;
+    const options = optionsOf(fields?.[field.name]);
+    if (options.length === 0) return;
+    control.replaceWith(mppChoiceInput(field, value, options));
+    syncMppEnabled();
+  } catch (err) {
+    if (seq !== mppFieldsSeq) return;
+    console.error(err);
+    showMppMessage(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+// Renders the per-type fields the task and profile do not supply, keeping `values` for
+// names that exist in the new type.
+function renderMppFields(type, values = {}) {
+  const box = $("task-mpp-fields");
+  const seq = ++mppFieldsSeq;
+  box.replaceChildren();
+  const auto = autoFieldNames(type);
+  const fields = Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
+  for (const field of fields) {
+    if (auto.has(field.name)) continue;
+    const control = mppFieldInput(field, values[field.name]);
+    box.append(mppFieldWrap(field, control));
+    if (field.options === "form" && (field.kind === "select" || field.kind === "checkboxes")) {
+      loadMppOptions(type, field, control, values[field.name], seq);
+    }
+  }
+  syncMppEnabled();
+}
+
+// Non-empty values of the rendered controls, keyed by MPP field name; checkbox groups are arrays.
+function readMppValues() {
+  const values = {};
+  for (const node of $("task-mpp-fields").querySelectorAll("[data-field]")) {
+    if (node.dataset.group === "1") {
+      const chosen = [...node.querySelectorAll("input[type=checkbox]:checked")].map((box) => box.value);
+      if (chosen.length > 0) values[node.dataset.field] = chosen;
+      continue;
+    }
+    const value = String(node.value ?? "").trim();
+    if (value !== "") values[node.dataset.field] = value;
+  }
+  return values;
+}
+
+// The whole section is inert without a profile: the checkbox waits for one, and every
+// control inside the section waits for the checkbox.
+function syncMppEnabled() {
+  const hasProfile = Boolean(state.profile);
+  const enabled = hasProfile && $("task-mpp-enabled").checked;
+  $("task-mpp-enabled").disabled = !hasProfile;
+  $("task-mpp-profile-link").hidden = hasProfile;
+  $("task-mpp-type").disabled = !enabled;
+  for (const node of $("task-mpp-fields").querySelectorAll("input, select, textarea")) {
+    node.disabled = !enabled;
+  }
+}
+
+function setupMppSection(task) {
+  const stored = task?.mpp ?? null;
+  populateMppTypes();
+  // New tasks default to sending when a profile exists; an edit follows the saved choice.
+  $("task-mpp-enabled").checked = Boolean(state.profile) && (task ? Boolean(stored) : true);
+  $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
+  renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
+  showMppStatus(stored ? effectiveMpp(stored) : null);
+  syncMppEnabled();
+}
+
+function mppMarkerNode(task) {
+  if (!MPP_NODE_CLASS[task.mpp?.status]) return null;
+  return el("span", { class: "mpp-dot", title: mppStatusText(task.mpp) });
+}
+
+// Writes the task's MPP status alone, so the task fields saved a moment earlier are kept.
+async function writeTaskMpp(taskId, mpp) {
+  try {
+    await setDoc(doc(db, "tasks", taskId), { mpp }, { merge: true });
+  } catch (err) {
+    console.error(err);
+    toast("บันทึกสถานะ MPP ไม่สำเร็จ", "error");
+  }
+  if ($("task-modal").open && $("task-id").value === taskId) showMppStatus(mpp);
+}
+
+// The only place a mission is sent. `snapshot` is the doc just saved, which Firestore's
+// listener may not have delivered yet.
+async function sendTaskToMpp(taskId, snapshot = null) {
+  const task = snapshot ?? state.tasks.find((t) => t.id === taskId);
+  if (!task?.mpp) return;
+  const current = task.mpp;
+  const { entries, missing } = assembleMission({
+    type: current.type,
+    task,
+    profile: state.profile ?? {},
+    values: current.values ?? {},
+  });
+  if (missing.length > 0) {
+    await writeTaskMpp(taskId, {
+      ...current,
+      status: "error",
+      message: `กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`,
+    });
+    return;
+  }
+  let answer;
+  try {
+    answer = await relay.sendMission({ type: current.type, entries });
+  } catch (err) {
+    console.error(err);
+    await writeTaskMpp(taskId, { ...current, status: "error", message: err.message });
+    return;
+  }
+  if (answer?.status === "success") {
+    await writeTaskMpp(taskId, {
+      ...current,
+      status: "sent",
+      sentAt: new Date().toISOString(),
+      ...(answer.mppId ? { mppId: answer.mppId } : {}),
+    });
+    return;
+  }
+  if (answer?.status === "dup_snd" || answer?.status === "duplc") {
+    await writeTaskMpp(taskId, {
+      ...current,
+      status: "needs_check",
+      ...(answer.message ? { message: answer.message } : {}),
+    });
+    return;
+  }
+  await writeTaskMpp(taskId, {
+    ...current,
+    status: "error",
+    message: answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`,
+  });
+}
+
 // ---------- wiring ----------
 
 function bindEvents() {
@@ -990,6 +1274,13 @@ function bindEvents() {
   $("btn-new").addEventListener("click", () => openTaskModal());
   $("task-form").addEventListener("submit", saveTask);
   $("task-slot").addEventListener("change", applySlotTimes);
+  $("task-mpp-enabled").addEventListener("change", () =>
+    renderMppFields(Number($("task-mpp-type").value), readMppValues()),
+  );
+  $("task-mpp-type").addEventListener("change", () => {
+    renderMppFields(Number($("task-mpp-type").value), readMppValues());
+  });
+  $("task-mpp-profile-link").addEventListener("click", openSettings);
   $("btn-delete").addEventListener("click", deleteTask);
   $("btn-cancel").addEventListener("click", () =>
     showModal("task-modal", false),
@@ -1064,6 +1355,8 @@ function startRealtimeSync() {
     profileRef,
     (snapshot) => {
       state.profile = snapshot.exists() ? snapshot.data() : null;
+      // A profile arriving while the task modal is open unblocks its MPP section.
+      if ($("task-modal").open) syncMppEnabled();
       if (!$("settings-modal").open) return;
       // The saved profile can arrive after settings opened, when the dependent selects
       // had no options yet; the refresh refills the form and loads their chain.

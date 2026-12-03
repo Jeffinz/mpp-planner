@@ -103,12 +103,24 @@
                 <label>ชื่องาน / กิจกรรม
                     <textarea id="task-project" rows="2" placeholder="กรอกรายละเอียดงาน..." required></textarea>
                 </label>
+                <section class="mpp-section" aria-label="ส่งเข้า MPP">
+                    <label class="mpp-toggle">
+                        <input type="checkbox" id="task-mpp-enabled" />
+                        บันทึกเข้า MPP ด้วย
+                    </label>
+                    <button id="task-mpp-profile-link" class="text-btn accent" type="button" hidden>ตั้งค่าโปรไฟล์ MPP</button>
+                    <label>ประเภทภารกิจ
+                        <select id="task-mpp-type"></select>
+                    </label>
+                    <div id="task-mpp-fields" class="mpp-fields"></div>
+                    <p id="task-mpp-status" role="status"></p>
+                </section>
             </form>
             <footer class="sheet-foot">
                 <button id="btn-delete" class="danger" type="button" hidden>ลบงานนี้</button>
                 <span class="grow"></span>
                 <button id="btn-cancel" class="ghost" type="button">ยกเลิก</button>
-                <button class="primary" type="submit" form="task-form">บันทึก</button>
+                <button id="task-save" class="primary" type="submit" form="task-form">บันทึก</button>
             </footer>
         </div>
     </dialog>

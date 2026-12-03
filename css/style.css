@@ -212,6 +212,7 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
 }
 
 .badge {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -260,6 +261,22 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
 .mpp-item.development { border-left-style: dashed; }
 .row.mpp { background: transparent; color: var(--accent); }
 .row.mpp strong { color: var(--accent); }
+
+/* MPP send status on task nodes: a small dot with its meaning in `title`. */
+.mpp-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex: none;
+}
+.badge .mpp-dot { position: absolute; right: 0.35rem; bottom: 0.35rem; }
+.badge.mpp-sent .proj,
+.badge.mpp-needs-check .proj,
+.badge.mpp-error .proj { padding-right: 0.75rem; }
+.row .mpp-dot { display: inline-block; margin-left: 0.4rem; vertical-align: middle; }
+.mpp-sent .mpp-dot { background: var(--afternoon); }
+.mpp-needs-check .mpp-dot { background: var(--accent); }
+.mpp-error .mpp-dot { background: var(--danger); }
 
 /* Mobile list */
 .list { display: flex; flex-direction: column; gap: var(--space-sm); }
@@ -362,6 +379,36 @@ dialog::backdrop {
 .profile-section h3 { font-size: 0.95rem; font-weight: 600; margin: 0; }
 .profile-section select { width: 100%; }
 #profile-status.error { color: var(--danger); }
+
+/* MPP section in the task modal */
+.mpp-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-md);
+}
+.mpp-section .mpp-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.95rem;
+  color: var(--text);
+}
+.mpp-toggle input { width: auto; }
+#task-mpp-type { width: 100%; }
+#task-mpp-fields { display: flex; flex-direction: column; gap: var(--space-md); }
+#task-mpp-status { min-height: 1.2rem; }
+#task-mpp-status.error { color: var(--danger); }
+.mpp-group { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.mpp-checks { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+#task-mpp-fields .mpp-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text);
+}
+#task-mpp-fields .mpp-check input { width: auto; }
 .list-box {
   display: flex;
   flex-direction: column;

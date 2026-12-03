@@ -116,3 +116,19 @@ export function assembleMission({ type, task = {}, profile = {}, values = {} }) 
 export function allowedFieldNames(type) {
   return new Set(fieldsOf(type).map((field) => field.name));
 }
+
+// Fields assembleMission fills from the task or the profile, so the task modal never asks for them.
+const AUTO_FIELDS = new Set([
+  "yr_bg",
+  "date_work",
+  "time_b",
+  "time_e",
+  ...Object.keys(PROFILE_FIELD),
+]);
+
+/** Field names supplied by the task or profile for this mission type. */
+export function autoFieldNames(type) {
+  const names = new Set(AUTO_FIELDS);
+  if (Object.hasOwn(TITLE_FIELD, type)) names.add(TITLE_FIELD[type]);
+  return names;
+}
