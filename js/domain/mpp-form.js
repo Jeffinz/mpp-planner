@@ -3,23 +3,60 @@
 
 import { formatThaiInput } from "./calendar.js";
 
+// Every add form carries the same schedule, place and sign-off block around its own fields.
+// These are filled from the task and profile, so the task modal never shows them; the labels
+// are the ones type 4 already declares.
+const SCHEDULE_FIELDS = [
+  { name: "yr_bg", label: "ปีงบประมาณ", kind: "number", required: true },
+  { name: "date_work", label: "วันที่ปฏิบัติงาน", kind: "text", required: true },
+  { name: "time_b", label: "เวลาเริ่ม", kind: "text", required: true },
+  { name: "time_e", label: "เวลาสิ้นสุด", kind: "text", required: true },
+  { name: "province_id", label: "จังหวัด", kind: "text", required: true },
+  { name: "district_id", label: "อำเภอ", kind: "text", required: true },
+  { name: "tambon_id", label: "ตำบล", kind: "text", required: true },
+  { name: "mcode", label: "หมู่บ้าน", kind: "text", required: true },
+];
+const SIGNOFF_FIELDS = [
+  { name: "spvr_name", label: "ชื่อผู้รับรอง", kind: "text", required: true },
+  { name: "spvr_pstn", label: "ตำแหน่งผู้รับรอง", kind: "text", required: true },
+];
+
 // Field names for each mission type's form, as MPP's add page expects them.
-// Types 1, 2, 3, 5 and 6 stay empty until their fields are verified against the real forms.
+// Entries follow the order of that page's add form; labels are the form's own Thai text.
 export const MPP_FIELD_SCHEMA = {
-  1: [],
-  2: [],
-  3: [],
+  1: [
+    ...SCHEDULE_FIELDS,
+    { name: "topic", label: "หัวข้อการวิเคราะห์", kind: "text", required: true },
+    { name: "type_cnflct_id", label: "ประเภทความขัดแย้ง", kind: "select", required: true, options: "form" },
+    { name: "cnflct_othr", label: "ระบุความขัดแย้งอื่น ๆ", kind: "text", required: false },
+    { name: "cnflct_decs", label: "บรรยายลักษณะของปัญหาที่พบ/สังเกตเห็น", kind: "textarea", required: true },
+    { name: "cnflct_axs[]", label: "ระนาบความขัดแย้ง/คู่สัมพันธ์", kind: "checkboxes", required: true, options: "form" },
+    { name: "type_cnflct_lv_id", label: "ระดับความรุนแรงและความขัดแย้ง", kind: "select", required: true, options: "form" },
+    { name: "type_cnflct_lv_decs", label: "บรรยายลักษณะของปัญหาที่พบ/สังเกตเห็น", kind: "textarea", required: true },
+    { name: "type_manage_id", label: "ศักยภาพและทางเลือกในการจัดการของบัณฑิตอาสาฯ", kind: "select", required: true, options: "form" },
+    ...SIGNOFF_FIELDS,
+  ],
+  2: [
+    ...SCHEDULE_FIELDS,
+    { name: "num_prtcpnt", label: "จำนวนผู้เข้าร่วมกิจกรรม", kind: "number", required: true },
+    { name: "topic", label: "ประเด็นสื่อสาร", kind: "text", required: true },
+    { name: "cmm_gdln_id[]", label: "แนวทางการสื่อสาร", kind: "checkboxes", required: true, options: "form" },
+    { name: "resolve_issue", label: "ระบุการสื่อสารเพื่อแก้ไข", kind: "textarea", required: false },
+    { name: "cmm_id[]", label: "ช่องทางการสื่อสาร", kind: "checkboxes", required: false, options: "form" },
+    { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
+    ...SIGNOFF_FIELDS,
+  ],
+  3: [
+    ...SCHEDULE_FIELDS,
+    { name: "topic", label: "หัวข้อ/กิจกรรมประสานความมือ", kind: "text", required: true },
+    { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
+    { name: "type_cprtn_id", label: "ประสานความร่วมมือ", kind: "select", required: true, options: "form" },
+    { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
+    ...SIGNOFF_FIELDS,
+  ],
   4: [
-    { name: "yr_bg", label: "ปีงบประมาณ", kind: "number", required: true },
-    { name: "date_work", label: "วันที่ปฏิบัติงาน", kind: "text", required: true },
-    { name: "time_b", label: "เวลาเริ่ม", kind: "text", required: true },
-    { name: "time_e", label: "เวลาสิ้นสุด", kind: "text", required: true },
-    { name: "province_id", label: "จังหวัด", kind: "text", required: true },
-    { name: "district_id", label: "อำเภอ", kind: "text", required: true },
-    { name: "tambon_id", label: "ตำบล", kind: "text", required: true },
-    { name: "mcode", label: "หมู่บ้าน", kind: "text", required: true },
-    { name: "spvr_name", label: "ชื่อผู้รับรอง", kind: "text", required: true },
-    { name: "spvr_pstn", label: "ตำแหน่งผู้รับรอง", kind: "text", required: true },
+    ...SCHEDULE_FIELDS,
+    ...SIGNOFF_FIELDS,
     { name: "type_org_id", label: "หน่วยงาน", kind: "text", required: true },
     { name: "type_org_list_id", label: "รายการหน่วยงาน", kind: "text", required: false },
     { name: "prjct_name", label: "ชื่อโครงการ", kind: "text", required: true },
@@ -28,8 +65,23 @@ export const MPP_FIELD_SCHEMA = {
     { name: "rslt_act", label: "ผลการดำเนินงาน", kind: "textarea", required: true },
     { name: "num_prtcpnt", label: "จำนวนผู้เข้าร่วม", kind: "number", required: true },
   ],
-  5: [],
-  6: [],
+  5: [
+    ...SCHEDULE_FIELDS,
+    { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
+    { name: "act_name", label: "ชื่อกิจกรรม", kind: "text", required: true },
+    { name: "obj_prjct", label: "วัตถุประสงค์กิจกรรม", kind: "textarea", required: true },
+    { name: "place", label: "สถานที่", kind: "text", required: true },
+    { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
+    ...SIGNOFF_FIELDS,
+  ],
+  6: [
+    ...SCHEDULE_FIELDS,
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
+    { name: "topic", label: "ชื่อคลิป", kind: "text", required: true },
+    { name: "detail", label: "รายละเอียดโดยสังเขป", kind: "textarea", required: true },
+    ...SIGNOFF_FIELDS,
+  ],
 };
 
 // The task's free-text title lands in a different field per mission type.
@@ -91,7 +143,17 @@ function fieldValue(name, { type, task, profile, values }) {
   if (name === TITLE_FIELD[type]) return text(task.project);
   const profileKey = PROFILE_FIELD[name];
   if (profileKey) return text(profile[profileKey]);
-  return text(values[name]);
+  // A checkbox group arrives as an array; scalars are trimmed strings.
+  return values[name] ?? "";
+}
+
+// One mission entry per non-empty value, so a checkbox group submits each checked value.
+function submittedValues(raw) {
+  if (!Array.isArray(raw)) {
+    const value = text(raw);
+    return value === "" ? [] : [value];
+  }
+  return raw.map(text).filter((value) => value !== "");
 }
 
 /**
@@ -102,12 +164,12 @@ export function assembleMission({ type, task = {}, profile = {}, values = {} }) 
   const entries = [];
   const missing = [];
   for (const field of fieldsOf(type)) {
-    const value = fieldValue(field.name, { type, task, profile, values });
-    if (value === "") {
+    const submitted = submittedValues(fieldValue(field.name, { type, task, profile, values }));
+    if (submitted.length === 0) {
       if (field.required) missing.push({ name: field.name, label: field.label });
       continue;
     }
-    entries.push([field.name, value]);
+    for (const value of submitted) entries.push([field.name, value]);
   }
   return { entries, missing };
 }

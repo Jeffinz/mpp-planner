@@ -4,11 +4,15 @@ import { test, expect } from "@playwright/test";
 import { resetEmulators, signInAsOwner, stubRelay } from "./helpers.js";
 import { MPP_TYPES } from "../../js/domain/mpp.js";
 
-// Option shapes are stand-ins: Task 7 verifies the live relay response keys.
+// Keys are MPP's own field names; the values stand in for the live relay's option list.
 const FORM = {
   fields: {
     province_id: [{ value: "94", label: "ปัตตานี" }],
     type_org_id: [{ value: "1", label: "สำนักงานทดสอบ" }],
+    "cnflct_axs[]": [
+      { value: "TX-000001", label: "ระนาบแนวตั้ง" },
+      { value: "TX-000003", label: "ระนาบผู้นำ" },
+    ],
   },
 };
 
@@ -193,6 +197,46 @@ test("(e) opening a sent task shows its values and does not resend on edit", asy
   await expect(
     page.locator(".calendar .badge.mpp-sent", { hasText: "งานส่งแล้ว แก้ไข" }),
   ).toBeVisible();
+});
+
+test("(f) a type 1 mission sends every checked conflict plane", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, routes(calls, () => ({ status: "success", mppId: "mpp-2" })));
+  await seedProfile(PROFILE);
+  await openTaskModal(page);
+  await enableMpp(page);
+  await page.locator("#task-date").fill("02/11/2569");
+  await page.locator("#task-project").fill("งานวิเคราะห์พื้นที่");
+  await page.locator("#task-mpp-type").selectOption("1");
+  await page.locator('#task-mpp-fields [data-field="type_cnflct_id"]').fill("TF-000001");
+  await page.locator('#task-mpp-fields [data-field="cnflct_decs"]').fill("ปัญหาที่พบ");
+  await page.locator('#task-mpp-fields [data-field="type_cnflct_lv_id"]').fill("TL-000001");
+  await page.locator('#task-mpp-fields [data-field="type_cnflct_lv_decs"]').fill("ระดับที่พบ");
+  await page.locator('#task-mpp-fields [data-field="type_manage_id"]').fill("TL-000002");
+
+  // The checkbox group replaces its text stand-in once the form options load.
+  const planes = page.locator('#task-mpp-fields [data-field="cnflct_axs[]"]');
+  await planes.locator('input[value="TX-000001"]').check();
+  await planes.locator('input[value="TX-000003"]').check();
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls).toHaveLength(1);
+  expect(calls[0].type).toBe(1);
+  expect(calls[0].entries.filter(([name]) => name === "cnflct_axs[]")).toEqual([
+    ["cnflct_axs[]", "TX-000001"],
+    ["cnflct_axs[]", "TX-000003"],
+  ]);
+  expect(Object.fromEntries(calls[0].entries)).toMatchObject({
+    topic: "งานวิเคราะห์พื้นที่",
+    type_cnflct_id: "TF-000001",
+    cnflct_decs: "ปัญหาที่พบ",
+    type_cnflct_lv_id: "TL-000001",
+    type_cnflct_lv_decs: "ระดับที่พบ",
+    type_manage_id: "TL-000002",
+    province_id: "94",
+  });
 });
 
 test("the type picker lists MPP's own mission categories", async ({ page }) => {

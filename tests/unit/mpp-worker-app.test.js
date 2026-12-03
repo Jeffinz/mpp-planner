@@ -193,14 +193,23 @@ test("entries naming a field outside the type's whitelist are 400", async () => 
   assert.equal(calls.length, 0);
 });
 
-test("a schema-empty mission type is a clear 400, not a crash", async () => {
+test("every configured type accepts its own fields, repeated checkbox names included", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: { type: 2, entries: [["topic", "x"]] } }));
+  const response = await app(
+    postRequest({
+      body: {
+        type: 2,
+        entries: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
+      },
+    })
+  );
 
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /no fields configured for mission type 2/i);
-  assert.equal(calls.length, 0);
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls[0].args[0], {
+    type: 2,
+    entries: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
+  });
 });
 
 test("a non-JSON body is 400, never 500", async () => {
