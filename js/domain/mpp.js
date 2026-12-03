@@ -89,5 +89,17 @@ export function mppDayMap(dump) {
     push(holidays, iso, { detail: row.detail ?? "", id: row.id ?? "" });
   }
 
-  return { missions, holidays };
+  // Self-development records are a separate MPP section ("การพัฒนาตนเอง"), not a mission type.
+  const development = new Map();
+  for (const row of dump?.development ?? []) {
+    const iso = parseMppDate(row.date);
+    if (!iso) continue;
+    push(development, iso, {
+      title: row.title ?? "",
+      category: row.category ?? "",
+      id: row.id ?? "",
+    });
+  }
+
+  return { missions, holidays, development };
 }

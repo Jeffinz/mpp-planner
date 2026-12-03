@@ -12,6 +12,9 @@ const DUMP = {
     { seq: 1, holidayDate: "27/12/2569", detail: "วันหยุด", id: "h1" },
     { seq: 2, holidayDate: "31/02/2569", detail: "วันผิด", id: "h2" },
   ],
+  development: [
+    { seq: 1, year: 2570, title: "อบรมทดสอบ", category: "อบรม", date: "24 พ.ย. 2569", id: "dv1" },
+  ],
   missions: {
     mission1: [
       {
@@ -73,8 +76,16 @@ test("mppDayMap groups holidays and drops unparseable dates", () => {
   assert.equal(holidays.has("2026-02-31"), false);
 });
 
+test("mppDayMap groups self-development records by day", () => {
+  const { development } = mppDayMap(DUMP);
+  assert.deepEqual(development.get("2026-11-24"), [
+    { title: "อบรมทดสอบ", category: "อบรม", id: "dv1" },
+  ]);
+});
+
 test("mppDayMap tolerates a dump with no missions or holidays", () => {
   const empty = mppDayMap({});
   assert.equal(empty.missions.size, 0);
   assert.equal(empty.holidays.size, 0);
+  assert.equal(empty.development.size, 0);
 });

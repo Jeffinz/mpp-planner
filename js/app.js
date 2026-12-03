@@ -53,7 +53,7 @@ const state = {
   holidays: new Set(), // weekday holidays; doc id = "YYYY-MM-DD"
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
-  mpp: { missions: new Map(), holidays: new Map() }, // read-only rows from the MPP sync file
+  mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
 
@@ -166,6 +166,7 @@ function renderGrid() {
     const dayHasFullDay = full.length > 0;
     const mppHolidays = state.mpp.holidays.get(iso) ?? [];
     const mppMissions = state.mpp.missions.get(iso) ?? [];
+    const mppDevelopment = state.mpp.development.get(iso) ?? [];
 
     grid.append(
       el(
@@ -189,6 +190,7 @@ function renderGrid() {
           { class: "items" },
           ...mppHolidays.map(mppHolidayNode),
           ...mppMissions.map(mppMissionNode),
+          ...mppDevelopment.map(mppDevelopmentNode),
           ...full.map(badge),
           ...slotBlock(
             iso,
@@ -234,6 +236,15 @@ function mppHolidayNode(entry) {
     "div",
     { class: "mpp-item holiday", title: "วันหยุดจาก MPP" },
     `MPP · ${entry.detail}`,
+  );
+}
+
+// Self-development ("การพัฒนาตนเอง") is a separate MPP section, not one of the six missions.
+function mppDevelopmentNode(entry) {
+  return el(
+    "div",
+    { class: "mpp-item development", title: entry.category },
+    `MPP · ${entry.title}`,
   );
 }
 
@@ -290,6 +301,10 @@ function renderList() {
           entry.topic,
         ),
       );
+    }
+
+    for (const entry of state.mpp.development.get(iso) ?? []) {
+      list.append(mppListRow(iso, `MPP · พัฒนาตนเอง · ${entry.category}`, entry.title));
     }
 
     if (items.length > 0) {

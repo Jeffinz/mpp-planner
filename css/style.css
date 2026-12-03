@@ -257,6 +257,7 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
   text-overflow: ellipsis;
 }
 .mpp-item.holiday { border-left-style: double; }
+.mpp-item.development { border-left-style: dashed; }
 .row.mpp { background: transparent; color: var(--accent); }
 .row.mpp strong { color: var(--accent); }
 
