@@ -1,0 +1,11 @@
+{
+  // MPP relay Worker: public entry for the planner. Secrets (PROJECT_ID, ALLOWED_UID,
+  // MPP_USER, MPP_PASS) are set with `wrangler secret put`, never stored here.
+  "name": "mpp-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    "MPP_BASE_URL": "https://mpp.sbpac.go.th"
+  }
+}
