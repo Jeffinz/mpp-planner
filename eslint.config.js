@@ -7,6 +7,7 @@ export default [
   { ignores: ["node_modules/", "backups/"] },
   js.configs.recommended,
   { files: ["js/**/*.js"], languageOptions: { globals: globals.browser } },
+  { files: ["cloudflare/**/*.js"], languageOptions: { globals: globals.worker } },
   {
     files: ["scripts/**/*.mjs", "tests/**/*.js", "eslint.config.js"],
     languageOptions: { globals: globals.node },
