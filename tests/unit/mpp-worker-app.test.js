@@ -170,6 +170,15 @@ test("an unsupported mission type is 400 before any MPP call", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("a non-numeric mission type is 400 before any MPP call", async () => {
+  const { app, calls } = buildApp();
+
+  const response = await app(postRequest({ body: { type: true, entries: [] } }));
+
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 0);
+});
+
 test("entries naming a field outside the type's whitelist are 400", async () => {
   const { app, calls } = buildApp();
 

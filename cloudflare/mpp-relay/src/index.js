@@ -42,8 +42,9 @@ function routeOf(method, pathname) {
   return null;
 }
 
+// Accepts 1..6 as a number or a numeric string; any other JSON type is a client error.
 function missionType(value) {
-  const type = Number(value);
+  const type = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   if (!Number.isInteger(type) || !Object.hasOwn(MPP_FIELD_SCHEMA, type)) return null;
   return type;
 }
