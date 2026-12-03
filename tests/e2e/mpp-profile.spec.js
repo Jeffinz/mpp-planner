@@ -18,6 +18,38 @@ const REFERENCES = {
   orgs: [{ id: "11", name: "ศูนย์ทดสอบ" }],
 };
 
+const SAVED_PROFILE = {
+  provinceId: "94",
+  districtId: "9401",
+  tambonId: "940101",
+  mcode: "94010101",
+  supervisorName: "นายทดสอบ ใจดี",
+  supervisorPstn: "นักวิชาการคอมพิวเตอร์",
+  typeOrgId: "1",
+  orgListId: "11",
+};
+
+const FIRESTORE = "http://127.0.0.1:4180";
+
+// Writes mppProfile/default behind the app's back, so its snapshot reaches the open modal
+// with a delay the UI cannot control.
+async function seedProfile(fields) {
+  const body = {
+    fields: Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [key, { stringValue: value }]),
+    ),
+  };
+  const res = await fetch(
+    `${FIRESTORE}/v1/projects/demo-mpp-planner/databases/(default)/documents/mppProfile/default`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!res.ok) throw new Error(`seed profile -> ${res.status} ${await res.text()}`);
+}
+
 function countingRoutes(calls) {
   return {
     form: () => {
@@ -75,6 +107,24 @@ test("owner saves the MPP profile and sees it again after reopening settings", a
   // Opening settings again reuses the loaded option lists instead of refetching them.
   expect(calls.form).toBe(1);
   expect(calls.district).toBe(1);
+});
+
+// A slow Firestore read can deliver the saved profile after settings is already open,
+// when the dependent selects still have no options of their own.
+test("a saved profile arriving after settings opens fills every select", async ({ page }) => {
+  await stubRelay(page, countingRoutes({}));
+  await openSettings(page);
+  await expect(page.locator("#profile-province option")).toHaveCount(2); // placeholder + province
+
+  await seedProfile(SAVED_PROFILE);
+
+  await expect(page.locator("#profile-supervisor-name")).toHaveValue("นายทดสอบ ใจดี");
+  await expect(page.locator("#profile-province")).toHaveValue("94");
+  await expect(page.locator("#profile-district")).toHaveValue("9401");
+  await expect(page.locator("#profile-tambon")).toHaveValue("940101");
+  await expect(page.locator("#profile-mcode")).toHaveValue("94010101");
+  await expect(page.locator("#profile-type-org")).toHaveValue("1");
+  await expect(page.locator("#profile-org-list")).toHaveValue("11");
 });
 
 test("saving an incomplete profile shows a message and writes nothing", async ({ page }) => {

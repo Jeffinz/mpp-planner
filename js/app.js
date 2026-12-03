@@ -797,6 +797,9 @@ const profileLoadSeq = new Map(); // select id -> newest request number, to drop
 const profileOptionSource = {}; // select id -> parent value its current options were loaded for
 let profileBaseLoaded = false;
 let profileBaseLoading = null;
+// Option passes run one at a time: a snapshot can land while the open-time pass is still
+// loading, and out-of-order answers would otherwise leave a select on the placeholder.
+let profileRefresh = Promise.resolve();
 
 function setProfileStatus(message, kind = "ok") {
   const node = $("profile-status");
@@ -912,6 +915,18 @@ async function onProfileParentChange(parentId) {
   if (descendants.length > 0) await reloadDependentSelect(descendants[0]);
 }
 
+// Refills the form from the newest state.profile, then loads missing options. Both steps
+// run inside the serialized pass, so an open-time load cannot overwrite a later snapshot.
+function refreshProfileOptions() {
+  profileRefresh = profileRefresh
+    .catch(() => {})
+    .then(() => {
+      fillProfileForm(state.profile ?? {});
+      return ensureProfileOptions();
+    });
+  return profileRefresh;
+}
+
 async function ensureProfileOptions() {
   const profile = state.profile ?? {};
   if (!await loadProfileBaseOptions(profile)) return;
@@ -937,9 +952,8 @@ function readProfileForm() {
 
 async function openSettings() {
   setProfileStatus("");
-  fillProfileForm(state.profile ?? {});
   showModal("settings-modal", true);
-  await ensureProfileOptions();
+  await refreshProfileOptions();
 }
 
 async function saveProfile() {
@@ -1050,7 +1064,10 @@ function startRealtimeSync() {
     profileRef,
     (snapshot) => {
       state.profile = snapshot.exists() ? snapshot.data() : null;
-      if ($("settings-modal").open) fillProfileForm(state.profile ?? {});
+      if (!$("settings-modal").open) return;
+      // The saved profile can arrive after settings opened, when the dependent selects
+      // had no options yet; the refresh refills the form and loads their chain.
+      refreshProfileOptions();
     },
     onError("mppProfile"),
   ));
