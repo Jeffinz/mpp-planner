@@ -40,15 +40,21 @@ function bodyRows(html) {
   const start = html.search(/<tbody\b[^>]*>/i);
   const end = html.search(/<\/tbody>/i);
   const body = start >= 0 && end > start ? html.slice(start, end) : html;
-  return body.split(/<tr\b[^>]*>/i).slice(1);
+  // The header row lives in <thead> and mixes <th> with a <td>Action</td>; drop it.
+  return body.split(/<tr\b[^>]*>/i).slice(1).filter((chunk) => !/<th\b/i.test(chunk));
 }
 
 function cells(rowHtml) {
   return [...rowHtml.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => cellText(m[1]));
 }
 
+function headerCells(html) {
+  const row = html.split(/<tr\b[^>]*>/i).find((chunk) => /<th\b/i.test(chunk)) ?? "";
+  return [...row.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((m) => cellText(m[1]));
+}
+
 function lines(value) {
-  return value.split("\n").map((line) => line.trim()).filter(Boolean);
+  return String(value ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
 function rowId(rowHtml) {
@@ -65,20 +71,39 @@ export function parseRowCount(html) {
   return Number.parseInt(match[1].replace(/,/g, ""), 10);
 }
 
+// Each mission type has its own table headers. The text column is named differently
+// per type, so find it by keyword instead of by position.
+const TITLE_MARKERS = ["หัวข้อ", "ประเด็น", "ชื่อโครงการ", "ชื่อกิจกรรม", "ชื่อคลิป"];
+
 /**
  * Mission list rows (mission1_list ... mission6_list).
- * Columns: ลำดับ, ปีงบประมาณ, วันที่ปฏิบัติงาน, หัวข้อ/ประเภทความขัดแย้ง,
- * ผู้รับรอง, ผู้ดำเนินการ, สถานะ, Action.
+ * Columns vary per type; they are matched by header name, not by position:
+ * mission1 has a conflict type and status, mission4 a participant count,
+ * mission5 a place, mission6 only a title. Columns absent from a type are left empty.
  */
 export function parseMissionRows(html) {
+  const headers = headerCells(html);
+  if (headers.length === 0) return [];
+
+  const at = (name) => headers.indexOf(name);
+  const titleIndex = headers.findIndex((header) =>
+    TITLE_MARKERS.some((marker) => header.includes(marker)),
+  );
+  const supervisorIndex = at("ผู้รับรอง");
+  const operatorIndex = at("ผู้ดำเนินการ");
+  const statusIndex = at("สถานะ");
+  const participantsIndex = at("จำนวนผู้เข้าร่วม");
+  const placeIndex = at("สถานที่");
+  const pick = (cols, index) => (index >= 0 ? cols[index] ?? "" : "");
+
   const rows = [];
   for (const rowHtml of bodyRows(html)) {
     const cols = cells(rowHtml);
-    if (cols.length < 8) continue;
-    const topicLines = lines(cols[3]);
-    const supervisor = lines(cols[4]);
-    const operator = lines(cols[5]);
-    rows.push({
+    if (cols.length < 3) continue;
+    const topicLines = lines(pick(cols, titleIndex));
+    const supervisor = lines(pick(cols, supervisorIndex));
+    const operator = lines(pick(cols, operatorIndex));
+    const row = {
       seq: Number.parseInt(cols[0], 10),
       year: Number.parseInt(cols[1], 10),
       workDate: cols[2],
@@ -88,9 +113,12 @@ export function parseMissionRows(html) {
       supervisorPosition: supervisor.slice(1).join(" "),
       recordedBy: operator[0] ?? "",
       recordedAt: operator.slice(1).join(" "),
-      status: cols[6],
+      status: pick(cols, statusIndex),
       id: rowId(rowHtml),
-    });
+    };
+    if (participantsIndex >= 0) row.participants = cols[participantsIndex] ?? "";
+    if (placeIndex >= 0) row.place = cols[placeIndex] ?? "";
+    rows.push(row);
   }
   return rows;
 }
