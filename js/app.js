@@ -1098,6 +1098,13 @@ function liveMppValue(field, fallback) {
   return mppFieldValue(control.value);
 }
 
+// A value carried into a loaded choice control counts only when the list offers it. An
+// unlisted code or unloaded text would stay chosen behind an empty box and be sent to MPP,
+// which drops such values without saying so.
+function carryChoice(value, options) {
+  return options.some((option) => option.value === value) ? value : "";
+}
+
 // Loads the add form's own option lists once per render and swaps each stand-in for its
 // select or checkbox group. A failed load leaves the stand-ins typeable and says why.
 async function loadFormFieldOptions(type, fields, values, seq) {
@@ -1114,7 +1121,8 @@ async function loadFormFieldOptions(type, fields, values, seq) {
   for (const field of fields) {
     const options = optionsOf(answer?.fields?.[field.name]);
     if (options.length === 0) continue;
-    replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, values[field.name]), options));
+    const carried = carryChoice(liveMppValue(field, values[field.name]), options);
+    replaceMppControl(field, mppChoiceInput(field, carried, options));
   }
   syncOutsideAgencyField(type);
 }
@@ -1166,7 +1174,8 @@ async function loadReferenceField(field, selected, seq) {
     if (isSelectControl(control)) replaceMppControl(field, mppChoiceInput(field, "", []));
     return;
   }
-  replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, selected), options));
+  const carried = carryChoice(liveMppValue(field, selected), options);
+  replaceMppControl(field, mppChoiceInput(field, carried, options));
 }
 
 // MPP shows the outside agency's name only when the agency type is the external one, and
@@ -1203,6 +1212,9 @@ function onMppParentChange(event) {
   const seq = mppFieldsSeq;
   for (const child of fields.filter((field) => field.parent === node.dataset.field)) {
     clearReferenceDescendants(fields, child.name);
+    // Empty the child now: its options belong to the previous parent, so leaving them
+    // pickable while the new list loads sends a stale code with the mission.
+    clearReferenceField(child);
     loadReferenceField(child, "", seq);
   }
   if (node.dataset.field === "type_org_id") syncOutsideAgencyField(type);

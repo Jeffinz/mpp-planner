@@ -8,6 +8,8 @@ import {
   missionRoutes,
   fillMissionFields,
   pickMissionOption,
+  REFERENCE_ROWS,
+  FORM_OPTIONS,
 } from "./helpers.js";
 import { MPP_TYPES } from "../../js/domain/mpp.js";
 
@@ -348,6 +350,114 @@ test("province and village lists filter as you type", async ({ page }) => {
   // Clearing the box brings the whole list back.
   await input("mcode").fill("");
   await expect(optionsOf("mcode")).toHaveText(["ม. 1 บ้านสะบารัง", "ม. 10 บ้านทุ่ง"]);
+});
+
+// MPP dropped a live mission's tambon and village because the form sent codes from the
+// previous district: the old lists stayed on screen, and an old code stayed chosen behind
+// an empty box after the new answer arrived.
+test("changing the district clears the tambon and village before the new lists arrive", async ({ page }) => {
+  let releaseTambon;
+  const tambonGate = new Promise((resolve) => { releaseTambon = resolve; });
+  let tambonLoads = 0;
+  await stubRelay(page, {
+    ...missionRoutes([], () => ({ status: "success" })),
+    reference: async ({ url }) => {
+      const kind = url.pathname.split("/").pop();
+      const id = url.searchParams.get("id");
+      if (kind === "district") {
+        return [
+          { district_id: "9401", district_name_thai: "เมืองปัตตานี" },
+          { district_id: "9402", district_name_thai: "ยะรัง" },
+        ];
+      }
+      if (kind === "tambon") {
+        tambonLoads += 1;
+        if (tambonLoads === 2) {
+          await tambonGate;
+          return [{ tambon_id: "940201", tambon_name_thai: "ยะรัง" }];
+        }
+        return [{ tambon_id: "940101", tambon_name_thai: "สะบารัง" }];
+      }
+      if (kind === "moo") {
+        return id === "940201"
+          ? [{ mcode: "94020101", mno: "1", mname: "บ้านยะรัง", tcode: "940201" }]
+          : [{ mcode: "94010101", mno: "1", mname: "บ้านสะบารัง", tcode: "940101" }];
+      }
+      return [];
+    },
+  });
+  await openTaskModal(page);
+  const field = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  await pickMissionOption(page, "province_id", "94");
+  await pickMissionOption(page, "district_id", "9401");
+  await pickMissionOption(page, "tambon_id", "940101");
+  await pickMissionOption(page, "mcode", "94010101");
+
+  await pickMissionOption(page, "district_id", "9402");
+
+  // The new district's tambon list is still loading. The old tambon must already be gone:
+  // left chosen, it would be sent to MPP, which drops a value from another district.
+  await expect(field("tambon_id")).toHaveJSProperty("value", "");
+  await field("tambon_id").locator(".mpp-combo-input").click();
+  await expect(field("tambon_id").locator("li")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(field("mcode")).toHaveJSProperty("value", "");
+
+  releaseTambon();
+  await field("tambon_id").locator(".mpp-combo-input").click();
+  await expect(field("tambon_id").locator("li")).toHaveText(["ยะรัง"]);
+  await expect(field("tambon_id")).toHaveJSProperty("value", "");
+});
+
+test("a stored place value MPP no longer lists is cleared, not carried", async ({ page }) => {
+  let tambonLoads = 0;
+  await stubRelay(page, {
+    ...missionRoutes([], () => ({ status: "success", mppId: "mpp-1" })),
+    reference: ({ url }) => {
+      const kind = url.pathname.split("/").pop();
+      if (kind === "district") return REFERENCE_ROWS.district;
+      if (kind === "tambon") {
+        tambonLoads += 1;
+        // The reopened task still stores 940101, but MPP now answers with another tambon.
+        return tambonLoads === 1
+          ? REFERENCE_ROWS.tambon
+          : [{ tambon_id: "940102", tambon_name_thai: "บานา" }];
+      }
+      return REFERENCE_ROWS[kind] ?? [];
+    },
+  });
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานแก้ไขตำบล");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  await page.locator("#btn-close-task").click();
+
+  await page.locator(".calendar .badge.mpp-sent", { hasText: "งานแก้ไขตำบล" }).click();
+  const tambon = page.locator('#task-mpp-fields [data-field="tambon_id"]');
+  await tambon.locator(".mpp-combo-input").click();
+  await expect(tambon.locator("li")).toHaveText(["บานา"]);
+  // The stored code is not on the list, so the box must not keep it as its value.
+  await expect(tambon).toHaveJSProperty("value", "");
+});
+
+test("typed text never replaces a choice once its option list loads", async ({ page }) => {
+  let releaseForm;
+  const formGate = new Promise((resolve) => { releaseForm = resolve; });
+  await stubRelay(page, {
+    ...missionRoutes([], () => ({ status: "success" })),
+    form: async () => {
+      await formGate;
+      return FORM_OPTIONS;
+    },
+  });
+  await openTaskModal(page);
+  const province = page.locator('#task-mpp-fields [data-field="province_id"]');
+  // The select is a text stand-in until the option list arrives; typed text is not a code.
+  await province.fill("ปัตตานี");
+  releaseForm();
+
+  await expect(province.locator(".mpp-combo-input")).toBeVisible();
+  await expect(province).toHaveJSProperty("value", "");
 });
 
 test("each saved task carries its own place and sign-off values", async ({ page }) => {
