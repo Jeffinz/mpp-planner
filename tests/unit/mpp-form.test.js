@@ -1,4 +1,4 @@
-// ABOUTME: Tests the shared MPP form schema and the mission assembly from planner data.
+// ABOUTME: Tests the shared MPP form schema and the mission assembly from the planner task.
 // ABOUTME: Pure domain tests for node --test; no DOM, no network.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,10 +11,12 @@ import {
   autoFieldNames,
 } from "../../js/domain/mpp-form.js";
 
-// The schedule and place block every MPP add form opens with, and the sign-off block it ends with.
-const SCHEDULE = ["yr_bg", "date_work", "time_b", "time_e",
-  "province_id", "district_id", "tambon_id", "mcode"];
+// Fields the task itself supplies: its date, times and the fiscal year computed from the date.
+const SCHEDULE = ["yr_bg", "date_work", "time_b", "time_e"];
+// The place block every add form opens after the schedule, and the sign-off block it ends with.
+const LOCATION = ["province_id", "district_id", "tambon_id", "mcode"];
 const SIGNOFF = ["spvr_name", "spvr_pstn"];
+const SHARED = [...LOCATION, ...SIGNOFF];
 
 // Fields each cooperation type adds to mission 3, in the order its add form shows them.
 const COOPERATION_FIELDS = [
@@ -24,27 +26,38 @@ const COOPERATION_FIELDS = [
 // Field names in the order MPP's own add form lays them out, checked against the
 // captured /mission/mission<N>_add pages.
 const SCHEMA_ORDER = {
-  1: [...SCHEDULE, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
+  1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
-  2: [...SCHEDULE, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
+  2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
     "type_org_id", "frwd_dt", "rslt_act", ...SIGNOFF],
-  3: [...SCHEDULE, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
+  3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
     "rslt_act", ...SIGNOFF],
-  5: [...SCHEDULE, "type_vlntr_id", "type_org_id", "type_org_list_id", "act_name", "obj_prjct",
-    "place", "rslt_act", ...SIGNOFF],
-  6: [...SCHEDULE, "type_org_id", "type_org_list_id", "topic", "detail", ...SIGNOFF],
+  4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "prjct_name",
+    "obj_prjct", "msn_vlntr", "rslt_act", "num_prtcpnt"],
+  5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "type_org_list_id", "act_name",
+    "obj_prjct", "place", "rslt_act", ...SIGNOFF],
+  6: [...SCHEDULE, ...LOCATION, "type_org_id", "type_org_list_id", "topic", "detail", ...SIGNOFF],
 };
 
 // Required fields per type, as the add form's validator config marks them.
 const REQUIRED = {
-  1: [...SCHEDULE, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
+  1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
-  2: [...SCHEDULE, "num_prtcpnt", "topic", "cmm_gdln_id[]", "rslt_act", ...SIGNOFF],
-  3: [...SCHEDULE, "topic", "type_vlntr_id", "type_cprtn_id", "rslt_act", ...SIGNOFF],
-  5: [...SCHEDULE, "type_vlntr_id", "type_org_id", "act_name", "obj_prjct", "place", "rslt_act",
-    ...SIGNOFF],
-  6: [...SCHEDULE, "type_org_id", "topic", "detail", ...SIGNOFF],
+  2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "rslt_act", ...SIGNOFF],
+  3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", "rslt_act", ...SIGNOFF],
+  4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "prjct_name", "obj_prjct", "msn_vlntr",
+    "rslt_act", "num_prtcpnt"],
+  5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "act_name", "obj_prjct", "place",
+    "rslt_act", ...SIGNOFF],
+  6: [...SCHEDULE, ...LOCATION, "type_org_id", "topic", "detail", ...SIGNOFF],
 };
+
+const PLACE_VALUES = {
+  province_id: "94", district_id: "9401", tambon_id: "940101", mcode: "94010101",
+};
+const SIGNOFF_VALUES = { spvr_name: "ผู้รับรอง", spvr_pstn: "ตำแหน่ง" };
+const AGENCY_VALUES = { type_org_id: "TO-000001", type_org_list_id: "1" };
+const SHARED_VALUES = { ...PLACE_VALUES, ...SIGNOFF_VALUES };
 
 test("fiscalYear follows October to September", () => {
   assert.equal(fiscalYear("2026-11-05"), 2027);
@@ -56,13 +69,14 @@ test("formatMppDate writes Buddhist-era day/month/year", () => {
   assert.equal(formatMppDate("2026-11-05"), "05/11/2569");
 });
 
-test("assembleMission fills task, profile and per-type values", () => {
+test("assembleMission fills the task schedule and every other field from values", () => {
   const { entries, missing } = assembleMission({
     type: 4,
     task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "กิจกรรมทดสอบ" },
-    profile: { provinceId: "94", districtId: "9401", tambonId: "940101", mcode: "94010101",
-      supervisorName: "ผู้รับรอง", supervisorPstn: "ตำแหน่ง", typeOrgId: "TO-000001", orgListId: "1" },
-    values: { obj_prjct: "วัตถุประสงค์", msn_vlntr: "ภารกิจ", rslt_act: "ผล", num_prtcpnt: "10" },
+    values: {
+      ...SHARED_VALUES, ...AGENCY_VALUES,
+      obj_prjct: "วัตถุประสงค์", msn_vlntr: "ภารกิจ", rslt_act: "ผล", num_prtcpnt: "10",
+    },
   });
   assert.deepEqual(missing, []);
   assert.deepEqual(Object.fromEntries(entries), {
@@ -74,8 +88,24 @@ test("assembleMission fills task, profile and per-type values", () => {
   });
 });
 
+test("assembleMission reads the shared fields from values, with no profile argument", () => {
+  const { entries } = assembleMission({
+    type: 3,
+    values: { ...SHARED_VALUES, topic: "กิจกรรม", type_vlntr_id: "TV-1", type_cprtn_id: "TC-1", rslt_act: "ผล" },
+  });
+  const sent = Object.fromEntries(entries);
+  assert.equal(sent.province_id, "94");
+  assert.equal(sent.spvr_name, "ผู้รับรอง");
+  assert.equal(sent.spvr_pstn, "ตำแหน่ง");
+});
+
 test("assembleMission reports missing required fields by label", () => {
-  const { missing } = assembleMission({ type: 4, task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "x" }, profile: {}, values: {} });
+  const { missing } = assembleMission({
+    type: 4,
+    task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "x" },
+    values: {},
+  });
+  assert.ok(missing.some((f) => f.name === "province_id"));
   assert.ok(missing.some((f) => f.name === "spvr_name"));
   assert.ok(missing.some((f) => f.name === "rslt_act"));
 });
@@ -83,6 +113,14 @@ test("assembleMission reports missing required fields by label", () => {
 test("allowedFieldNames matches the schema", () => {
   assert.ok(allowedFieldNames(4).has("msn_vlntr"));
   assert.ok(!allowedFieldNames(4).has("cnflct_decs"));
+});
+
+test("every type allows the shared place and sign-off fields", () => {
+  for (const type of [1, 2, 3, 4, 5, 6]) {
+    for (const name of SHARED) {
+      assert.ok(allowedFieldNames(type).has(name), `type ${type} should allow ${name}`);
+    }
+  }
 });
 
 test("each type's schema follows MPP's add-form field order", () => {
@@ -98,6 +136,28 @@ test("every mission type requires the fields its add form marks required", () =>
   }
 });
 
+test("place and agency selects say where their options come from", () => {
+  const byName = Object.fromEntries(MPP_FIELD_SCHEMA[4].map((field) => [field.name, field]));
+  assert.equal(byName.province_id.options, "form");
+  assert.equal(byName.type_org_id.options, "form");
+  assert.deepEqual(
+    [byName.district_id.options, byName.district_id.referenceKind, byName.district_id.parent],
+    ["reference", "district", "province_id"],
+  );
+  assert.deepEqual(
+    [byName.tambon_id.referenceKind, byName.tambon_id.parent],
+    ["tambon", "district_id"],
+  );
+  assert.deepEqual(
+    [byName.mcode.referenceKind, byName.mcode.parent],
+    ["moo", "tambon_id"],
+  );
+  assert.deepEqual(
+    [byName.type_org_list_id.referenceKind, byName.type_org_list_id.parent],
+    ["orgs", "type_org_id"],
+  );
+});
+
 test("fields MPP only requires in some cases stay optional", () => {
   const conditional = [
     [1, "cnflct_othr"],
@@ -106,6 +166,7 @@ test("fields MPP only requires in some cases stay optional", () => {
     [2, "type_org_id"],
     [2, "frwd_dt"],
     ...COOPERATION_FIELDS.map((name) => [3, name]),
+    [4, "type_org_list_id"],
     [5, "type_org_list_id"],
     [6, "type_org_list_id"],
   ];
@@ -120,11 +181,8 @@ test("assembleMission emits one entry per checkbox value, in order", () => {
   const { entries, missing } = assembleMission({
     type: 1,
     task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "วิเคราะห์พื้นที่" },
-    profile: {
-      provinceId: "94", districtId: "9401", tambonId: "940101", mcode: "94010101",
-      supervisorName: "ผู้รับรอง", supervisorPstn: "ตำแหน่ง",
-    },
     values: {
+      ...SHARED_VALUES,
       type_cnflct_id: "TF-000001",
       cnflct_decs: "ปัญหาที่พบ",
       "cnflct_axs[]": ["TX-000001", "TX-000003"],
@@ -139,8 +197,8 @@ test("assembleMission emits one entry per checkbox value, in order", () => {
     ["cnflct_axs[]", "TX-000003"],
   ]);
   assert.deepEqual(entries.map(([name]) => name), [
-    ...SCHEDULE, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]", "cnflct_axs[]",
-    "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF,
+    ...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
+    "cnflct_axs[]", "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF,
   ]);
 });
 
@@ -172,30 +230,30 @@ test("type 2 sends every checked guideline and channel as its own entry", () => 
   ]);
 });
 
-test("types 5 and 6 take the org and title from the profile and task", () => {
+test("types 5 and 6 take the org and title from values and the task", () => {
   const task = { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "ชื่อกิจกรรม" };
-  const profile = {
-    provinceId: "94", districtId: "9401", tambonId: "940101", mcode: "94010101",
-    supervisorName: "ผู้รับรอง", supervisorPstn: "ตำแหน่ง", typeOrgId: "TO-000001",
-    orgListId: "11",
-  };
   const type5 = assembleMission({
-    type: 5, task, profile,
-    values: { type_vlntr_id: "TV-000001", obj_prjct: "วัตถุประสงค์", place: "สถานที่", rslt_act: "ผล" },
+    type: 5, task,
+    values: {
+      ...SHARED_VALUES, ...AGENCY_VALUES,
+      type_vlntr_id: "TV-000001", obj_prjct: "วัตถุประสงค์", place: "สถานที่", rslt_act: "ผล",
+    },
   });
   assert.deepEqual(type5.missing, []);
   assert.deepEqual(Object.fromEntries(type5.entries), {
     yr_bg: "2027", date_work: "05/11/2569", time_b: "08:30", time_e: "12:00",
     province_id: "94", district_id: "9401", tambon_id: "940101", mcode: "94010101",
-    type_vlntr_id: "TV-000001", type_org_id: "TO-000001", type_org_list_id: "11",
+    type_vlntr_id: "TV-000001", type_org_id: "TO-000001", type_org_list_id: "1",
     act_name: "ชื่อกิจกรรม", obj_prjct: "วัตถุประสงค์", place: "สถานที่", rslt_act: "ผล",
     spvr_name: "ผู้รับรอง", spvr_pstn: "ตำแหน่ง",
   });
-  const type6 = assembleMission({ type: 6, task, profile, values: { detail: "รายละเอียด" } });
+  const type6 = assembleMission({
+    type: 6, task, values: { ...SHARED_VALUES, ...AGENCY_VALUES, detail: "รายละเอียด" },
+  });
   assert.deepEqual(type6.missing, []);
   assert.equal(Object.fromEntries(type6.entries).topic, "ชื่อกิจกรรม");
   assert.equal(Object.fromEntries(type6.entries).detail, "รายละเอียด");
-  assert.equal(Object.fromEntries(type6.entries).type_org_list_id, "11");
+  assert.equal(Object.fromEntries(type6.entries).type_org_list_id, "1");
 });
 
 test("type 3 sends the cooperation details the chosen type needs", () => {
@@ -227,31 +285,27 @@ test("type 3 sends the cooperation details the chosen type needs", () => {
   ]);
 });
 
-test("type 2 sends the forwarding detail and the org the profile supplies", () => {
+test("type 2 sends the forwarding detail and the org chosen for the task", () => {
   const { entries } = assembleMission({
     type: 2,
-    profile: { typeOrgId: "TO-000002" },
-    values: { frwd_dt: "ส่งต่อให้ อบต." },
+    values: { type_org_id: "TO-000002", frwd_dt: "ส่งต่อให้ อบต." },
   });
   const sent = Object.fromEntries(entries);
   assert.equal(sent.frwd_dt, "ส่งต่อให้ อบต.");
   assert.equal(sent.type_org_id, "TO-000002");
 });
 
-test("autoFieldNames holds the title, schedule and profile fields for every type", () => {
-  const shared = [
-    "yr_bg", "date_work", "time_b", "time_e",
-    "province_id", "district_id", "tambon_id", "mcode",
-    "spvr_name", "spvr_pstn", "type_org_id", "type_org_list_id",
-  ];
+test("autoFieldNames holds only the task schedule fields and the title", () => {
   const titles = { 1: "topic", 2: "topic", 3: "topic", 4: "prjct_name", 5: "act_name", 6: "topic" };
   for (const type of [1, 2, 3, 4, 5, 6]) {
-    const auto = autoFieldNames(type);
-    for (const name of [...shared, titles[type]]) {
-      assert.ok(auto.has(name), `type ${type} should auto-fill ${name}`);
-    }
+    assert.deepEqual(
+      [...autoFieldNames(type)].sort(),
+      ["date_work", "time_b", "time_e", "yr_bg", titles[type]].sort(),
+      `type ${type}`,
+    );
   }
-  // Descriptive fields stay in the modal; they are not filled from the task or profile.
+  // The place, sign-off, agency and descriptive fields are all typed into the task modal.
+  assert.ok(!autoFieldNames(4).has("province_id"));
+  assert.ok(!autoFieldNames(4).has("spvr_name"));
   assert.ok(!autoFieldNames(4).has("obj_prjct"));
-  assert.ok(!autoFieldNames(4).has("num_prtcpnt"));
 });

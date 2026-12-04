@@ -62,6 +62,56 @@ export async function signInAsOwner(page, attempts = 3) {
   }
 }
 
+// Stand-in answers for the relay's mission form: the add page's own option lists and the
+// reference rows each dependent select asks for, keyed by reference kind.
+export const FORM_OPTIONS = {
+  fields: {
+    province_id: [{ value: "94", label: "ปัตตานี" }],
+    type_org_id: [{ value: "1", label: "สำนักงานทดสอบ" }],
+    "cnflct_axs[]": [
+      { value: "TX-000001", label: "ระนาบแนวตั้ง" },
+      { value: "TX-000003", label: "ระนาบผู้นำ" },
+    ],
+  },
+};
+
+export const REFERENCE_ROWS = {
+  district: [{ district_id: "9401", district_name_thai: "เมืองปัตตานี" }],
+  tambon: [{ tambon_id: "940101", tambon_name_thai: "สะบารัง" }],
+  moo: [{ mcode: "94010101", moo_name_thai: "หมู่ที่ 1" }],
+  orgs: [{ id: "11", name: "ศูนย์ทดสอบ" }],
+};
+
+// Relay routes that answer the mission form and record every mission post. `answer()` gets
+// the 1-based call number and returns the payload for that post.
+export function missionRoutes(calls, answer) {
+  return {
+    form: () => FORM_OPTIONS,
+    reference: ({ url }) => REFERENCE_ROWS[url.pathname.split("/").pop()] ?? [],
+    missions: ({ body }) => {
+      calls.push(body);
+      return answer(calls.length);
+    },
+  };
+}
+
+// Fills the place and sign-off fields every mission needs, plus the agency pair types 4, 5
+// and 6 carry. Each select is a text stand-in until the stubbed relay answers, so these
+// locators wait for the option lists to replace them.
+export async function fillMissionFields(page, { agency = true } = {}) {
+  const select = (name) => page.locator(`#task-mpp-fields select[data-field="${name}"]`);
+  const field = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  await select("province_id").selectOption("94");
+  await select("district_id").selectOption("9401");
+  await select("tambon_id").selectOption("940101");
+  await select("mcode").selectOption("94010101");
+  await field("spvr_name").fill("นายทดสอบ ใจดี");
+  await field("spvr_pstn").fill("นักวิชาการคอมพิวเตอร์");
+  if (!agency) return;
+  await select("type_org_id").selectOption("1");
+  await select("type_org_list_id").selectOption("11");
+}
+
 // Stubs every request to the relay Worker, so e2e runs never reach the live MPP.
 // `routes` may hold `form`, `reference` and `missions` handlers; each receives
 // {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.

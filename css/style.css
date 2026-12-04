@@ -375,21 +375,8 @@ dialog::backdrop {
 }
 .stack { display: flex; flex-direction: column; gap: 0.6rem; padding: var(--space-lg); }
 .stack p { margin: 0; }
-.profile-section { display: flex; flex-direction: column; gap: 0.6rem; }
-.profile-section h3 { font-size: 0.95rem; font-weight: 600; margin: 0; }
-.profile-section select { width: 100%; }
-#profile-status.error { color: var(--danger); }
 
-/* MPP section in the task modal */
-.mpp-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-md);
-}
-.mpp-section h3 { font-size: 0.95rem; font-weight: 600; margin: 0; }
-#task-mpp-type { width: 100%; }
+/* Mission fields in the task modal */
 #task-mpp-fields { display: flex; flex-direction: column; gap: var(--space-md); }
 #task-mpp-status { min-height: 1.2rem; }
 #task-mpp-status.error { color: var(--danger); }

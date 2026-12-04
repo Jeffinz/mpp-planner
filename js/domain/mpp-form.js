@@ -1,25 +1,40 @@
-// ABOUTME: Shared MPP form schema and the mission assembly from planner task, profile and values.
+// ABOUTME: Shared MPP form schema and the mission assembly from the planner task and typed values.
 // ABOUTME: Pure domain code for the browser app and the Worker; no DOM, no network.
 
 import { formatThaiInput } from "./calendar.js";
 
-// Every add form carries the same schedule, place and sign-off block around its own fields.
-// These are filled from the task and profile, so the task modal never shows them; the labels
-// are the ones type 4 already declares.
+// Every add form opens with one schedule block, filled from the task's date and times.
+// The task modal never asks for these; the labels are the ones type 4 declares.
 const SCHEDULE_FIELDS = [
   { name: "yr_bg", label: "ปีงบประมาณ", kind: "number", required: true },
   { name: "date_work", label: "วันที่ปฏิบัติงาน", kind: "text", required: true },
   { name: "time_b", label: "เวลาเริ่ม", kind: "text", required: true },
   { name: "time_e", label: "เวลาสิ้นสุด", kind: "text", required: true },
-  { name: "province_id", label: "จังหวัด", kind: "text", required: true },
-  { name: "district_id", label: "อำเภอ", kind: "text", required: true },
-  { name: "tambon_id", label: "ตำบล", kind: "text", required: true },
-  { name: "mcode", label: "หมู่บ้าน", kind: "text", required: true },
 ];
+
+// The place block every add form lays out after the schedule. It is entered in every task:
+// the province list comes from the add form's own fields, and each later select is a
+// reference lookup keyed by the value of the one before it (`parent`).
+const LOCATION_FIELDS = [
+  { name: "province_id", label: "จังหวัด", kind: "select", required: true, options: "form" },
+  { name: "district_id", label: "อำเภอ", kind: "select", required: true,
+    options: "reference", referenceKind: "district", parent: "province_id" },
+  { name: "tambon_id", label: "ตำบล", kind: "select", required: true,
+    options: "reference", referenceKind: "tambon", parent: "district_id" },
+  { name: "mcode", label: "หมู่บ้าน", kind: "select", required: true,
+    options: "reference", referenceKind: "moo", parent: "tambon_id" },
+];
+
+// The sign-off block is typed in every task; it sits last on most forms, before the
+// project fields on type 4.
 const SIGNOFF_FIELDS = [
   { name: "spvr_name", label: "ชื่อผู้รับรอง", kind: "text", required: true },
   { name: "spvr_pstn", label: "ตำแหน่งผู้รับรอง", kind: "text", required: true },
 ];
+
+// A select descriptor says where its options come from: `options: "form"` reads the add
+// form's own field list (GET /form/:type); `options: "reference"` reads
+// GET /reference/:kind with `parent`'s current value as `id`.
 
 // Field names for each mission type's form, as MPP's add page expects them.
 // Field order follows each add form, except type 4, whose sign-off block comes before its
@@ -27,6 +42,7 @@ const SIGNOFF_FIELDS = [
 export const MPP_FIELD_SCHEMA = {
   1: [
     ...SCHEDULE_FIELDS,
+    ...LOCATION_FIELDS,
     { name: "topic", label: "หัวข้อการวิเคราะห์", kind: "text", required: true },
     { name: "type_cnflct_id", label: "ประเภทความขัดแย้ง", kind: "select", required: true, options: "form" },
     { name: "cnflct_othr", label: "ระบุความขัดแย้งอื่น ๆ", kind: "text", required: false },
@@ -39,19 +55,21 @@ export const MPP_FIELD_SCHEMA = {
   ],
   2: [
     ...SCHEDULE_FIELDS,
+    ...LOCATION_FIELDS,
     { name: "num_prtcpnt", label: "จำนวนผู้เข้าร่วมกิจกรรม", kind: "number", required: true },
     { name: "topic", label: "ประเด็นสื่อสาร", kind: "text", required: true },
     { name: "cmm_gdln_id[]", label: "แนวทางการสื่อสาร", kind: "checkboxes", required: true, options: "form" },
     { name: "resolve_issue", label: "ระบุการสื่อสารเพื่อแก้ไข", kind: "textarea", required: false },
     { name: "cmm_id[]", label: "ช่องทางการสื่อสาร", kind: "checkboxes", required: false, options: "form" },
     // MPP requires both when a guideline asks for a referral; the schema cannot say "conditional".
-    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: false },
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: false, options: "form" },
     { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
   ],
   3: [
     ...SCHEDULE_FIELDS,
+    ...LOCATION_FIELDS,
     { name: "topic", label: "หัวข้อ/กิจกรรมประสานความมือ", kind: "text", required: true },
     { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
     { name: "type_cprtn_id", label: "ประสานความร่วมมือ", kind: "select", required: true, options: "form" },
@@ -68,9 +86,11 @@ export const MPP_FIELD_SCHEMA = {
   ],
   4: [
     ...SCHEDULE_FIELDS,
+    ...LOCATION_FIELDS,
     ...SIGNOFF_FIELDS,
-    { name: "type_org_id", label: "หน่วยงาน", kind: "text", required: true },
-    { name: "type_org_list_id", label: "รายการหน่วยงาน", kind: "text", required: false },
+    { name: "type_org_id", label: "หน่วยงาน", kind: "select", required: true, options: "form" },
+    { name: "type_org_list_id", label: "รายการหน่วยงาน", kind: "select", required: false,
+      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
     { name: "prjct_name", label: "ชื่อโครงการ", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์", kind: "textarea", required: true },
     { name: "msn_vlntr", label: "ภารกิจอาสา", kind: "textarea", required: true },
@@ -79,9 +99,11 @@ export const MPP_FIELD_SCHEMA = {
   ],
   5: [
     ...SCHEDULE_FIELDS,
+    ...LOCATION_FIELDS,
     { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
-    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
-    { name: "type_org_list_id", label: "หน่วยงาน", kind: "text", required: false },
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
+    { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
+      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
     { name: "act_name", label: "ชื่อกิจกรรม", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์กิจกรรม", kind: "textarea", required: true },
     { name: "place", label: "สถานที่", kind: "text", required: true },
@@ -90,8 +112,10 @@ export const MPP_FIELD_SCHEMA = {
   ],
   6: [
     ...SCHEDULE_FIELDS,
-    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "text", required: true },
-    { name: "type_org_list_id", label: "หน่วยงาน", kind: "text", required: false },
+    ...LOCATION_FIELDS,
+    { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
+    { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
+      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
     { name: "topic", label: "ชื่อคลิป", kind: "text", required: true },
     { name: "detail", label: "รายละเอียดโดยสังเขป", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
@@ -106,18 +130,6 @@ const TITLE_FIELD = {
   4: "prjct_name",
   5: "act_name",
   6: "topic",
-};
-
-// Profile field name in Firestore maps to the form field name MPP expects.
-const PROFILE_FIELD = {
-  province_id: "provinceId",
-  district_id: "districtId",
-  tambon_id: "tambonId",
-  mcode: "mcode",
-  spvr_name: "supervisorName",
-  spvr_pstn: "supervisorPstn",
-  type_org_id: "typeOrgId",
-  type_org_list_id: "orgListId",
 };
 
 function text(value) {
@@ -146,7 +158,7 @@ function fieldsOf(type) {
   return Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
 }
 
-function fieldValue(name, { type, task, profile, values }) {
+function fieldValue(name, { type, task, values }) {
   if (name === "yr_bg") {
     const year = fiscalYear(task.date);
     return year == null ? "" : String(year);
@@ -155,8 +167,6 @@ function fieldValue(name, { type, task, profile, values }) {
   if (name === "time_b") return text(task.timeStart);
   if (name === "time_e") return text(task.timeEnd);
   if (name === TITLE_FIELD[type]) return text(task.project);
-  const profileKey = PROFILE_FIELD[name];
-  if (profileKey) return text(profile[profileKey]);
   // A checkbox group arrives as an array; scalars are trimmed strings.
   return values[name] ?? "";
 }
@@ -171,14 +181,14 @@ function submittedValues(raw) {
 }
 
 /**
- * Assembles one mission's form entries from the planner task and profile.
+ * Assembles one mission's form entries from the planner task and the values typed into it.
  * Entries follow schema order and skip empty values; `missing` lists required fields left empty.
  */
-export function assembleMission({ type, task = {}, profile = {}, values = {} }) {
+export function assembleMission({ type, task = {}, values = {} }) {
   const entries = [];
   const missing = [];
   for (const field of fieldsOf(type)) {
-    const submitted = submittedValues(fieldValue(field.name, { type, task, profile, values }));
+    const submitted = submittedValues(fieldValue(field.name, { type, task, values }));
     if (submitted.length === 0) {
       if (field.required) missing.push({ name: field.name, label: field.label });
       continue;
@@ -193,16 +203,10 @@ export function allowedFieldNames(type) {
   return new Set(fieldsOf(type).map((field) => field.name));
 }
 
-// Fields assembleMission fills from the task or the profile, so the task modal never asks for them.
-const AUTO_FIELDS = new Set([
-  "yr_bg",
-  "date_work",
-  "time_b",
-  "time_e",
-  ...Object.keys(PROFILE_FIELD),
-]);
+// Fields assembleMission fills from the task, so the task modal never asks for them.
+const AUTO_FIELDS = new Set(["yr_bg", "date_work", "time_b", "time_e"]);
 
-/** Field names supplied by the task or profile for this mission type. */
+/** Field names the task supplies for this mission type. */
 export function autoFieldNames(type) {
   const names = new Set(AUTO_FIELDS);
   if (Object.hasOwn(TITLE_FIELD, type)) names.add(TITLE_FIELD[type]);

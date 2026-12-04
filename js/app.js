@@ -56,7 +56,6 @@ const state = {
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
   mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
-  profile: null, // the saved MPP profile (mppProfile/default), or null before it exists
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
 
@@ -562,6 +561,8 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     $("btn-delete").hidden = false;
   } else {
     $("modal-title").textContent = "เพิ่มงานใหม่";
+    // A hidden input's value survives form.reset(), so clear the previous task's id here.
+    $("task-id").value = "";
     writeThaiDate("task-date", date ?? ymd(state.year, state.month, 1));
     $("task-slot").value = slot;
     applySlotTimes();
@@ -603,16 +604,11 @@ async function saveTask(event) {
   }
 
   // The form is the mission form, so the task always carries a mission.
-  if (!state.profile) {
-    blockMppSave("ตั้งค่าโปรไฟล์ MPP ก่อนบันทึกงาน");
-    return;
-  }
   const type = Number($("task-mpp-type").value);
   const values = readMppValues();
   const { missing } = assembleMission({
     type,
     task: { date, timeStart, timeEnd, project },
-    profile: state.profile,
     values,
   });
   if (missing.length > 0) {
@@ -791,236 +787,15 @@ async function clearAllTasks() {
   );
 }
 
-// ---------- MPP profile ----------
+// ---------- MPP relay ----------
 
-const profileRef = doc(db, "mppProfile", "default");
 // The client awaits the getter, so it must hand back a token string, never the User object.
 const relay = createRelayClient({
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
 
-// Text inputs and selects that make up the profile, and the Firestore field each one holds.
-const PROFILE_TEXT_FIELDS = {
-  "profile-supervisor-name": "supervisorName",
-  "profile-supervisor-pstn": "supervisorPstn",
-};
-const PROFILE_SELECT_FIELDS = {
-  "profile-province": "provinceId",
-  "profile-district": "districtId",
-  "profile-tambon": "tambonId",
-  "profile-mcode": "mcode",
-  "profile-type-org": "typeOrgId",
-  "profile-org-list": "orgListId",
-};
-const PROFILE_REQUIRED = [
-  ["supervisorName", "ชื่อผู้รับรอง"],
-  ["supervisorPstn", "ตำแหน่งผู้รับรอง"],
-  ["provinceId", "จังหวัด"],
-  ["districtId", "อำเภอ"],
-  ["tambonId", "ตำบล"],
-  ["mcode", "หมู่บ้าน"],
-  ["typeOrgId", "ประเภทหน่วยงาน"],
-  ["orgListId", "รายการหน่วยงาน"],
-];
-
-// Dependent select -> the reference lookup that fills it, and the select whose value is the lookup id.
-const PROFILE_DEPENDENTS = {
-  "profile-district": { kind: "district", parent: "profile-province" },
-  "profile-tambon": { kind: "tambon", parent: "profile-district" },
-  "profile-mcode": { kind: "moo", parent: "profile-tambon" },
-  "profile-org-list": { kind: "orgs", parent: "profile-type-org" },
-};
-// Each parent select and its descendants in load order (immediate child first).
-const PROFILE_DESCENDANTS = {
-  "profile-province": ["profile-district", "profile-tambon", "profile-mcode"],
-  "profile-district": ["profile-tambon", "profile-mcode"],
-  "profile-tambon": ["profile-mcode"],
-  "profile-type-org": ["profile-org-list"],
-};
-
-// Live MPP rows have not been verified yet (Task 7 does that), so each row is read by the
-// first key present. Form options already use value/label; reference rows vary by endpoint.
-const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "id"];
-const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "name"];
-const PROFILE_PLACEHOLDER = "— เลือก —";
-
-const profileLoadSeq = new Map(); // select id -> newest request number, to drop stale answers
-const profileOptionSource = {}; // select id -> parent value its current options were loaded for
-let profileBaseLoaded = false;
-let profileBaseLoading = null;
-// Option passes run one at a time: a snapshot can land while the open-time pass is still
-// loading, and out-of-order answers would otherwise leave a select on the placeholder.
-let profileRefresh = Promise.resolve();
-
-function setProfileStatus(message, kind = "ok") {
-  const node = $("profile-status");
-  node.textContent = message;
-  node.className = kind === "error" ? "error" : "";
-}
-
-function optionOf(row) {
-  const fields = row ?? {};
-  const valueKey = OPTION_VALUE_KEYS.find(
-    (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== "",
-  );
-  const labelKey = OPTION_LABEL_KEYS.find(
-    (key) => typeof fields[key] === "string" && fields[key] !== "",
-  );
-  const value = valueKey === undefined ? "" : String(fields[valueKey]);
-  return { value, label: labelKey === undefined ? value : fields[labelKey] };
-}
-
-function optionsOf(rows) {
-  return (Array.isArray(rows) ? rows : [])
-    .map(optionOf)
-    .filter((option) => option.value !== "");
-}
-
-// Rebuilds one select, keeping `selected` only when that value is in the new list.
-function setSelectOptions(id, options, selected = "") {
-  const select = $(id);
-  select.replaceChildren(el("option", { value: "" }, PROFILE_PLACEHOLDER));
-  for (const option of options) select.append(el("option", { value: option.value }, option.label));
-  select.value = selected;
-}
-
-// Drops a select's options and any answer still in flight for it.
-function clearProfileSelect(id) {
-  profileLoadSeq.set(id, (profileLoadSeq.get(id) ?? 0) + 1);
-  profileOptionSource[id] = null;
-  const select = $(id);
-  select.disabled = false;
-  setSelectOptions(id, []);
-}
-
-// Fills one select from the relay. A stale answer for an earlier parent choice is dropped,
-// and a relay failure lands in the status line instead of escaping the change handler.
-async function loadProfileSelect(id, loadRows, selected = "") {
-  const select = $(id);
-  const seq = (profileLoadSeq.get(id) ?? 0) + 1;
-  profileLoadSeq.set(id, seq);
-  select.disabled = true;
-  try {
-    const rows = await loadRows();
-    if (profileLoadSeq.get(id) !== seq) return false;
-    setSelectOptions(id, optionsOf(rows), selected);
-    return true;
-  } catch (err) {
-    if (profileLoadSeq.get(id) !== seq) return false;
-    console.error(err);
-    setProfileStatus(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`, "error");
-    setSelectOptions(id, []);
-    return false;
-  } finally {
-    if (profileLoadSeq.get(id) === seq) select.disabled = false;
-  }
-}
-
-// Province and org type share one form-options call, so they load together.
-async function loadProfileBaseOptions(profile) {
-  if (profileBaseLoaded) return true;
-  if (profileBaseLoading) return profileBaseLoading;
-  for (const id of ["profile-province", "profile-type-org"]) $(id).disabled = true;
-  profileBaseLoading = (async () => {
-    try {
-      const { fields } = await relay.formOptions(4);
-      setSelectOptions("profile-province", optionsOf(fields?.province_id), profile.provinceId ?? "");
-      setSelectOptions("profile-type-org", optionsOf(fields?.type_org_id), profile.typeOrgId ?? "");
-      profileBaseLoaded = true;
-      return true;
-    } catch (err) {
-      console.error(err);
-      setProfileStatus(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`, "error");
-      setSelectOptions("profile-province", []);
-      setSelectOptions("profile-type-org", []);
-      return false;
-    } finally {
-      for (const id of ["profile-province", "profile-type-org"]) $(id).disabled = false;
-      profileBaseLoading = null;
-    }
-  })();
-  return profileBaseLoading;
-}
-
-async function reloadDependentSelect(id, selected = "") {
-  const { kind, parent } = PROFILE_DEPENDENTS[id];
-  const parentValue = $(parent).value;
-  profileOptionSource[id] = null;
-  if (!parentValue) {
-    setSelectOptions(id, []);
-    return false;
-  }
-  const loaded = await loadProfileSelect(
-    id,
-    () => relay.reference(kind, { id: parentValue }),
-    selected,
-  );
-  if (loaded) profileOptionSource[id] = parentValue;
-  return loaded;
-}
-
-// A parent changed: its whole subtree resets, then the immediate child loads from the new value.
-async function onProfileParentChange(parentId) {
-  const descendants = PROFILE_DESCENDANTS[parentId] ?? [];
-  descendants.forEach(clearProfileSelect);
-  if (descendants.length > 0) await reloadDependentSelect(descendants[0]);
-}
-
-// Refills the form from the newest state.profile, then loads missing options. Both steps
-// run inside the serialized pass, so an open-time load cannot overwrite a later snapshot.
-function refreshProfileOptions() {
-  profileRefresh = profileRefresh
-    .catch(() => {})
-    .then(() => {
-      fillProfileForm(state.profile ?? {});
-      return ensureProfileOptions();
-    });
-  return profileRefresh;
-}
-
-async function ensureProfileOptions() {
-  const profile = state.profile ?? {};
-  if (!await loadProfileBaseOptions(profile)) return;
-  // Options already loaded for the same parent value are reused, so reopening is free.
-  for (const [id, { parent }] of Object.entries(PROFILE_DEPENDENTS)) {
-    const parentValue = $(parent).value;
-    if (!parentValue || profileOptionSource[id] === parentValue) continue;
-    await reloadDependentSelect(id, profile[PROFILE_SELECT_FIELDS[id]] ?? "");
-  }
-}
-
-function fillProfileForm(profile) {
-  for (const [id, key] of Object.entries(PROFILE_TEXT_FIELDS)) $(id).value = profile[key] ?? "";
-  for (const [id, key] of Object.entries(PROFILE_SELECT_FIELDS)) $(id).value = profile[key] ?? "";
-}
-
-function readProfileForm() {
-  const profile = {};
-  for (const [id, key] of Object.entries(PROFILE_TEXT_FIELDS)) profile[key] = $(id).value.trim();
-  for (const [id, key] of Object.entries(PROFILE_SELECT_FIELDS)) profile[key] = $(id).value;
-  return profile;
-}
-
-async function openSettings() {
-  setProfileStatus("");
+function openSettings() {
   showModal("settings-modal", true);
-  await refreshProfileOptions();
-}
-
-async function saveProfile() {
-  const profile = readProfileForm();
-  const missing = PROFILE_REQUIRED
-    .filter(([key]) => profile[key] === "")
-    .map(([, label]) => label);
-  if (missing.length > 0) {
-    setProfileStatus(`กรอกข้อมูลโปรไฟล์ให้ครบก่อนบันทึก: ${missing.join(", ")}`, "error");
-    return;
-  }
-  await persist(
-    () => setDoc(profileRef, profile),
-    "บันทึกโปรไฟล์ MPP แล้ว",
-    () => setProfileStatus("บันทึกโปรไฟล์ MPP แล้ว"),
-  );
 }
 
 // ---------- MPP send ----------
@@ -1035,7 +810,8 @@ const MPP_STATUS_TEXT = {
 const MPP_NODE_CLASS = { sent: "mpp-sent", needs_check: "mpp-needs-check", error: "mpp-error" };
 const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
 
-let mppFieldsSeq = 0; // bumped on every render, so stale form-option answers are dropped
+let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
+const mppFieldControls = new Map(); // field name -> its live control in the open modal
 
 // A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
 // and the task is never resent on save.
@@ -1123,41 +899,144 @@ function mppFieldWrap(field, control) {
   return el("label", {}, field.label, control);
 }
 
-// Replaces a form-option field's text stand-in with its loaded control. A failed load
-// leaves the text field usable and reports the reason.
-async function loadMppOptions(type, field, control, value, seq) {
-  if (!state.profile) return;
+// Live MPP rows are read by the first key present: form options already use value/label,
+// while reference rows vary by endpoint.
+const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "id"];
+const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "name"];
+
+function optionOf(row) {
+  const fields = row ?? {};
+  const valueKey = OPTION_VALUE_KEYS.find(
+    (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== "",
+  );
+  const labelKey = OPTION_LABEL_KEYS.find(
+    (key) => typeof fields[key] === "string" && fields[key] !== "",
+  );
+  const value = valueKey === undefined ? "" : String(fields[valueKey]);
+  return { value, label: labelKey === undefined ? value : fields[labelKey] };
+}
+
+function optionsOf(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .map(optionOf)
+    .filter((option) => option.value !== "");
+}
+
+function mppSchema(type) {
+  return Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
+}
+
+// Puts a loaded control where the field's text stand-in stood.
+function replaceMppControl(field, replacement) {
+  const control = mppFieldControls.get(field.name);
+  if (!control) return;
+  control.replaceWith(replacement);
+  mppFieldControls.set(field.name, replacement);
+}
+
+// Loads the add form's own option lists once per render and swaps each stand-in for its
+// select or checkbox group. A failed load leaves the stand-ins typeable and says why.
+async function loadFormFieldOptions(type, fields, values, seq) {
+  let answer;
   try {
-    const { fields } = await relay.formOptions(type);
-    if (seq !== mppFieldsSeq) return;
-    const options = optionsOf(fields?.[field.name]);
-    if (options.length === 0) return;
-    control.replaceWith(mppChoiceInput(field, value, options));
-    syncMppEnabled();
+    answer = await relay.formOptions(type);
   } catch (err) {
     if (seq !== mppFieldsSeq) return;
     console.error(err);
     showMppMessage(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`);
+    return;
+  }
+  if (seq !== mppFieldsSeq) return;
+  for (const field of fields) {
+    const options = optionsOf(answer?.fields?.[field.name]);
+    if (options.length === 0) continue;
+    replaceMppControl(field, mppChoiceInput(field, values[field.name], options));
   }
 }
 
-// Renders the per-type fields the task and profile do not supply, keeping `values` for
-// names that exist in the new type.
+// Clears a reference field. A select falls back to its placeholder; a text stand-in is
+// emptied and stays typeable, because a mission control is never disabled.
+function clearReferenceField(field) {
+  const control = mppFieldControls.get(field.name);
+  if (!control) return;
+  if (control.tagName === "SELECT") {
+    replaceMppControl(field, mppChoiceInput(field, "", []));
+  } else {
+    control.value = "";
+  }
+}
+
+function clearReferenceDescendants(fields, parentName) {
+  for (const child of fields.filter((field) => field.parent === parentName)) {
+    clearReferenceDescendants(fields, child.name);
+    clearReferenceField(child);
+  }
+}
+
+// Fills one dependent select from GET /reference/:kind, keyed by the parent control's value.
+// A parent that changes while an answer is in flight wins; the stale answer is dropped.
+async function loadReferenceField(field, selected, seq) {
+  const parent = mppFieldControls.get(field.parent);
+  const parentValue = parent ? String(parent.value ?? "") : "";
+  if (!parentValue) {
+    clearReferenceField(field);
+    return;
+  }
+  let rows;
+  try {
+    rows = await relay.reference(field.referenceKind, { id: parentValue });
+  } catch (err) {
+    if (seq !== mppFieldsSeq) return;
+    console.error(err);
+    showMppMessage(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`);
+    return;
+  }
+  if (seq !== mppFieldsSeq) return;
+  const live = mppFieldControls.get(field.parent);
+  if ((live ? String(live.value ?? "") : "") !== parentValue) return;
+  const options = optionsOf(rows);
+  if (options.length === 0) {
+    // Nothing to choose from: a loaded select falls back to its placeholder.
+    const control = mppFieldControls.get(field.name);
+    if (control?.tagName === "SELECT") replaceMppControl(field, mppChoiceInput(field, "", []));
+    return;
+  }
+  replaceMppControl(field, mppChoiceInput(field, selected, options));
+}
+
+// A parent select changed: its dependent chain resets, then the direct child reloads.
+function onMppParentChange(event) {
+  const node = event.target;
+  if (node.tagName !== "SELECT" || !node.dataset.field) return;
+  const type = Number($("task-mpp-type").value);
+  const fields = mppSchema(type);
+  const seq = mppFieldsSeq;
+  for (const child of fields.filter((field) => field.parent === node.dataset.field)) {
+    clearReferenceDescendants(fields, child.name);
+    loadReferenceField(child, "", seq);
+  }
+}
+
+// Renders every mission field the task does not supply, keeping `values` for names that
+// exist in the new type. The text stand-ins stay usable while the relay's options arrive,
+// so every control accepts input from the moment the modal opens.
 function renderMppFields(type, values = {}) {
   const box = $("task-mpp-fields");
   const seq = ++mppFieldsSeq;
   box.replaceChildren();
+  mppFieldControls.clear();
   const auto = autoFieldNames(type);
-  const fields = Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
+  const fields = mppSchema(type).filter((field) => !auto.has(field.name));
   for (const field of fields) {
-    if (auto.has(field.name)) continue;
     const control = mppFieldInput(field, values[field.name]);
+    mppFieldControls.set(field.name, control);
     box.append(mppFieldWrap(field, control));
-    if (field.options === "form" && (field.kind === "select" || field.kind === "checkboxes")) {
-      loadMppOptions(type, field, control, values[field.name], seq);
-    }
   }
-  syncMppEnabled();
+  const formFields = fields.filter((field) => field.options === "form");
+  if (formFields.length > 0) loadFormFieldOptions(type, formFields, values, seq);
+  for (const field of fields) {
+    if (field.options === "reference") loadReferenceField(field, values[field.name], seq);
+  }
 }
 
 // Non-empty values of the rendered controls, keyed by MPP field name; checkbox groups are arrays.
@@ -1175,24 +1054,12 @@ function readMppValues() {
   return values;
 }
 
-// The mission controls follow the profile: without one they stay locked, and the section
-// offers the settings link instead.
-function syncMppEnabled() {
-  const enabled = Boolean(state.profile);
-  $("task-mpp-profile-link").hidden = enabled;
-  $("task-mpp-type").disabled = !enabled;
-  for (const node of $("task-mpp-fields").querySelectorAll("input, select, textarea")) {
-    node.disabled = !enabled;
-  }
-}
-
 function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
   showMppStatus(stored ? effectiveMpp(stored) : null);
-  syncMppEnabled();
 }
 
 function mppMarkerNode(task) {
@@ -1220,7 +1087,6 @@ async function sendTaskToMpp(taskId, snapshot = null) {
   const { entries, missing } = assembleMission({
     type: current.type,
     task,
-    profile: state.profile ?? {},
     values: current.values ?? {},
   });
   if (missing.length > 0) {
@@ -1284,7 +1150,7 @@ function bindEvents() {
   $("task-mpp-type").addEventListener("change", () => {
     renderMppFields(Number($("task-mpp-type").value), readMppValues());
   });
-  $("task-mpp-profile-link").addEventListener("click", openSettings);
+  $("task-mpp-fields").addEventListener("change", onMppParentChange);
   $("btn-delete").addEventListener("click", deleteTask);
   $("btn-cancel").addEventListener("click", () =>
     showModal("task-modal", false),
@@ -1304,10 +1170,6 @@ function bindEvents() {
     showModal("settings-modal", false),
   );
   $("btn-clear-all").addEventListener("click", clearAllTasks);
-  $("profile-save").addEventListener("click", saveProfile);
-  for (const parentId of Object.keys(PROFILE_DESCENDANTS)) {
-    $(parentId).addEventListener("change", () => onProfileParentChange(parentId));
-  }
 
   // Backdrop click and Escape are handled natively by <dialog>.
   // For backdrop click: clicks on the dialog element itself (outside the .sheet) close it.
@@ -1355,19 +1217,6 @@ function startRealtimeSync() {
     },
     onError("workdays"),
   ));
-  stops.push(onSnapshot(
-    profileRef,
-    (snapshot) => {
-      state.profile = snapshot.exists() ? snapshot.data() : null;
-      // A profile arriving while the task modal is open unblocks its MPP section.
-      if ($("task-modal").open) syncMppEnabled();
-      if (!$("settings-modal").open) return;
-      // The saved profile can arrive after settings opened, when the dependent selects
-      // had no options yet; the refresh refills the form and loads their chain.
-      refreshProfileOptions();
-    },
-    onError("mppProfile"),
-  ));
   return () => stops.forEach((stop) => stop());
 }
 
@@ -1397,7 +1246,6 @@ function onAuthChange(user) {
   state.holidays = new Set();
   state.workdays = new Set();
   state.loaded = new Set();
-  state.profile = null;
   document.querySelectorAll("dialog[open]").forEach((m) => m.close());
 
   $("signin").hidden = Boolean(user);
