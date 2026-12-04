@@ -83,7 +83,8 @@ export const FORM_OPTIONS = {
 
 export const REFERENCE_ROWS = {
   district: [{ district_id: "9401", district_name_thai: "เมืองปัตตานี" }],
-  tambon: [{ tambon_id: "940101", tambon_name_thai: "สะบารัง" }],
+  // Real get_tambon rows carry their parent's district_id beside the tambon_id.
+  tambon: [{ tambon_id: "940101", district_id: "9401", tambon_name_thai: "สะบารัง" }],
   // get_moo and get_org_list answer with MPP's own row shapes, not the form-option shape.
   // MPP sends villages in no particular order, so the stub does too.
   moo: [
