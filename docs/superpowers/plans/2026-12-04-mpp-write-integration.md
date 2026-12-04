@@ -347,3 +347,32 @@ The owner rejected the optional checkbox model: the planner's add-task form must
 - [ ] **Step 3: Implement.** In `index.html`, delete the `task-mpp-enabled` row and reword the section heading so the mission fields read as part of the task form, not a separate MPP block. In `js/app.js`: `setupMppSection` renders type and fields unconditionally; `syncMppEnabled` enables controls whenever a profile exists and shows the profile link otherwise; `saveTask` refuses to save without a profile, refuses to save when `assembleMission` reports `missing` (toast names the labels), always writes `mpp` with `sending` before the relay call for new/unsent tasks, and keeps the existing no-resend rule for `sent`/`needs_check`.
 - [ ] **Step 4: Run `npm run check`.**
 - [ ] **Step 5: Commit** — `feat: make the planner form the MPP mission form`.
+
+### Task 10: Mission fields per task, no profile (owner change request, 2026-12-04)
+
+Owner feedback: the mission text fields must be typeable; province, district, tambon, village, supervisor name and position, agency type and agency list must be entered separately in each task, not taken from a profile; the form must not be split into planner data and MPP data. Spec's "โครงสร้างข้อมูล", "การแมปฟิลด์" and "UI" sections are updated and binding.
+
+**Files:**
+- Modify: `js/domain/mpp-form.js`
+- Modify: `js/app.js`
+- Modify: `index.html`
+- Modify: `css/style.css`
+- Modify: `firestore.rules`
+- Modify: `tests/unit/mpp-form.test.js`
+- Modify: `tests/e2e/mpp-send.spec.js`
+- Delete: `tests/e2e/mpp-profile.spec.js`
+- Modify: `tests/rules/firestore-rules.test.js`
+
+**Interfaces:**
+- `assembleMission({ type, task, values })` — no `profile`. Shared fields resolve from `values` only.
+- Every type's schema carries `province_id`, `district_id`, `tambon_id`, `mcode`, `spvr_name`, `spvr_pstn`; types 2, 4, 5, 6 also carry `type_org_id` and `type_org_list_id`; types 1 and 3 do not have agency controls on their add pages.
+- Field descriptor gains `options: "reference"` with `referenceKind` (`district`, `tambon`, `moo`, `orgs`) and `parent` (the field whose value is passed as `id` to `GET /reference/:kind`). `province_id` and `type_org_id` use `options: "form"`.
+- Every control is enabled; nothing is disabled for lack of a profile.
+
+- [ ] **Step 1: Write failing unit tests**: `assembleMission` returns `province_id`/`spvr_name` from `values` with no profile argument; `autoFieldNames` returns only `yr_bg`, `date_work`, `time_b`, `time_e` and the title field; `allowedFieldNames` includes the shared fields for all six types.
+- [ ] **Step 2: Write failing e2e**: fill a type-4 task entirely from the form (province and agency from stubbed form options, district/tambon/village/agency list from stubbed reference responses, supervisor name/position typed), save, and assert the posted entries carry all of them; assert a text field accepts typed text (the missing-profile disable bug).
+- [ ] **Step 3: Implement the schema and `assembleMission`** per the Interfaces block.
+- [ ] **Step 4: Remove the profile feature**: `state.profile` and its snapshot, the settings section, `task-mpp-profile-link`, profile select loaders, `mppProfile` in `firestore.rules`, and the profile e2e spec. Keep the dependent-select logic, rewritten to work on the task form's fields and driven by `parent`.
+- [ ] **Step 5: Render the mission fields inline** in the task modal with no MPP heading or planner/MPP split, and no disabled controls.
+- [ ] **Step 6: Run `npm run check`.**
+- [ ] **Step 7: Commit** — `feat: enter mission fields per task without a profile`.
