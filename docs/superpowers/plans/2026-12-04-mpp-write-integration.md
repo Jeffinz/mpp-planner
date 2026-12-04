@@ -326,3 +326,24 @@ printf '%s' "mpp-planner" | npx wrangler secret put PROJECT_ID
 
 - [ ] **Step 4: Document** the write endpoints, relay URL, status machine, and deployment steps in `docs/mpp-api.md` and `README.md`; add gotchas for the token-per-submission requirement and the `needs_check` status.
 - [ ] **Step 5: Run `npm run check`** and commit — `docs: document MPP write integration`.
+
+### Task 9: Make the mission form the planner form (owner change request, 2026-12-04)
+
+The owner rejected the optional checkbox model: the planner's add-task form must *be* the MPP mission form, not a planner task with an optional copy sent to MPP. Run this task before Task 8's live acceptance (the deploy is already done).
+
+**Files:**
+- Modify: `index.html`
+- Modify: `js/app.js`
+- Modify: `tests/e2e/mpp-send.spec.js`
+- Modify: `docs/superpowers/specs/2026-12-04-mpp-write-integration-design.md` (already updated; read the UI and flow sections)
+
+**Interfaces:**
+- Remove the `task-mpp-enabled` checkbox and every read of it.
+- Keep `task-mpp-type`, `task-mpp-fields`, `task-mpp-status`, `task-mpp-profile-link` and their behaviour.
+- A task always carries `mpp: { type, values, status }`. New saves use `sending`; a save of a task already `sent` or `needs_check` keeps that status and sends nothing.
+
+- [ ] **Step 1: Write failing e2e tests** in `tests/e2e/mpp-send.spec.js`: (a) a new save with no checkbox present posts the mission and shows `ส่งเข้า MPP แล้ว`; (b) with no profile, the save is blocked with a message naming the profile and no `POST /missions`; (c) when a required per-type field is empty, the save is blocked with a message naming the missing field and no `POST /missions`, and no task doc is written; (d) an edit of a `sent` task does not post again.
+- [ ] **Step 2: Verify failure** — `npx playwright test tests/e2e/mpp-send.spec.js`.
+- [ ] **Step 3: Implement.** In `index.html`, delete the `task-mpp-enabled` row and reword the section heading so the mission fields read as part of the task form, not a separate MPP block. In `js/app.js`: `setupMppSection` renders type and fields unconditionally; `syncMppEnabled` enables controls whenever a profile exists and shows the profile link otherwise; `saveTask` refuses to save without a profile, refuses to save when `assembleMission` reports `missing` (toast names the labels), always writes `mpp` with `sending` before the relay call for new/unsent tasks, and keeps the existing no-resend rule for `sent`/`needs_check`.
+- [ ] **Step 4: Run `npm run check`.**
+- [ ] **Step 5: Commit** — `feat: make the planner form the MPP mission form`.
