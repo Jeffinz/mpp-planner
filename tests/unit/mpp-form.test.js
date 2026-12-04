@@ -29,7 +29,7 @@ const SCHEMA_ORDER = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
-    "type_org_id", "frwd_dt", "rslt_act", ...SIGNOFF],
+    "type_org_id", "type_org_list_id", "frwd_dt", "rslt_act", ...SIGNOFF],
   3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
     "rslt_act", ...SIGNOFF],
   4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "prjct_name",
@@ -293,6 +293,32 @@ test("type 2 sends the forwarding detail and the org chosen for the task", () =>
   const sent = Object.fromEntries(entries);
   assert.equal(sent.frwd_dt, "ส่งต่อให้ อบต.");
   assert.equal(sent.type_org_id, "TO-000002");
+});
+
+test("type 2 carries the agency pair and sends both from values", () => {
+  assert.ok(allowedFieldNames(2).has("type_org_id"));
+  assert.ok(allowedFieldNames(2).has("type_org_list_id"));
+  const list = MPP_FIELD_SCHEMA[2].find((field) => field.name === "type_org_list_id");
+  assert.deepEqual(
+    [list.kind, list.required, list.options, list.referenceKind, list.parent],
+    ["select", false, "reference", "orgs", "type_org_id"],
+  );
+
+  const { entries } = assembleMission({
+    type: 2,
+    task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "ประเด็น" },
+    values: {
+      ...SHARED_VALUES,
+      num_prtcpnt: "5",
+      "cmm_gdln_id[]": ["CG-000001"],
+      rslt_act: "ผล",
+      type_org_id: "TO-000001",
+      type_org_list_id: "TOL-000001",
+    },
+  });
+  const sent = Object.fromEntries(entries);
+  assert.equal(sent.type_org_id, "TO-000001");
+  assert.equal(sent.type_org_list_id, "TOL-000001");
 });
 
 test("autoFieldNames holds only the task schedule fields and the title", () => {

@@ -934,6 +934,17 @@ function replaceMppControl(field, replacement) {
   mppFieldControls.set(field.name, replacement);
 }
 
+// The value in a control right now. The user may have typed during an options round-trip,
+// so a replacement reads this rather than the snapshot taken when the fields were rendered.
+function liveMppValue(field, fallback) {
+  const control = mppFieldControls.get(field.name);
+  if (!control) return fallback;
+  if (control.dataset.group === "1") {
+    return [...control.querySelectorAll("input[type=checkbox]:checked")].map((box) => box.value);
+  }
+  return mppFieldValue(control.value);
+}
+
 // Loads the add form's own option lists once per render and swaps each stand-in for its
 // select or checkbox group. A failed load leaves the stand-ins typeable and says why.
 async function loadFormFieldOptions(type, fields, values, seq) {
@@ -950,7 +961,7 @@ async function loadFormFieldOptions(type, fields, values, seq) {
   for (const field of fields) {
     const options = optionsOf(answer?.fields?.[field.name]);
     if (options.length === 0) continue;
-    replaceMppControl(field, mppChoiceInput(field, values[field.name], options));
+    replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, values[field.name]), options));
   }
 }
 
@@ -1001,7 +1012,7 @@ async function loadReferenceField(field, selected, seq) {
     if (control?.tagName === "SELECT") replaceMppControl(field, mppChoiceInput(field, "", []));
     return;
   }
-  replaceMppControl(field, mppChoiceInput(field, selected, options));
+  replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, selected), options));
 }
 
 // A parent select changed: its dependent chain resets, then the direct child reloads.

@@ -58,3 +58,8 @@ test("other signed-in users cannot read or write", async () => {
 test("owner cannot write outside the app's collections", async () => {
   await assertFails(setDoc(doc(owner(), "other/x"), {}));
 });
+
+test("the retired MPP profile collection is denied to the owner", async () => {
+  await assertFails(getDoc(doc(owner(), "mppProfile/default")));
+  await assertFails(setDoc(doc(owner(), "mppProfile/default"), { provinceId: "94" }));
+});

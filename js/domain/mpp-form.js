@@ -61,8 +61,11 @@ export const MPP_FIELD_SCHEMA = {
     { name: "cmm_gdln_id[]", label: "แนวทางการสื่อสาร", kind: "checkboxes", required: true, options: "form" },
     { name: "resolve_issue", label: "ระบุการสื่อสารเพื่อแก้ไข", kind: "textarea", required: false },
     { name: "cmm_id[]", label: "ช่องทางการสื่อสาร", kind: "checkboxes", required: false, options: "form" },
-    // MPP requires both when a guideline asks for a referral; the schema cannot say "conditional".
+    // MPP requires the agency and its list when a guideline asks for a referral; the schema
+    // cannot say "conditional", so both stay optional.
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: false, options: "form" },
+    { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
+      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
     { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
