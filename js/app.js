@@ -925,8 +925,25 @@ function optionOf(row) {
   return { value, label: mooLabel(fields) ?? (labelKey === undefined ? value : fields[labelKey]) };
 }
 
+// get_moo answers in no fixed order, so villages read by moo number. The rows carry their
+// tambon code, so a list spanning tambons stays grouped by tambon first. Other reference
+// lists keep MPP's own order.
+function mooNumber(row) {
+  const number = Number.parseInt(String(row.mno ?? ""), 10);
+  return Number.isNaN(number) ? Number.MAX_SAFE_INTEGER : number;
+}
+
+function sortReferenceRows(rows) {
+  const villages = rows.every((row) => row && typeof row === "object" && "mno" in row && "mname" in row);
+  if (!villages) return rows;
+  return [...rows].sort((a, b) => {
+    const byTambon = String(a.tcode ?? "").localeCompare(String(b.tcode ?? ""));
+    return byTambon !== 0 ? byTambon : mooNumber(a) - mooNumber(b);
+  });
+}
+
 function optionsOf(rows) {
-  return (Array.isArray(rows) ? rows : [])
+  return sortReferenceRows(Array.isArray(rows) ? rows : [])
     .map(optionOf)
     .filter((option) => option.value !== "");
 }

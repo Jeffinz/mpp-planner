@@ -60,6 +60,8 @@ test("(a) a new save sends the whole type 4 mission and marks the task sent", as
   await expect(page.locator('#task-mpp-fields [data-field="spvr_name"]')).toBeEnabled();
 
   await fillTaskAndMission(page, "งานส่ง MPP");
+  // MPP asks for the outside agency's name once the external agency type is chosen.
+  await page.locator('#task-mpp-fields [data-field="othr_org"]').fill("อบต.สะบารัง");
   await page.getByRole("button", { name: "บันทึก" }).click();
 
   await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
@@ -78,6 +80,7 @@ test("(a) a new save sends the whole type 4 mission and marks the task sent", as
     spvr_pstn: "นักวิชาการคอมพิวเตอร์",
     type_org_id: "1",
     type_org_list_id: "11",
+    othr_org: "อบต.สะบารัง",
   });
 
   await page.locator("#btn-close-task").click();
@@ -295,6 +298,12 @@ test("village and agency lists show MPP's own names, not codes", async ({ page }
   await expect(
     page.locator('#task-mpp-fields select[data-field="type_org_list_id"] option[value="11"]'),
   ).toHaveText("ศูนย์ทดสอบ");
+
+  // MPP sends villages unordered (the stub answers ม.10 before ม.1); the list must read
+  // ม.1, ม.2, ... so the numbering is usable.
+  await expect(
+    page.locator('#task-mpp-fields select[data-field="mcode"] option:not([value=""])'),
+  ).toHaveText(["ม. 1 บ้านสะบารัง", "ม. 10 บ้านทุ่ง"]);
 });
 
 test("each saved task carries its own place and sign-off values", async ({ page }) => {

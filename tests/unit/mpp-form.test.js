@@ -29,14 +29,14 @@ const SCHEMA_ORDER = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
-    "type_org_id", "type_org_list_id", "frwd_dt", "rslt_act", ...SIGNOFF],
+    "type_org_id", "type_org_list_id", "othr_org", "frwd_dt", "rslt_act", ...SIGNOFF],
   3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
     "rslt_act", ...SIGNOFF],
-  4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "prjct_name",
+  4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "othr_org", "prjct_name",
     "obj_prjct", "msn_vlntr", "rslt_act", "num_prtcpnt"],
-  5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "type_org_list_id", "act_name",
+  5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "type_org_list_id", "othr_org", "act_name",
     "obj_prjct", "place", "rslt_act", ...SIGNOFF],
-  6: [...SCHEDULE, ...LOCATION, "type_org_id", "type_org_list_id", "topic", "detail", ...SIGNOFF],
+  6: [...SCHEDULE, ...LOCATION, "type_org_id", "type_org_list_id", "othr_org", "topic", "detail", ...SIGNOFF],
 };
 
 // Required fields per type, as the add form's validator config marks them.
@@ -169,6 +169,10 @@ test("fields MPP only requires in some cases stay optional", () => {
     [4, "type_org_list_id"],
     [5, "type_org_list_id"],
     [6, "type_org_list_id"],
+    [2, "othr_org"],
+    [4, "othr_org"],
+    [5, "othr_org"],
+    [6, "othr_org"],
   ];
   for (const [type, name] of conditional) {
     assert.ok(allowedFieldNames(type).has(name), `type ${type} should allow ${name}`);
@@ -293,6 +297,22 @@ test("type 2 sends the forwarding detail and the org chosen for the task", () =>
   const sent = Object.fromEntries(entries);
   assert.equal(sent.frwd_dt, "ส่งต่อให้ อบต.");
   assert.equal(sent.type_org_id, "TO-000002");
+});
+
+test("the types with an agency block also take the outside agency's name", () => {
+  // MPP shows this field for TO-000002 and its validator marks it required there, but the
+  // schema cannot say "required only when the type is TO-000002", so it ships optional.
+  for (const type of [2, 4, 5, 6]) {
+    const field = MPP_FIELD_SCHEMA[type].find((item) => item.name === "othr_org");
+    assert.deepEqual(
+      [field?.label, field?.kind, field?.required],
+      ["หน่วยงานในพื้นที่", "text", false],
+      `type ${type}`,
+    );
+  }
+  for (const type of [1, 3]) {
+    assert.ok(!allowedFieldNames(type).has("othr_org"), `type ${type} has no outside agency field`);
+  }
 });
 
 test("type 2 carries the agency pair and sends both from values", () => {

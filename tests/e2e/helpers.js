@@ -79,7 +79,11 @@ export const REFERENCE_ROWS = {
   district: [{ district_id: "9401", district_name_thai: "เมืองปัตตานี" }],
   tambon: [{ tambon_id: "940101", tambon_name_thai: "สะบารัง" }],
   // get_moo and get_org_list answer with MPP's own row shapes, not the form-option shape.
-  moo: [{ mcode: "94010101", mno: "1", mname: "บ้านสะบารัง" }],
+  // MPP sends villages in no particular order, so the stub does too.
+  moo: [
+    { mcode: "94010110", mno: "10", mname: "บ้านทุ่ง", tcode: "940101", tname: "ตำบลสะบารัง" },
+    { mcode: "94010101", mno: "1", mname: "บ้านสะบารัง", tcode: "940101", tname: "ตำบลสะบารัง" },
+  ],
   orgs: [{ type_org_list_id: "11", type_org_list_name: "ศูนย์ทดสอบ" }],
 };
 

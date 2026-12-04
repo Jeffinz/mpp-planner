@@ -32,6 +32,12 @@ const SIGNOFF_FIELDS = [
   { name: "spvr_pstn", label: "ตำแหน่งผู้รับรอง", kind: "text", required: true },
 ];
 
+// MPP shows this field when the agency type is TO-000002 (the outside agency) and its
+// validator marks it required there. The schema cannot say "required only then", so it
+// stays optional, like the agency list next to it.
+const OUTSIDE_AGENCY_FIELD =
+  { name: "othr_org", label: "หน่วยงานในพื้นที่", kind: "text", required: false };
+
 // A select descriptor says where its options come from: `options: "form"` reads the add
 // form's own field list (GET /form/:type); `options: "reference"` reads
 // GET /reference/:kind with `parent`'s current value as `id`.
@@ -66,6 +72,7 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: false, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
       options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+    OUTSIDE_AGENCY_FIELD,
     { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
@@ -94,6 +101,7 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_org_id", label: "หน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "รายการหน่วยงาน", kind: "select", required: false,
       options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+    OUTSIDE_AGENCY_FIELD,
     { name: "prjct_name", label: "ชื่อโครงการ", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์", kind: "textarea", required: true },
     { name: "msn_vlntr", label: "ภารกิจอาสา", kind: "textarea", required: true },
@@ -107,6 +115,7 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
       options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+    OUTSIDE_AGENCY_FIELD,
     { name: "act_name", label: "ชื่อกิจกรรม", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์กิจกรรม", kind: "textarea", required: true },
     { name: "place", label: "สถานที่", kind: "text", required: true },
@@ -119,6 +128,7 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
       options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+    OUTSIDE_AGENCY_FIELD,
     { name: "topic", label: "ชื่อคลิป", kind: "text", required: true },
     { name: "detail", label: "รายละเอียดโดยสังเขป", kind: "textarea", required: true },
     ...SIGNOFF_FIELDS,
