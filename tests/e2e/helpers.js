@@ -78,8 +78,9 @@ export const FORM_OPTIONS = {
 export const REFERENCE_ROWS = {
   district: [{ district_id: "9401", district_name_thai: "เมืองปัตตานี" }],
   tambon: [{ tambon_id: "940101", tambon_name_thai: "สะบารัง" }],
-  moo: [{ mcode: "94010101", moo_name_thai: "หมู่ที่ 1" }],
-  orgs: [{ id: "11", name: "ศูนย์ทดสอบ" }],
+  // get_moo and get_org_list answer with MPP's own row shapes, not the form-option shape.
+  moo: [{ mcode: "94010101", mno: "1", mname: "บ้านสะบารัง" }],
+  orgs: [{ type_org_list_id: "11", type_org_list_name: "ศูนย์ทดสอบ" }],
 };
 
 // Relay routes that answer the mission form and record every mission post. `answer()` gets

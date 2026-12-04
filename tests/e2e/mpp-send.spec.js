@@ -281,6 +281,22 @@ test("mission text fields accept typing as soon as the form opens", async ({ pag
   await expect(page.locator("#task-mpp-type")).toBeEnabled();
 });
 
+test("village and agency lists show MPP's own names, not codes", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, missionRoutes(calls, () => ({ status: "success" })));
+  await openTaskModal(page);
+  await fillMissionFields(page);
+
+  // get_moo carries mcode/mno/mname and get_org_list carries type_org_list_id/_name;
+  // a generic key lookup printed the numeric code instead of the village name.
+  await expect(
+    page.locator('#task-mpp-fields select[data-field="mcode"] option[value="94010101"]'),
+  ).toHaveText("ม. 1 บ้านสะบารัง");
+  await expect(
+    page.locator('#task-mpp-fields select[data-field="type_org_list_id"] option[value="11"]'),
+  ).toHaveText("ศูนย์ทดสอบ");
+});
+
 test("each saved task carries its own place and sign-off values", async ({ page }) => {
   const calls = [];
   await stubRelay(page, missionRoutes(calls, () => ({ status: "success" })));

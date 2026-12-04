@@ -902,8 +902,16 @@ function mppFieldWrap(field, control) {
 
 // Live MPP rows are read by the first key present: form options already use value/label,
 // while reference rows vary by endpoint.
-const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "id"];
-const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "name"];
+const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "type_org_list_id", "id"];
+const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "type_org_list_name", "name"];
+
+// MPP's get_moo rows carry separate moo number and name fields, and its own form shows them
+// as "ม. <number> <name>"; a plain key lookup would print the bare mcode.
+function mooLabel(fields) {
+  if (typeof fields.mname !== "string" || fields.mname === "") return null;
+  const number = String(fields.mno ?? "").trim();
+  return number === "" ? `ม. ${fields.mname}` : `ม. ${number} ${fields.mname}`;
+}
 
 function optionOf(row) {
   const fields = row ?? {};
@@ -914,7 +922,7 @@ function optionOf(row) {
     (key) => typeof fields[key] === "string" && fields[key] !== "",
   );
   const value = valueKey === undefined ? "" : String(fields[valueKey]);
-  return { value, label: labelKey === undefined ? value : fields[labelKey] };
+  return { value, label: mooLabel(fields) ?? (labelKey === undefined ? value : fields[labelKey]) };
 }
 
 function optionsOf(rows) {
