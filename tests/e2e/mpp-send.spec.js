@@ -312,6 +312,26 @@ test("village and agency lists show MPP's own names, not codes", async ({ page }
   await page.keyboard.press("Escape");
 });
 
+test("the tambon list offers tambon codes, not the district code every row also carries", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, missionRoutes(calls, () => ({ status: "success" })));
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานตำบล");
+
+  const tambon = page.locator('#task-mpp-fields [data-field="tambon_id"]');
+  await tambon.locator(".mpp-combo-input").click();
+  await expect(tambon.locator("li")).toHaveCount(1);
+  await expect(tambon.locator("li")).toHaveAttribute("data-value", "940101");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(Object.fromEntries(calls[0].entries)).toMatchObject({
+    tambon_id: "940101",
+    mcode: "94010101",
+  });
+});
+
 test("the outside agency name appears only for the external agency type", async ({ page }) => {
   await stubRelay(page, missionRoutes([], () => ({ status: "success" })));
   await openTaskModal(page);

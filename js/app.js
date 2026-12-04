@@ -1032,6 +1032,15 @@ function isSelectControl(node) {
 const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "type_org_list_id", "id"];
 const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "type_org_list_name", "name"];
 
+// A reference row carries its parent's code too: get_tambon rows hold district_id beside
+// tambon_id, so a key-order lookup read the district. The kind decides the value key.
+const REFERENCE_VALUE_KEYS = {
+  district: "district_id",
+  tambon: "tambon_id",
+  moo: "mcode",
+  orgs: "type_org_list_id",
+};
+
 // MPP's get_moo rows carry separate moo number and name fields, and its own form shows them
 // as "ม. <number> <name>"; a plain key lookup would print the bare mcode.
 function mooLabel(fields) {
@@ -1040,10 +1049,10 @@ function mooLabel(fields) {
   return number === "" ? `ม. ${fields.mname}` : `ม. ${number} ${fields.mname}`;
 }
 
-function optionOf(row) {
+function optionOf(row, preferredValueKey) {
   const fields = row ?? {};
-  const valueKey = OPTION_VALUE_KEYS.find(
-    (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== "",
+  const valueKey = [preferredValueKey, ...OPTION_VALUE_KEYS].find(
+    (key) => key !== undefined && fields[key] !== undefined && fields[key] !== null && fields[key] !== "",
   );
   const labelKey = OPTION_LABEL_KEYS.find(
     (key) => typeof fields[key] === "string" && fields[key] !== "",
@@ -1069,9 +1078,9 @@ function sortReferenceRows(rows) {
   });
 }
 
-function optionsOf(rows) {
+function optionsOf(rows, preferredValueKey) {
   return sortReferenceRows(Array.isArray(rows) ? rows : [])
-    .map(optionOf)
+    .map((row) => optionOf(row, preferredValueKey))
     .filter((option) => option.value !== "");
 }
 
@@ -1167,7 +1176,7 @@ async function loadReferenceField(field, selected, seq) {
   if (seq !== mppFieldsSeq) return;
   const live = mppFieldControls.get(field.parent);
   if ((live ? String(live.value ?? "") : "") !== parentValue) return;
-  const options = optionsOf(rows);
+  const options = optionsOf(rows, REFERENCE_VALUE_KEYS[field.referenceKind]);
   if (options.length === 0) {
     // Nothing to choose from: a loaded single-choice control falls back to its placeholder.
     const control = mppFieldControls.get(field.name);
