@@ -61,8 +61,8 @@ export const MPP_FIELD_SCHEMA = {
     { name: "cmm_gdln_id[]", label: "แนวทางการสื่อสาร", kind: "checkboxes", required: true, options: "form" },
     { name: "resolve_issue", label: "ระบุการสื่อสารเพื่อแก้ไข", kind: "textarea", required: false },
     { name: "cmm_id[]", label: "ช่องทางการสื่อสาร", kind: "checkboxes", required: false, options: "form" },
-    // MPP requires the agency and its list when a guideline asks for a referral; the schema
-    // cannot say "conditional", so both stay optional.
+    // MPP requires the agency list once the agency type is set (TO-000001 or TO-000002);
+    // the schema cannot say "conditional", so both stay optional.
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: false, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
       options: "reference", referenceKind: "orgs", parent: "type_org_id" },
