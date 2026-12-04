@@ -66,8 +66,14 @@ export async function signInAsOwner(page, attempts = 3) {
 // reference rows each dependent select asks for, keyed by reference kind.
 export const FORM_OPTIONS = {
   fields: {
-    province_id: [{ value: "94", label: "ปัตตานี" }],
-    type_org_id: [{ value: "1", label: "สำนักงานทดสอบ" }],
+    province_id: [
+      { value: "94", label: "ปัตตานี" },
+      { value: "10", label: "กรุงเทพมหานคร" },
+    ],
+    type_org_id: [
+      { value: "1", label: "สำนักงานทดสอบ" },
+      { value: "TO-000002", label: "หน่วยงานภายนอก" },
+    ],
     "cnflct_axs[]": [
       { value: "TX-000001", label: "ระนาบแนวตั้ง" },
       { value: "TX-000003", label: "ระนาบผู้นำ" },
@@ -100,21 +106,28 @@ export function missionRoutes(calls, answer) {
   };
 }
 
+// Picks an option from a searchable control: clicking the box opens its list, and the
+// option is chosen from the list rendered inside that same box.
+export async function pickMissionOption(page, name, value) {
+  const combo = page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  await combo.locator(".mpp-combo-input").click();
+  await combo.locator(`li[data-value="${value}"]`).click();
+}
+
 // Fills the place and sign-off fields every mission needs, plus the agency pair types 4, 5
 // and 6 carry. Each select is a text stand-in until the stubbed relay answers, so these
 // locators wait for the option lists to replace them.
 export async function fillMissionFields(page, { agency = true } = {}) {
-  const select = (name) => page.locator(`#task-mpp-fields select[data-field="${name}"]`);
   const field = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
-  await select("province_id").selectOption("94");
-  await select("district_id").selectOption("9401");
-  await select("tambon_id").selectOption("940101");
-  await select("mcode").selectOption("94010101");
+  await pickMissionOption(page, "province_id", "94");
+  await pickMissionOption(page, "district_id", "9401");
+  await pickMissionOption(page, "tambon_id", "940101");
+  await pickMissionOption(page, "mcode", "94010101");
   await field("spvr_name").fill("นายทดสอบ ใจดี");
   await field("spvr_pstn").fill("นักวิชาการคอมพิวเตอร์");
   if (!agency) return;
-  await select("type_org_id").selectOption("1");
-  await select("type_org_list_id").selectOption("11");
+  await page.locator('#task-mpp-fields select[data-field="type_org_id"]').selectOption("1");
+  await pickMissionOption(page, "type_org_list_id", "11");
 }
 
 // Stubs every request to the relay Worker, so e2e runs never reach the live MPP.

@@ -7,6 +7,7 @@ import {
   stubRelay,
   missionRoutes,
   fillMissionFields,
+  pickMissionOption,
 } from "./helpers.js";
 import { MPP_TYPES } from "../../js/domain/mpp.js";
 
@@ -61,6 +62,8 @@ test("(a) a new save sends the whole type 4 mission and marks the task sent", as
 
   await fillTaskAndMission(page, "งานส่ง MPP");
   // MPP asks for the outside agency's name once the external agency type is chosen.
+  await page.locator('#task-mpp-fields select[data-field="type_org_id"]').selectOption("TO-000002");
+  await pickMissionOption(page, "type_org_list_id", "11");
   await page.locator('#task-mpp-fields [data-field="othr_org"]').fill("อบต.สะบารัง");
   await page.getByRole("button", { name: "บันทึก" }).click();
 
@@ -78,7 +81,7 @@ test("(a) a new save sends the whole type 4 mission and marks the task sent", as
     mcode: "94010101",
     spvr_name: "นายทดสอบ ใจดี",
     spvr_pstn: "นักวิชาการคอมพิวเตอร์",
-    type_org_id: "1",
+    type_org_id: "TO-000002",
     type_org_list_id: "11",
     othr_org: "อบต.สะบารัง",
   });
@@ -120,8 +123,11 @@ test("(c) editing a sent task saves it without sending again", async ({ page }) 
   await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
   await expect(page.locator('#task-mpp-fields [data-field="obj_prjct"]')).toHaveValue("วัตถุประสงค์ทดสอบ");
   // The task's own place and sign-off values come back, not values from any other task.
-  await expect(page.locator('#task-mpp-fields select[data-field="province_id"]')).toHaveValue("94");
-  await expect(page.locator('#task-mpp-fields select[data-field="district_id"]')).toHaveValue("9401");
+  // The searchable boxes keep the code as their value and show the chosen name.
+  await expect(page.locator('#task-mpp-fields [data-field="province_id"]')).toHaveJSProperty("value", "94");
+  await expect(page.locator('#task-mpp-fields [data-field="province_id"] .mpp-combo-input'))
+    .toHaveValue("ปัตตานี");
+  await expect(page.locator('#task-mpp-fields [data-field="district_id"]')).toHaveJSProperty("value", "9401");
   await expect(page.locator('#task-mpp-fields [data-field="spvr_name"]')).toHaveValue("นายทดสอบ ใจดี");
 
   await page.locator("#task-project").fill("งานส่งแล้ว แก้ไข");
@@ -292,18 +298,56 @@ test("village and agency lists show MPP's own names, not codes", async ({ page }
 
   // get_moo carries mcode/mno/mname and get_org_list carries type_org_list_id/_name;
   // a generic key lookup printed the numeric code instead of the village name.
-  await expect(
-    page.locator('#task-mpp-fields select[data-field="mcode"] option[value="94010101"]'),
-  ).toHaveText("ม. 1 บ้านสะบารัง");
-  await expect(
-    page.locator('#task-mpp-fields select[data-field="type_org_list_id"] option[value="11"]'),
-  ).toHaveText("ศูนย์ทดสอบ");
-
+  const optionsOf = (name) => page.locator(`#task-mpp-fields [data-field="${name}"] li`);
   // MPP sends villages unordered (the stub answers ม.10 before ม.1); the list must read
   // ม.1, ม.2, ... so the numbering is usable.
-  await expect(
-    page.locator('#task-mpp-fields select[data-field="mcode"] option:not([value=""])'),
-  ).toHaveText(["ม. 1 บ้านสะบารัง", "ม. 10 บ้านทุ่ง"]);
+  await page.locator('#task-mpp-fields [data-field="mcode"] .mpp-combo-input').click();
+  await expect(optionsOf("mcode")).toHaveText(["ม. 1 บ้านสะบารัง", "ม. 10 บ้านทุ่ง"]);
+  await page.keyboard.press("Escape");
+
+  await page.locator('#task-mpp-fields [data-field="type_org_list_id"] .mpp-combo-input').click();
+  await expect(optionsOf("type_org_list_id")).toHaveText(["ศูนย์ทดสอบ"]);
+  await page.keyboard.press("Escape");
+});
+
+test("the outside agency name appears only for the external agency type", async ({ page }) => {
+  await stubRelay(page, missionRoutes([], () => ({ status: "success" })));
+  await openTaskModal(page);
+  await page.locator("#task-mpp-type").selectOption("4");
+  await fillMissionFields(page);
+
+  // The internal agency type has no outside agency name.
+  await expect(page.locator('#task-mpp-fields [data-field="othr_org"]')).toHaveCount(0);
+
+  await page.locator('#task-mpp-fields select[data-field="type_org_id"]').selectOption("TO-000002");
+  const outside = page.locator('#task-mpp-fields [data-field="othr_org"]');
+  await expect(outside).toBeVisible();
+  await outside.fill("อบต.สะบารัง");
+  await expect(outside).toHaveValue("อบต.สะบารัง");
+
+  // Choosing another agency type takes the field away again.
+  await page.locator('#task-mpp-fields select[data-field="type_org_id"]').selectOption("1");
+  await expect(page.locator('#task-mpp-fields [data-field="othr_org"]')).toHaveCount(0);
+});
+
+test("province and village lists filter as you type", async ({ page }) => {
+  await stubRelay(page, missionRoutes([], () => ({ status: "success" })));
+  await openTaskModal(page);
+  await fillMissionFields(page);
+
+  const input = (name) => page.locator(`#task-mpp-fields [data-field="${name}"] .mpp-combo-input`);
+  const optionsOf = (name) => page.locator(`#task-mpp-fields [data-field="${name}"] li`);
+
+  // Typing happens inside the same control that shows the chosen name.
+  await input("province_id").fill("กรุง");
+  await expect(optionsOf("province_id")).toHaveText(["กรุงเทพมหานคร"]);
+
+  await input("mcode").fill("ทุ่ง");
+  await expect(optionsOf("mcode")).toHaveText(["ม. 10 บ้านทุ่ง"]);
+
+  // Clearing the box brings the whole list back.
+  await input("mcode").fill("");
+  await expect(optionsOf("mcode")).toHaveText(["ม. 1 บ้านสะบารัง", "ม. 10 บ้านทุ่ง"]);
 });
 
 test("each saved task carries its own place and sign-off values", async ({ page }) => {

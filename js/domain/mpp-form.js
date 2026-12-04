@@ -15,14 +15,16 @@ const SCHEDULE_FIELDS = [
 // The place block every add form lays out after the schedule. It is entered in every task:
 // the province list comes from the add form's own fields, and each later select is a
 // reference lookup keyed by the value of the one before it (`parent`).
+// MPP marks these selects `select-srch`, so the planner shows each as a dropdown whose own
+// box accepts typing to filter the list.
 const LOCATION_FIELDS = [
-  { name: "province_id", label: "จังหวัด", kind: "select", required: true, options: "form" },
+  { name: "province_id", label: "จังหวัด", kind: "select", required: true, options: "form", searchable: true },
   { name: "district_id", label: "อำเภอ", kind: "select", required: true,
-    options: "reference", referenceKind: "district", parent: "province_id" },
+    options: "reference", referenceKind: "district", parent: "province_id", searchable: true },
   { name: "tambon_id", label: "ตำบล", kind: "select", required: true,
-    options: "reference", referenceKind: "tambon", parent: "district_id" },
+    options: "reference", referenceKind: "tambon", parent: "district_id", searchable: true },
   { name: "mcode", label: "หมู่บ้าน", kind: "select", required: true,
-    options: "reference", referenceKind: "moo", parent: "tambon_id" },
+    options: "reference", referenceKind: "moo", parent: "tambon_id", searchable: true },
 ];
 
 // The sign-off block is typed in every task; it sits last on most forms, before the
@@ -71,7 +73,7 @@ export const MPP_FIELD_SCHEMA = {
     // the schema cannot say "conditional", so both stay optional.
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: false, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
-      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+      options: "reference", referenceKind: "orgs", parent: "type_org_id", searchable: true },
     OUTSIDE_AGENCY_FIELD,
     { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
@@ -100,7 +102,7 @@ export const MPP_FIELD_SCHEMA = {
     ...SIGNOFF_FIELDS,
     { name: "type_org_id", label: "หน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "รายการหน่วยงาน", kind: "select", required: false,
-      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+      options: "reference", referenceKind: "orgs", parent: "type_org_id", searchable: true },
     OUTSIDE_AGENCY_FIELD,
     { name: "prjct_name", label: "ชื่อโครงการ", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์", kind: "textarea", required: true },
@@ -114,7 +116,7 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
-      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+      options: "reference", referenceKind: "orgs", parent: "type_org_id", searchable: true },
     OUTSIDE_AGENCY_FIELD,
     { name: "act_name", label: "ชื่อกิจกรรม", kind: "text", required: true },
     { name: "obj_prjct", label: "วัตถุประสงค์กิจกรรม", kind: "textarea", required: true },
@@ -127,7 +129,7 @@ export const MPP_FIELD_SCHEMA = {
     ...LOCATION_FIELDS,
     { name: "type_org_id", label: "ประเภทหน่วยงาน", kind: "select", required: true, options: "form" },
     { name: "type_org_list_id", label: "หน่วยงาน", kind: "select", required: false,
-      options: "reference", referenceKind: "orgs", parent: "type_org_id" },
+      options: "reference", referenceKind: "orgs", parent: "type_org_id", searchable: true },
     OUTSIDE_AGENCY_FIELD,
     { name: "topic", label: "ชื่อคลิป", kind: "text", required: true },
     { name: "detail", label: "รายละเอียดโดยสังเขป", kind: "textarea", required: true },

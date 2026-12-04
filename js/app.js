@@ -885,11 +885,133 @@ function mppChoiceInput(field, value, options) {
     }
     return group;
   }
+  if (field.searchable) return mppCombobox(field, value, options);
   const select = el("select", { "data-field": field.name });
   select.append(el("option", { value: "" }, MPP_FIELDS_PLACEHOLDER));
   for (const option of options) select.append(el("option", { value: option.value }, option.label));
   select.value = mppFieldValue(value);
   return select;
+}
+
+// MPP marks its place and agency selects `select-srch`: one box holds the chosen name, and
+// typing inside it filters the list that drops below. The box's value stays the option's
+// code, so the rest of the form reads it like a native select.
+function mppCombobox(field, value, options) {
+  const box = el("div", { class: "mpp-combo", "data-field": field.name, "data-combo": "1" });
+  const input = el("input", {
+    type: "text",
+    class: "mpp-combo-input",
+    autocomplete: "off",
+    role: "combobox",
+    "aria-expanded": "false",
+    "aria-label": field.label,
+    placeholder: MPP_FIELDS_PLACEHOLDER,
+  });
+  const list = el("ul", { class: "mpp-combo-list", role: "listbox", hidden: true });
+  box.append(input, list);
+
+  let current = mppFieldValue(value);
+  let active = -1;
+  const labelOf = (code) => options.find((option) => option.value === code)?.label ?? "";
+  const items = () => [...list.querySelectorAll("li")];
+
+  function renderList(query) {
+    const needle = query.trim().toLowerCase();
+    list.replaceChildren();
+    active = -1;
+    for (const option of options) {
+      if (needle !== "" && !option.label.toLowerCase().includes(needle)) continue;
+      const item = el("li", { role: "option", "data-value": option.value }, option.label);
+      if (option.value === current) item.setAttribute("aria-selected", "true");
+      // Keep focus in the input, then take the pick on click. The list sits inside the
+      // field's <label>, whose default action would forward the click to the input and
+      // reopen the list, so the click itself is also cancelled.
+      item.addEventListener("mousedown", (event) => event.preventDefault());
+      item.addEventListener("click", (event) => {
+        event.preventDefault();
+        choose(option.value);
+      });
+      list.append(item);
+    }
+  }
+
+  function open() {
+    renderList("");
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    input.select();
+  }
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.value = labelOf(current);
+    active = -1;
+  }
+
+  function choose(code) {
+    current = code;
+    close();
+    // The change event is what reloads dependent selects and the outside agency field.
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function move(delta) {
+    const rows = items();
+    if (rows.length === 0) return;
+    rows[active]?.classList.remove("active");
+    active = (active + delta + rows.length) % rows.length;
+    rows[active].classList.add("active");
+    rows[active].scrollIntoView({ block: "nearest" });
+  }
+
+  input.addEventListener("focus", open);
+  input.addEventListener("click", () => {
+    if (list.hidden) open();
+  });
+  input.addEventListener("input", () => {
+    if (list.hidden) {
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    }
+    renderList(input.value);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (list.hidden) open();
+      else move(1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      move(-1);
+    } else if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      choose(items()[active].dataset.value);
+    } else if (event.key === "Escape") {
+      // Escape closes the list only; left to bubble, it would close the task dialog itself.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  });
+  box.addEventListener("focusout", (event) => {
+    if (!box.contains(event.relatedTarget)) close();
+  });
+
+  // readMppValues and liveMppValue read `value` off any [data-field] control, so the box
+  // answers with the selected code and accepts the empty reset the same way a select does.
+  Object.defineProperty(box, "value", {
+    configurable: true,
+    get: () => current,
+    set: (next) => {
+      current = mppFieldValue(next);
+      input.value = labelOf(current);
+      if (!list.hidden) renderList("");
+    },
+  });
+  input.value = labelOf(current);
+
+  return box;
 }
 
 function mppFieldWrap(field, control) {
@@ -898,6 +1020,11 @@ function mppFieldWrap(field, control) {
     return el("div", { class: "mpp-group" }, el("span", { class: "mpp-label" }, field.label), control);
   }
   return el("label", {}, field.label, control);
+}
+
+// A loaded single-choice control: a native select or a searchable combobox.
+function isSelectControl(node) {
+  return node?.tagName === "SELECT" || node?.dataset.combo === "1";
 }
 
 // Live MPP rows are read by the first key present: form options already use value/label,
@@ -989,14 +1116,15 @@ async function loadFormFieldOptions(type, fields, values, seq) {
     if (options.length === 0) continue;
     replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, values[field.name]), options));
   }
+  syncOutsideAgencyField(type);
 }
 
-// Clears a reference field. A select falls back to its placeholder; a text stand-in is
-// emptied and stays typeable, because a mission control is never disabled.
+// Clears a reference field. A select or combobox falls back to its placeholder; a text
+// stand-in is emptied and stays typeable, because a mission control is never disabled.
 function clearReferenceField(field) {
   const control = mppFieldControls.get(field.name);
   if (!control) return;
-  if (control.tagName === "SELECT") {
+  if (isSelectControl(control)) {
     replaceMppControl(field, mppChoiceInput(field, "", []));
   } else {
     control.value = "";
@@ -1033,18 +1161,43 @@ async function loadReferenceField(field, selected, seq) {
   if ((live ? String(live.value ?? "") : "") !== parentValue) return;
   const options = optionsOf(rows);
   if (options.length === 0) {
-    // Nothing to choose from: a loaded select falls back to its placeholder.
+    // Nothing to choose from: a loaded single-choice control falls back to its placeholder.
     const control = mppFieldControls.get(field.name);
-    if (control?.tagName === "SELECT") replaceMppControl(field, mppChoiceInput(field, "", []));
+    if (isSelectControl(control)) replaceMppControl(field, mppChoiceInput(field, "", []));
     return;
   }
   replaceMppControl(field, mppChoiceInput(field, liveMppValue(field, selected), options));
 }
 
-// A parent select changed: its dependent chain resets, then the direct child reloads.
+// MPP shows the outside agency's name only when the agency type is the external one, and
+// clears it otherwise; the control exists only while that type is chosen, so a hidden value
+// can never be sent.
+const OUTSIDE_AGENCY_TYPE = "TO-000002";
+
+function syncOutsideAgencyField(type) {
+  const field = mppSchema(type).find((item) => item.name === "othr_org");
+  if (!field) return;
+  const orgType = mppFieldControls.get("type_org_id");
+  const show = String(orgType?.value ?? "") === OUTSIDE_AGENCY_TYPE;
+  const control = mppFieldControls.get("othr_org");
+  if (show && !control) {
+    const created = mppFieldInput(field, "");
+    mppFieldControls.set(field.name, created);
+    const anchor = mppFieldControls.get("type_org_list_id") ?? orgType;
+    const wrapper = mppFieldWrap(field, created);
+    const label = anchor?.closest("label");
+    if (label) label.after(wrapper);
+    else $("task-mpp-fields").append(wrapper);
+  } else if (!show && control) {
+    control.closest("label")?.remove();
+    mppFieldControls.delete(field.name);
+  }
+}
+
+// A parent select or combobox changed: its dependent chain resets, then the direct child loads.
 function onMppParentChange(event) {
   const node = event.target;
-  if (node.tagName !== "SELECT" || !node.dataset.field) return;
+  if (!isSelectControl(node) || !node.dataset.field) return;
   const type = Number($("task-mpp-type").value);
   const fields = mppSchema(type);
   const seq = mppFieldsSeq;
@@ -1052,6 +1205,7 @@ function onMppParentChange(event) {
     clearReferenceDescendants(fields, child.name);
     loadReferenceField(child, "", seq);
   }
+  if (node.dataset.field === "type_org_id") syncOutsideAgencyField(type);
 }
 
 // Renders every mission field the task does not supply, keeping `values` for names that
@@ -1074,6 +1228,7 @@ function renderMppFields(type, values = {}) {
   for (const field of fields) {
     if (field.options === "reference") loadReferenceField(field, values[field.name], seq);
   }
+  syncOutsideAgencyField(type);
 }
 
 // Non-empty values of the rendered controls, keyed by MPP field name; checkbox groups are arrays.

@@ -381,6 +381,31 @@ dialog::backdrop {
 #task-mpp-status { min-height: 1.2rem; }
 #task-mpp-status.error { color: var(--danger); }
 .mpp-group { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.mpp-combo { position: relative; }
+.mpp-combo-input:placeholder-shown { color: var(--muted); }
+.mpp-combo-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0.15rem 0 0;
+  padding: 0.2rem 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.mpp-combo-list li {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.mpp-combo-list li:hover,
+.mpp-combo-list li.active { background: var(--ink); }
 .mpp-checks { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 #task-mpp-fields .mpp-check {
   flex-direction: row;
