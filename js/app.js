@@ -602,21 +602,33 @@ async function saveTask(event) {
     }
   }
 
+  // The form is the mission form, so the task always carries a mission.
+  if (!state.profile) {
+    blockMppSave("ตั้งค่าโปรไฟล์ MPP ก่อนบันทึกงาน");
+    return;
+  }
+  const type = Number($("task-mpp-type").value);
+  const values = readMppValues();
+  const { missing } = assembleMission({
+    type,
+    task: { date, timeStart, timeEnd, project },
+    profile: state.profile,
+    values,
+  });
+  if (missing.length > 0) {
+    blockMppSave(`กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`);
+    return;
+  }
+
   // The task is the source of truth, so it is saved with the MPP values before any relay call.
   const stored = existing?.mpp ?? null;
   const previous = stored ? effectiveMpp(stored) : null;
-  let mpp = stored;
-  let sending = false;
-  if (state.profile && $("task-mpp-enabled").checked) {
-    const type = Number($("task-mpp-type").value);
-    const values = readMppValues();
-    if (previous && (previous.status === "sent" || previous.status === "needs_check")) {
-      // Already at MPP, or waiting for the user's check: never send twice from an edit.
-      mpp = { ...stored, type, values, status: previous.status };
-    } else {
-      mpp = { type, values, status: "sending" };
-      sending = true;
-    }
+  let mpp = { type, values, status: "sending" };
+  let sending = true;
+  if (previous && (previous.status === "sent" || previous.status === "needs_check")) {
+    // Already at MPP, or waiting for the user's check: never send twice from an edit.
+    mpp = { ...stored, type, values, status: previous.status };
+    sending = false;
   }
 
   const data = mergeTask(existing, {
@@ -626,7 +638,7 @@ async function saveTask(event) {
     timeStart,
     timeEnd,
     project,
-    ...(mpp ? { mpp } : {}),
+    mpp,
   });
   if (sending) $("task-save").disabled = true;
   try {
@@ -1049,6 +1061,12 @@ function showMppMessage(message) {
   node.className = "error";
 }
 
+// A save refused before the task is written: the status line stays readable after the toast fades.
+function blockMppSave(message) {
+  toast(message, "error");
+  showMppMessage(message);
+}
+
 function populateMppTypes() {
   const select = $("task-mpp-type");
   select.replaceChildren();
@@ -1108,7 +1126,7 @@ function mppFieldWrap(field, control) {
 // Replaces a form-option field's text stand-in with its loaded control. A failed load
 // leaves the text field usable and reports the reason.
 async function loadMppOptions(type, field, control, value, seq) {
-  if (!state.profile || !$("task-mpp-enabled").checked) return;
+  if (!state.profile) return;
   try {
     const { fields } = await relay.formOptions(type);
     if (seq !== mppFieldsSeq) return;
@@ -1157,13 +1175,11 @@ function readMppValues() {
   return values;
 }
 
-// The whole section is inert without a profile: the checkbox waits for one, and every
-// control inside the section waits for the checkbox.
+// The mission controls follow the profile: without one they stay locked, and the section
+// offers the settings link instead.
 function syncMppEnabled() {
-  const hasProfile = Boolean(state.profile);
-  const enabled = hasProfile && $("task-mpp-enabled").checked;
-  $("task-mpp-enabled").disabled = !hasProfile;
-  $("task-mpp-profile-link").hidden = hasProfile;
+  const enabled = Boolean(state.profile);
+  $("task-mpp-profile-link").hidden = enabled;
   $("task-mpp-type").disabled = !enabled;
   for (const node of $("task-mpp-fields").querySelectorAll("input, select, textarea")) {
     node.disabled = !enabled;
@@ -1173,8 +1189,6 @@ function syncMppEnabled() {
 function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
-  // New tasks default to sending when a profile exists; an edit follows the saved choice.
-  $("task-mpp-enabled").checked = Boolean(state.profile) && (task ? Boolean(stored) : true);
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
   showMppStatus(stored ? effectiveMpp(stored) : null);
@@ -1267,9 +1281,6 @@ function bindEvents() {
   $("btn-new").addEventListener("click", () => openTaskModal());
   $("task-form").addEventListener("submit", saveTask);
   $("task-slot").addEventListener("change", applySlotTimes);
-  $("task-mpp-enabled").addEventListener("change", () =>
-    renderMppFields(Number($("task-mpp-type").value), readMppValues()),
-  );
   $("task-mpp-type").addEventListener("change", () => {
     renderMppFields(Number($("task-mpp-type").value), readMppValues());
   });

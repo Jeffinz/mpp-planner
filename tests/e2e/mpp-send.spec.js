@@ -1,4 +1,4 @@
-// ABOUTME: End-to-end tests for sending a planner task to MPP from the task modal.
+// ABOUTME: End-to-end tests for saving a planner task, which is also the MPP mission form.
 // ABOUTME: The relay is stubbed, so no live MPP request or real credential is used.
 import { test, expect } from "@playwright/test";
 import { resetEmulators, signInAsOwner, stubRelay } from "./helpers.js";
@@ -35,6 +35,7 @@ const PROFILE = {
 };
 
 const FIRESTORE = "http://127.0.0.1:4180";
+const PROJECT = "demo-mpp-planner";
 
 // Writes mppProfile/default through the emulator REST API; the app sees it in its snapshot.
 async function seedProfile(fields) {
@@ -44,7 +45,7 @@ async function seedProfile(fields) {
     ),
   };
   const res = await fetch(
-    `${FIRESTORE}/v1/projects/demo-mpp-planner/databases/(default)/documents/mppProfile/default`,
+    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/mppProfile/default`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
@@ -52,6 +53,16 @@ async function seedProfile(fields) {
     },
   );
   if (!res.ok) throw new Error(`seed profile -> ${res.status} ${await res.text()}`);
+}
+
+// Reads the task documents the planner wrote, so a blocked save can be proven to write none.
+async function taskDocs() {
+  const res = await fetch(
+    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/tasks`,
+    { headers: { Authorization: "Bearer owner" } },
+  );
+  if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
+  return (await res.json()).documents ?? [];
 }
 
 // Records every mission post and answers with `answer()`.
@@ -82,23 +93,20 @@ async function fillTaskAndMission(page, project) {
   await page.locator('#task-mpp-fields [data-field="num_prtcpnt"]').fill("10");
 }
 
-async function enableMpp(page) {
-  await expect(page.locator("#task-mpp-enabled")).toBeEnabled();
-  await page.locator("#task-mpp-enabled").check();
-}
-
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-11-10T09:00:00"));
   await resetEmulators();
   await signInAsOwner(page);
 });
 
-test("(a) save with MPP enabled sends the mission once and marks the task sent", async ({ page }) => {
+test("(a) a new save sends the mission and marks the task sent, with no MPP checkbox", async ({ page }) => {
   const calls = [];
   await stubRelay(page, routes(calls, () => ({ status: "success", mppId: "mpp-1" })));
   await seedProfile(PROFILE);
   await openTaskModal(page);
-  await enableMpp(page);
+
+  // The task form is the mission form: no opt-out control, no separate send step.
+  await expect(page.locator("#task-mpp-enabled")).toHaveCount(0);
 
   // Fields filled from the task or profile are not shown in the modal.
   await expect(page.locator('#task-mpp-fields [data-field="prjct_name"]')).toHaveCount(0);
@@ -122,63 +130,46 @@ test("(a) save with MPP enabled sends the mission once and marks the task sent",
   await expect(page.locator(".calendar .badge.mpp-sent", { hasText: "งานส่ง MPP" })).toBeVisible();
 });
 
-test("(b) a time_out answer keeps the task and shows the relay message", async ({ page }) => {
+test("(b) saving without a profile is blocked and writes no task", async ({ page }) => {
   const calls = [];
-  await stubRelay(page, routes(calls, () => ({ status: "time_out", message: "MPP ไม่ตอบกลับ" })));
-  await seedProfile(PROFILE);
+  await stubRelay(page, routes(calls, () => ({ status: "success" })));
   await openTaskModal(page);
-  await enableMpp(page);
-  await fillTaskAndMission(page, "งานหมดเวลา");
 
+  await page.locator("#task-date").fill("02/11/2569");
+  await page.locator("#task-project").fill("งานยังไม่มีโปรไฟล์");
   await page.getByRole("button", { name: "บันทึก" }).click();
-  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ไม่ตอบกลับ");
-  expect(calls).toHaveLength(1);
 
-  await page.locator("#btn-close-task").click();
-  await expect(page.locator(".calendar .badge.mpp-error", { hasText: "งานหมดเวลา" })).toBeVisible();
+  await expect(page.locator("#task-mpp-status")).toContainText("โปรไฟล์");
+  await expect(page.locator("#toast-msg")).toContainText("โปรไฟล์");
+  await expect(page.locator("#task-modal")).toBeVisible();
+  expect(calls).toHaveLength(0);
+  expect(await taskDocs()).toHaveLength(0);
 });
 
-test("(c) a dup_snd answer marks the task as needing a check", async ({ page }) => {
-  const calls = [];
-  await stubRelay(page, routes(calls, () => ({ status: "dup_snd" })));
-  await seedProfile(PROFILE);
-  await openTaskModal(page);
-  await enableMpp(page);
-  await fillTaskAndMission(page, "งานอาจซ้ำ");
-
-  await page.getByRole("button", { name: "บันทึก" }).click();
-  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
-
-  await page.locator("#btn-close-task").click();
-  await expect(
-    page.locator(".calendar .badge.mpp-needs-check", { hasText: "งานอาจซ้ำ" }),
-  ).toBeVisible();
-});
-
-test("(d) saving with MPP unchecked never calls the relay", async ({ page }) => {
+test("(c) a missing required field blocks the save and writes no task", async ({ page }) => {
   const calls = [];
   await stubRelay(page, routes(calls, () => ({ status: "success" })));
   await seedProfile(PROFILE);
   await openTaskModal(page);
-  await expect(page.locator("#task-mpp-enabled")).toBeEnabled();
-  await page.locator("#task-mpp-enabled").uncheck();
   await page.locator("#task-date").fill("02/11/2569");
-  await page.locator("#task-project").fill("งานไม่ส่ง MPP");
+  await page.locator("#task-project").fill("งานข้อมูลไม่ครบ");
+  await page.locator("#task-mpp-type").selectOption("4");
 
   await page.getByRole("button", { name: "บันทึก" }).click();
-  await expect(page.locator("#task-modal")).toBeHidden();
+
+  await expect(page.locator("#task-mpp-status")).toContainText("กรอกข้อมูลไม่ครบ");
+  await expect(page.locator("#task-mpp-status")).toContainText("วัตถุประสงค์");
+  await expect(page.locator("#task-mpp-status")).toContainText("จำนวนผู้เข้าร่วม");
+  await expect(page.locator("#toast-msg")).toContainText("วัตถุประสงค์");
   expect(calls).toHaveLength(0);
-  const badge = page.locator(".calendar .badge", { hasText: "งานไม่ส่ง MPP" });
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveClass(/^(?!.*mpp-)/);
+  expect(await taskDocs()).toHaveLength(0);
 });
 
-test("(e) opening a sent task shows its values and does not resend on edit", async ({ page }) => {
+test("(d) editing a sent task saves it without sending again", async ({ page }) => {
   const calls = [];
   await stubRelay(page, routes(calls, () => ({ status: "success", mppId: "mpp-1" })));
   await seedProfile(PROFILE);
   await openTaskModal(page);
-  await enableMpp(page);
   await fillTaskAndMission(page, "งานส่งแล้ว");
   await page.getByRole("button", { name: "บันทึก" }).click();
   await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
@@ -186,7 +177,6 @@ test("(e) opening a sent task shows its values and does not resend on edit", asy
 
   await page.locator(".calendar .badge.mpp-sent", { hasText: "งานส่งแล้ว" }).click();
   await expect(page.locator("#task-mpp-type")).toHaveValue("4");
-  await expect(page.locator("#task-mpp-enabled")).toBeChecked();
   await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
   await expect(page.locator('#task-mpp-fields [data-field="obj_prjct"]')).toHaveValue("วัตถุประสงค์ทดสอบ");
 
@@ -199,12 +189,42 @@ test("(e) opening a sent task shows its values and does not resend on edit", asy
   ).toBeVisible();
 });
 
-test("(f) a type 1 mission sends every checked conflict plane", async ({ page }) => {
+test("a time_out answer keeps the task and shows the relay message", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, routes(calls, () => ({ status: "time_out", message: "MPP ไม่ตอบกลับ" })));
+  await seedProfile(PROFILE);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานหมดเวลา");
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ไม่ตอบกลับ");
+  expect(calls).toHaveLength(1);
+
+  await page.locator("#btn-close-task").click();
+  await expect(page.locator(".calendar .badge.mpp-error", { hasText: "งานหมดเวลา" })).toBeVisible();
+});
+
+test("a dup_snd answer marks the task as needing a check", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, routes(calls, () => ({ status: "dup_snd" })));
+  await seedProfile(PROFILE);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานอาจซ้ำ");
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+
+  await page.locator("#btn-close-task").click();
+  await expect(
+    page.locator(".calendar .badge.mpp-needs-check", { hasText: "งานอาจซ้ำ" }),
+  ).toBeVisible();
+});
+
+test("a type 1 mission sends every checked conflict plane", async ({ page }) => {
   const calls = [];
   await stubRelay(page, routes(calls, () => ({ status: "success", mppId: "mpp-2" })));
   await seedProfile(PROFILE);
   await openTaskModal(page);
-  await enableMpp(page);
   await page.locator("#task-date").fill("02/11/2569");
   await page.locator("#task-project").fill("งานวิเคราะห์พื้นที่");
   await page.locator("#task-mpp-type").selectOption("1");
@@ -249,30 +269,14 @@ test("the type picker lists MPP's own mission categories", async ({ page }) => {
     .toEqual(Object.entries(MPP_TYPES));
 });
 
-test("the MPP section is disabled with a profile link when no profile exists", async ({ page }) => {
+test("mission fields stay visible but disabled, with a profile link, when no profile exists", async ({ page }) => {
   await stubRelay(page, {});
   await openTaskModal(page);
 
-  await expect(page.locator("#task-mpp-enabled")).toBeDisabled();
-  await expect(page.locator("#task-mpp-enabled")).not.toBeChecked();
   await expect(page.locator("#task-mpp-profile-link")).toBeVisible();
   await expect(page.locator("#task-mpp-profile-link")).toHaveText("ตั้งค่าโปรไฟล์ MPP");
   await expect(page.locator("#task-mpp-type")).toBeDisabled();
-});
-
-test("missing required fields show their labels and never call the relay", async ({ page }) => {
-  const calls = [];
-  await stubRelay(page, routes(calls, () => ({ status: "success" })));
-  await seedProfile(PROFILE);
-  await openTaskModal(page);
-  await enableMpp(page);
-  await page.locator("#task-date").fill("02/11/2569");
-  await page.locator("#task-project").fill("งานข้อมูลไม่ครบ");
-  await page.locator("#task-mpp-type").selectOption("4");
-
-  await page.getByRole("button", { name: "บันทึก" }).click();
-  await expect(page.locator("#task-mpp-status")).toContainText("กรอกข้อมูลไม่ครบ");
-  await expect(page.locator("#task-mpp-status")).toContainText("วัตถุประสงค์");
-  await expect(page.locator("#task-mpp-status")).toContainText("จำนวนผู้เข้าร่วม");
-  expect(calls).toHaveLength(0);
+  // The fields are part of the task form, so they are rendered even while locked.
+  await expect(page.locator('#task-mpp-fields [data-field="obj_prjct"]')).toHaveCount(1);
+  await expect(page.locator('#task-mpp-fields [data-field="obj_prjct"]')).toBeDisabled();
 });

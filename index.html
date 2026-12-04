@@ -103,11 +103,8 @@
                 <label>ชื่องาน / กิจกรรม
                     <textarea id="task-project" rows="2" placeholder="กรอกรายละเอียดงาน..." required></textarea>
                 </label>
-                <section class="mpp-section" aria-label="ส่งเข้า MPP">
-                    <label class="mpp-toggle">
-                        <input type="checkbox" id="task-mpp-enabled" />
-                        บันทึกเข้า MPP ด้วย
-                    </label>
+                <section class="mpp-section" aria-labelledby="mpp-fields-title">
+                    <h3 id="mpp-fields-title">รายละเอียดภารกิจ MPP</h3>
                     <button id="task-mpp-profile-link" class="text-btn accent" type="button" hidden>ตั้งค่าโปรไฟล์ MPP</button>
                     <label>ประเภทภารกิจ
                         <select id="task-mpp-type"></select>
