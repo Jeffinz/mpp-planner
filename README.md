@@ -65,8 +65,11 @@ npx http-server -p 4173 -s -c-1
 `workdays` ของ uid เจ้าของ (`fwFVnL8H3Fg0oxPsAaQvrtyFvPh2`) — ไม่มี collection โปรไฟล์
 
 รหัสผ่าน MPP ไม่เคยอยู่ในเบราว์เซอร์หรือในไฟล์: เก็บเป็น secret ของ Worker เท่านั้น
-Worker รับเฉพาะ request ที่มี Firebase ID token ของ uid ที่อนุญาต และเฉพาะจาก origin
-`https://jeffinz.github.io` หรือ `http://localhost:4173` การส่งภารกิจเกิดเมื่อผู้ใช้กดบันทึกเท่านั้น
+ด่านที่กันจริงของ Worker คือ Firebase ID token: ตรวจลายเซ็นกับ JWKS ของ Google, ตรวจ `aud`/`iss`
+และเทียบ uid กับ allowlist — request ที่ไม่มี token หรือ token ของ uid อื่นถูกปฏิเสธที่นั่น
+origin (`https://jeffinz.github.io` และ `http://localhost:4173`) เป็นเพียง CORS hygiene ของเบราว์เซอร์
+ไม่ใช่การยืนยันตัวตน: request ที่ไม่ส่ง header `Origin` (เช่น curl) ผ่าน origin check ได้
+แต่ยังต้องมี token ที่ผ่านการตรวจเสมอ การส่งภารกิจเกิดเมื่อผู้ใช้กดบันทึกเท่านั้น
 
 ## ความแตกต่างจาก index.html เดิม
 

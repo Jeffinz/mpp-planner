@@ -1,4 +1,5 @@
 node_modules/
+.wrangler/
 backups/
 mpp-data.json
 firestore-debug.log

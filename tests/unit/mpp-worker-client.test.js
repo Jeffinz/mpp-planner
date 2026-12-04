@@ -203,7 +203,7 @@ test("time_out stays time_out and skips the list lookup", async () => {
   assert.equal(calls.length, 3);
 });
 
-test("a non-JSON add response becomes an error status, not a throw", async () => {
+test("a non-JSON add response is needs_check, never a definite error", async () => {
   const { mpp } = client([
     jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
     textResponse(ADD_PAGE),
@@ -212,8 +212,50 @@ test("a non-JSON add response becomes an error status, not a throw", async () =>
 
   const result = await mpp.createMission({ type: 4, entries: [["date_work", "05/11/2569"]] });
 
-  assert.equal(result.status, "error");
+  assert.equal(result.status, "needs_check");
   assert.match(result.message, /non-JSON/i);
+  assert.match(result.message, /unconfirmed/i);
+});
+
+test("an unknown add status is needs_check, because MPP may have created the mission", async () => {
+  const { mpp } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(ADD_PAGE),
+    jsonResponse({ status: "weird_new_status" }),
+  ]);
+
+  const result = await mpp.createMission({ type: 4, entries: [["date_work", "05/11/2569"]] });
+
+  assert.equal(result.status, "needs_check");
+  assert.match(result.message, /weird_new_status/);
+  assert.match(result.message, /unconfirmed/i);
+});
+
+test("an add reply without a status is needs_check", async () => {
+  const { mpp } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(ADD_PAGE),
+    jsonResponse({ message: "ok?" }),
+  ]);
+
+  const result = await mpp.createMission({ type: 4, entries: [["date_work", "05/11/2569"]] });
+
+  assert.equal(result.status, "needs_check");
+  assert.match(result.message, /no status/i);
+});
+
+test("MPP's own duplicate statuses pass through untouched", async () => {
+  for (const status of ["dup_snd", "duplc"]) {
+    const { mpp } = client([
+      jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+      textResponse(ADD_PAGE),
+      jsonResponse({ status }),
+    ]);
+
+    const result = await mpp.createMission({ type: 4, entries: [["date_work", "05/11/2569"]] });
+
+    assert.equal(result.status, status);
+  }
 });
 
 test("a failed list lookup leaves mppId undefined but keeps success", async () => {

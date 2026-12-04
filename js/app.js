@@ -8,6 +8,7 @@ import {
   deleteDoc,
   onSnapshot,
   getDocs,
+  runTransaction,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import {
@@ -1079,9 +1080,18 @@ function mppMarkerNode(task) {
 }
 
 // Writes the task's MPP status alone, so the task fields saved a moment earlier are kept.
+// The write is a transaction that reads the doc first: a task deleted while its mission was
+// in flight stays deleted instead of coming back as an orphan holding only the mpp field.
 async function writeTaskMpp(taskId, mpp) {
   try {
-    await setDoc(doc(db, "tasks", taskId), { mpp }, { merge: true });
+    const ref = doc(db, "tasks", taskId);
+    const written = await runTransaction(db, async (tx) => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists()) return false;
+      tx.set(ref, { mpp }, { merge: true });
+      return true;
+    });
+    if (!written) return;
   } catch (err) {
     console.error(err);
     toast("บันทึกสถานะ MPP ไม่สำเร็จ", "error");
@@ -1125,7 +1135,13 @@ async function sendTaskToMpp(taskId, snapshot = null) {
     });
     return;
   }
-  if (answer?.status === "dup_snd" || answer?.status === "duplc") {
+  // MPP's "maybe duplicate" answers and the relay's own unconfirmed answer mean the same
+  // thing: the mission may exist, so MPP must be checked instead of trusting a retry.
+  if (
+    answer?.status === "dup_snd" ||
+    answer?.status === "duplc" ||
+    answer?.status === "needs_check"
+  ) {
     await writeTaskMpp(taskId, {
       ...current,
       status: "needs_check",

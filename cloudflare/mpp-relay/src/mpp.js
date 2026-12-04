@@ -11,6 +11,9 @@ const REFERENCE_PATHS = {
   orgs: "get_org_list",
 };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
+// MPP's own answers to an add post. Anything else (or an unreadable body) is ambiguous:
+// the mission may exist, so the caller must check MPP before sending again.
+const ADD_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
 
 const ATTRIBUTE_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 const INPUT_RE = /<input\b([^>]*)>/gi;
@@ -285,10 +288,19 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     try {
       payload = JSON.parse(text);
     } catch {
-      return { status: "error", message: "MPP add post returned a non-JSON response" };
+      return {
+        status: "needs_check",
+        message: "MPP add post returned a non-JSON response; the result is unconfirmed",
+      };
     }
 
-    const status = typeof payload?.status === "string" ? payload.status : "error";
+    const status = typeof payload?.status === "string" ? payload.status : null;
+    if (!ADD_STATUSES.has(status)) {
+      return {
+        status: "needs_check",
+        message: `MPP add post returned ${status ?? "no status"}; the result is unconfirmed`,
+      };
+    }
     const result = { status };
     if (typeof payload?.message === "string" && payload.message) result.message = payload.message;
     if (status !== "success") return result;

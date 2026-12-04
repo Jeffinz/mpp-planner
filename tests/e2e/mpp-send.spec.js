@@ -159,6 +159,65 @@ test("a dup_snd answer marks the task as needing a check", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("an unconfirmed relay answer is stored as needs_check with its message", async ({ page }) => {
+  const calls = [];
+  const message = "MPP add post returned a non-JSON response; the result is unconfirmed";
+  await stubRelay(page, missionRoutes(calls, () => ({ status: "needs_check", message })));
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานผลไม่ชัดเจน");
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+
+  const [task] = await taskDocs();
+  const mpp = task.fields.mpp.mapValue.fields;
+  expect(mpp.status.stringValue).toBe("needs_check");
+  expect(mpp.message.stringValue).toBe(message);
+  expect(calls).toHaveLength(1);
+
+  await page.locator("#btn-close-task").click();
+  await expect(
+    page.locator(".calendar .badge.mpp-needs-check", { hasText: "งานผลไม่ชัดเจน" }),
+  ).toBeVisible();
+});
+
+test("deleting a task while its mission is in flight does not resurrect it", async ({ page }) => {
+  const calls = [];
+  let releaseSend;
+  const sendGate = new Promise((resolve) => { releaseSend = resolve; });
+  await stubRelay(page, {
+    ...missionRoutes(calls, () => ({ status: "time_out", message: "MPP ไม่ตอบกลับ" })),
+    missions: async ({ body }) => {
+      calls.push(body);
+      // The first send fails, so the task can be edited and sent again; the second send
+      // waits here so the test can delete the task while it is in flight.
+      if (calls.length === 1) return { status: "time_out", message: "MPP ไม่ตอบกลับ" };
+      await sendGate;
+      return { status: "success", mppId: "mpp-1" };
+    },
+  });
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานลบระหว่างส่ง");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ไม่ตอบกลับ");
+  await page.locator("#btn-close-task").click();
+
+  // Reopen the failed task and save again: this send is the one deleted mid-flight.
+  await page.locator(".calendar .badge.mpp-error", { hasText: "งานลบระหว่างส่ง" }).click();
+  await expect(page.locator("#task-modal")).toBeVisible();
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.length).toBe(2);
+
+  await page.locator("#btn-delete").click();
+  await page.locator("#confirm-ok").click();
+  await expect.poll(async () => (await taskDocs()).length).toBe(0);
+
+  releaseSend();
+  // The answer arrives after the delete, so the status write must not recreate the task.
+  await expect(page.locator("#task-save")).toBeEnabled();
+  expect(await taskDocs()).toHaveLength(0);
+});
+
 test("a type 1 mission sends every checked conflict plane", async ({ page }) => {
   const calls = [];
   await stubRelay(page, missionRoutes(calls, () => ({ status: "success", mppId: "mpp-2" })));

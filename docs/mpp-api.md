@@ -147,6 +147,10 @@ POST /missions                      {type, entries: [[ชื่อฟิลด�
 - Worker อ่าน `token` ที่ซ่อนอยู่ในหน้า add **ใหม่ทุกครั้งที่ส่ง** ไม่ใช้ซ้ำ
 - ผลตอบกลับใช้ภาษาสถานะของ MPP ตรง ๆ (`success`, `time_out`, `dup_snd`, `duplc`)
   `dup_snd`/`duplc` แปลว่า MPP ได้รับแล้วแต่ต้องไปตรวจในหน้า MPP
+- relay เพิ่มสถานะเดียวที่ MPP ไม่มี: `needs_check` พร้อม `message` เมื่อตอบกลับอ่านไม่ได้
+  (non-JSON) หรือได้สถานะที่ไม่รู้จัก — แปลว่ายัง**ยืนยันผลไม่ได้** MPP อาจสร้างภารกิจไปแล้ว
+  planner จึงเก็บเป็น `needs_check` ไม่ใช่ `error` เพื่อไม่ให้กดบันทึกซ้ำแล้วเกิดภารกิจซ้ำ.
+  `error` สงวนไว้ให้ความล้มเหลวที่แน่นอน: network ล่ม, HTTP ไม่ใช่ 2xx, หรือ `time_out`
 - รอบ 1 เป็นการสร้างทางเดียว: ไม่มีการแก้หรือลบภารกิจใน MPP ตามการแก้/ลบงานใน planner
 
 secrets ของ Worker (ตั้งด้วย `npx wrangler secret put <ชื่อ>` ใน `cloudflare/mpp-relay/`):

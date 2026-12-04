@@ -4,11 +4,27 @@
 const JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const KEY_TTL_MS = 60 * 60 * 1000;
+// Garbage tokens carry unknown kids; an unbounded refetch would let any caller drive one
+// outbound Google fetch per request. One refetch per interval, plus a remembered miss per
+// kid, bounds the outbound traffic.
+const REFETCH_INTERVAL_MS = 60 * 1000;
 const ALGORITHM = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
 // Key cache shared by every verifier instance so a warm Worker reuses imported keys.
 let cachedKeys = new Map();
 let cachedAt = 0;
+let lastFetchAt = 0;
+let fetchInFlight = null;
+const missedKids = new Map(); // kid -> time it was found missing
+
+// Tests use this so each case starts from a cold module cache.
+export function resetJwksCache() {
+  cachedKeys = new Map();
+  cachedAt = 0;
+  lastFetchAt = 0;
+  fetchInFlight = null;
+  missedKids.clear();
+}
 
 function base64UrlToBytes(value) {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -26,6 +42,7 @@ function decodeSegment(segment) {
 }
 
 async function loadKeys(fetchImpl, clock) {
+  lastFetchAt = clock();
   const response = await fetchImpl(JWKS_URL);
   if (!response.ok) throw new Error(`JWKS fetch failed: HTTP ${response.status}`);
   const body = await response.json();
@@ -41,12 +58,42 @@ async function loadKeys(fetchImpl, clock) {
   return keys;
 }
 
+// Concurrent callers share one fetch, and a fetch is attempted at most once per interval,
+// so a burst of unknown kids can never fan out into a burst of Google requests.
+async function refetchKeys(fetchImpl, clock) {
+  if (fetchInFlight) return fetchInFlight;
+  if (lastFetchAt > 0 && clock() - lastFetchAt < REFETCH_INTERVAL_MS) return cachedKeys;
+  fetchInFlight = loadKeys(fetchImpl, clock).finally(() => {
+    fetchInFlight = null;
+  });
+  return fetchInFlight;
+}
+
+// Misses are remembered so one garbage kid cannot keep asking; old entries are dropped so
+// the map stays bounded by the last interval's traffic.
+function rememberMiss(kid, now) {
+  missedKids.set(kid, now);
+  for (const [missed, at] of missedKids) {
+    if (now - at >= REFETCH_INTERVAL_MS) missedKids.delete(missed);
+  }
+}
+
 async function keyFor(kid, fetchImpl, clock) {
-  const fresh = cachedKeys.size > 0 && clock() - cachedAt < KEY_TTL_MS;
+  const now = clock();
+  const fresh = cachedKeys.size > 0 && now - cachedAt < KEY_TTL_MS;
   if (fresh && cachedKeys.has(kid)) return cachedKeys.get(kid);
-  const keys = await loadKeys(fetchImpl, clock);
+
+  const missedAt = missedKids.get(kid);
+  if (missedAt !== undefined && now - missedAt < REFETCH_INTERVAL_MS) {
+    throw new Error(`JWKS has no key ${kid}`);
+  }
+  const keys = await refetchKeys(fetchImpl, clock);
   const key = keys.get(kid);
-  if (!key) throw new Error(`JWKS has no key ${kid}`);
+  if (!key) {
+    rememberMiss(kid, clock());
+    throw new Error(`JWKS has no key ${kid}`);
+  }
+  missedKids.delete(kid);
   return key;
 }
 

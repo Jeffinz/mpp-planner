@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
-import { createVerifier } from "../../cloudflare/mpp-relay/src/auth.js";
+import { createVerifier, resetJwksCache } from "../../cloudflare/mpp-relay/src/auth.js";
 
 const PROJECT = "mpp-planner";
 const UID = "fwFVnL8H3Fg0oxPsAaQvrtyFvPh2";
@@ -61,6 +61,23 @@ function verifierFor(key, options = {}) {
   const { fetchImpl, calls } = jwksFetch(key.jwk, options);
   const verify = createVerifier({ projectId: PROJECT, allowedUid: UID, fetchImpl, ...options });
   return { verify, calls };
+}
+
+// The module-level key cache outlives a single test, so each case starts cold.
+test.beforeEach(() => resetJwksCache());
+
+// Serves one JWK that the test can rotate, and records every fetch.
+function mutableJwks(initialJwk) {
+  const calls = [];
+  let jwk = initialJwk;
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ keys: [jwk] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  return { fetchImpl, calls, rotate: (next) => { jwk = next; } };
 }
 
 test("a valid token with a matching project and uid is accepted", async () => {
@@ -174,5 +191,70 @@ test("imported keys are reused from the module cache", async () => {
 
   assert.equal(await verify(token), true);
   assert.equal(await verify(token), true);
+  assert.equal(calls.length, 1);
+});
+
+test("a second unknown kid inside the refetch interval causes no second fetch", async () => {
+  const key = makeKey();
+  const jwks = mutableJwks(key.jwk);
+  let nowMs = Date.now();
+  const verify = createVerifier({
+    projectId: PROJECT,
+    allowedUid: UID,
+    fetchImpl: jwks.fetchImpl,
+    now: () => nowMs,
+  });
+
+  assert.equal(await verify(signJwt(key, claims(), { kid: "bogus-1" })), false);
+  nowMs += 1000;
+  assert.equal(await verify(signJwt(key, claims(), { kid: "bogus-2" })), false);
+
+  assert.equal(jwks.calls.length, 1);
+});
+
+test("a genuine key rotation after the refetch interval fetches the JWKS again", async () => {
+  const first = makeKey();
+  const rotated = makeKey();
+  const jwks = mutableJwks(first.jwk);
+  let nowMs = Date.now();
+  const verify = createVerifier({
+    projectId: PROJECT,
+    allowedUid: UID,
+    fetchImpl: jwks.fetchImpl,
+    now: () => nowMs,
+  });
+
+  assert.equal(await verify(signJwt(first, claims())), true);
+  assert.equal(jwks.calls.length, 1);
+
+  jwks.rotate(rotated.jwk);
+  nowMs += 61_000;
+
+  assert.equal(await verify(signJwt(rotated, claims())), true);
+  assert.equal(jwks.calls.length, 2);
+});
+
+test("concurrent verifications with unknown kids share one JWKS fetch", async () => {
+  const key = makeKey();
+  const calls = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    await gate;
+    return new Response(JSON.stringify({ keys: [key.jwk] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const verify = createVerifier({ projectId: PROJECT, allowedUid: UID, fetchImpl });
+
+  const pending = Promise.all([
+    verify(signJwt(key, claims(), { kid: "cold-1" })),
+    verify(signJwt(key, claims(), { kid: "cold-2" })),
+  ]);
+  release();
+  await pending;
+
   assert.equal(calls.length, 1);
 });
