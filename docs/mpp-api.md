@@ -125,6 +125,33 @@ POST /api/api_core/get_org_list   id           → หน่วยงาน
 POST /api/api_core/get_type_psn   ?            → ประเภทบุคลากร
 ```
 
+## การเขียนภารกิจผ่าน relay Worker
+
+MPP ไม่ส่ง CORS header แอป static จึงเรียก MPP ตรงไม่ได้ การเขียนภารกิจ (รอบ 1) จึงผ่าน
+Cloudflare Worker ชื่อ `mpp-relay` ที่ `https://mpp-relay.k-khemkhao.workers.dev`
+(source: `cloudflare/mpp-relay/`) ซึ่งถือ session ของ MPP ไว้ฝั่ง server
+
+- เบราว์เซอร์แนบ Firebase ID token เป็น `Authorization: Bearer <token>` ทุก request
+  Worker ตรวจลายเซ็นกับ JWKS ของ Google, ตรวจ `aud`/`iss` และเทียบ uid กับ `ALLOWED_UID`
+- origin ที่รับ: `https://jeffinz.github.io` และ `http://localhost:4173` เท่านั้น
+
+```
+GET  /form/:type                    → ตัวเลือกของ select ในหน้า add ของประเภทนั้น
+GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs
+                                    → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list
+POST /missions                      {type, entries: [[ชื่อฟิลด์, ค่า], ...]}
+```
+
+- `entries` เป็นคู่ `[name, value]` ตามลำดับ และถูกตรวจกับ schema กลาง (`js/domain/mpp-form.js`)
+  ฟิลด์นอก schema ถูกปฏิเสธ
+- Worker อ่าน `token` ที่ซ่อนอยู่ในหน้า add **ใหม่ทุกครั้งที่ส่ง** ไม่ใช้ซ้ำ
+- ผลตอบกลับใช้ภาษาสถานะของ MPP ตรง ๆ (`success`, `time_out`, `dup_snd`, `duplc`)
+  `dup_snd`/`duplc` แปลว่า MPP ได้รับแล้วแต่ต้องไปตรวจในหน้า MPP
+- รอบ 1 เป็นการสร้างทางเดียว: ไม่มีการแก้หรือลบภารกิจใน MPP ตามการแก้/ลบงานใน planner
+
+secrets ของ Worker (ตั้งด้วย `npx wrangler secret put <ชื่อ>` ใน `cloudflare/mpp-relay/`):
+`PROJECT_ID`, `ALLOWED_UID`, `MPP_USER`, `MPP_PASS` — ไม่เก็บในไฟล์หรือในแชท
+
 ## การแบ่งหน้า
 
 list คืน 20 แถวต่อหน้า และมี label `จำนวน N รายการ` อยู่บน fragment

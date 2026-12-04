@@ -1,6 +1,7 @@
 # Work Planner
 
 ระบบจัดการตารางงานประจำเดือน ทำงานบนเว็บเบราว์เซอร์ เก็บข้อมูลใน Firebase Firestore และซิงค์แบบเรียลไทม์
+การเพิ่มงานคือการสร้างภารกิจ MPP: ฟอร์มเพิ่มงานเป็นฟอร์มภารกิจของ MPP เอง
 
 ## โครงสร้างโปรเจ็ค
 
@@ -17,6 +18,13 @@ work-planner/
 
 - เลือกเดือนและปีด้วยปุ่มลูกศรหรือ dropdown
 - กด **เพิ่มงานใหม่** หรือกดช่อง "+ ว่าง" บนปฏิทิน เพื่อเพิ่มงาน
+- ฟอร์มเพิ่มงานคือฟอร์มภารกิจ MPP: เลือกประเภทภารกิจ กรอกจังหวัด/อำเภอ/ตำบล/หมู่บ้าน
+  ผู้รับรองและตำแหน่ง ประเภทหน่วยงานและรายการหน่วยงาน แล้วกรอกฟิลด์ของประเภทนั้น
+  ทุกฟิลด์กรอกแยกในแต่ละงาน ไม่มีโปรไฟล์ที่ใช้ร่วมกัน
+- กดบันทึก = บันทึกงานลง Firestore แล้วส่งเข้า MPP ทันทีในครั้งเดียว ไม่มีปุ่มส่งแยก
+- สถานะการส่งแสดงใต้งาน: ส่งแล้ว / ส่งแล้วแต่ต้องตรวจสอบ / กำลังส่ง / ผิดพลาด
+  งานที่ส่งแล้วไม่ถูกส่งซ้ำเมื่อแก้ไข งานที่ผิดพลาดให้กดบันทึกอีกครั้งเพื่อลองใหม่
+- การซิงค์ MPP รอบนี้เป็นทางเดียว: สร้างภารกิจอย่างเดียว ไม่แก้หรือลบภารกิจใน MPP
 - ช่วงเวลามีสามแบบ: เช้า (08:30–12:00), บ่าย (13:00–16:30), ทั้งวัน (08:30–16:30) เมื่อเปลี่ยนช่วงเวลา ระบบจะเติมเวลาเริ่มและจบให้อัตโนมัติ ปรับแก้ได้
 - กดที่งานเพื่อแก้ไขหรือลบ
 - กดตัวเลขวันที่เพื่อตั้งหรือยกเลิกวันหยุดพิเศษ วันเสาร์และอาทิตย์เป็นวันหยุดอยู่แล้ว
@@ -28,6 +36,10 @@ work-planner/
 
 1. แก้ `js/firebase-config.js` ให้เป็นค่าของโปรเจ็ค Firebase ของคุณ
 2. ใน Firebase console เปิดใช้งาน Cloud Firestore และสร้าง collection ชื่อ `tasks`, `holidays` และ `workdays` (สร้างอัตโนมัติเมื่อบันทึกข้อมูลครั้งแรก)
+3. เปิด Firebase Authentication แบบ Google แล้ว deploy rules ด้วย `npx firebase deploy --only firestore:rules --project <project>`
+4. Deploy relay Worker ใน `cloudflare/mpp-relay/` ด้วย `npx wrangler deploy` และตั้ง secrets
+   `PROJECT_ID`, `ALLOWED_UID`, `MPP_USER`, `MPP_PASS` ด้วย `npx wrangler secret put <ชื่อ>`
+   URL ของ Worker อยู่ใน `js/mpp-relay-config.js`
 
 ## การรันในเครื่อง
 
@@ -42,14 +54,19 @@ npx http-server -p 4173 -s -c-1
 
 ## การพัฒนา
 
-- `npm run check` รัน lint และ unit test ต้องผ่านก่อน commit
+- `npm run check` รัน lint, unit test (รวมเทสต์ของ relay Worker), rules test และ e2e ต้องผ่านก่อน commit
 - `npm run backup` ดึงข้อมูลทุก collection เก็บเป็น JSON ใน `backups/` (ไม่เข้า git) ควรรันก่อนแก้ Security Rules หรือโครงสร้างข้อมูล
 - `npm run mpp:sync` ดึงภารกิจและวันหยุดจาก MPP แบบอ่านอย่างเดียว เขียน `mpp-data.json` ที่รากโปรเจ็ค (ไม่เข้า git เพราะมีชื่อบุคคลจริง) ให้ planner อ่าน และเก็บสำเนาไว้ที่ `backups/mpp/` ต้องมี `MPP_USER` และ `MPP_PASS` ใน environment — สรุป API อยู่ที่ `docs/mpp-api.md`
 - กฎของปฏิทินอยู่ใน `js/domain/` และไม่แตะ DOM หรือ Firestore จึงทดสอบได้ด้วย `node --test`
 
 ## ข้อควรทราบด้านความปลอดภัย
 
-แอปนี้ไม่มีระบบเข้าสู่ระบบ ใครที่อ่านหรือเขียน Firestore ได้จะเห็นและแก้ไขข้อมูลทั้งหมดได้ ก่อนใช้งานจริงควรตั้งค่า Firestore Security Rules และเพิ่ม Firebase Authentication
+แอปต้องเข้าสู่ระบบด้วยบัญชี Google และ Firestore rules เปิดเฉพาะ collection `tasks`, `holidays`,
+`workdays` ของ uid เจ้าของ (`fwFVnL8H3Fg0oxPsAaQvrtyFvPh2`) — ไม่มี collection โปรไฟล์
+
+รหัสผ่าน MPP ไม่เคยอยู่ในเบราว์เซอร์หรือในไฟล์: เก็บเป็น secret ของ Worker เท่านั้น
+Worker รับเฉพาะ request ที่มี Firebase ID token ของ uid ที่อนุญาต และเฉพาะจาก origin
+`https://jeffinz.github.io` หรือ `http://localhost:4173` การส่งภารกิจเกิดเมื่อผู้ใช้กดบันทึกเท่านั้น
 
 ## ความแตกต่างจาก index.html เดิม
 

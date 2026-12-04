@@ -320,7 +320,7 @@ printf '%s' "mpp-planner" | npx wrangler secret put PROJECT_ID
 ```
 
 - [ ] **Step 2: Smoke test** the deployed URL with a real Firebase ID token from the signed-in app; expect `200` from `GET /form/4`.
-- [ ] **Step 3: Live acceptance** — owner signs in at `http://localhost:4173`, fills the profile, saves one task titled "ทดสอบระบบ planner — ลบได้" with MPP enabled, confirms it appears in MPP, and records the result in the journal. Do not delete it automatically; the owner may remove it in MPP.
+- [ ] **Step 3: Live acceptance** — owner signs in at `http://localhost:4173`, saves one task titled "ทดสอบระบบ planner — ลบได้" with the mission fields filled in the form (no profile), confirms it appears in MPP, and records the result in the journal. Do not delete it automatically; the owner may remove it in MPP.
 
 **Order of business:** run this task only after explicit owner go-ahead for the live write.
 
