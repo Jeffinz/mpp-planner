@@ -1,0 +1,275 @@
+// ABOUTME: Unit tests for the fiscal-year import: slots from MPP times, matching, missing marks, collection.
+// ABOUTME: Records and tasks are synthetic or read from de-identified fixtures; no live MPP call.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
+
+const NOW = "2026-12-13T03:00:00.000Z";
+const LATER = "2026-12-14T03:00:00.000Z";
+const MAYBE_AT_MPP = "อาจมีอยู่ใน MPP ให้ตรวจ";
+
+// Every value a type 4 mission needs besides its schedule and title.
+const FULL_TYPE4 = {
+  province_id: "94",
+  district_id: "9401",
+  tambon_id: "940101",
+  mcode: "94010101",
+  spvr_name: "ผู้รับรอง ทดสอบ",
+  spvr_pstn: "ตำแหน่งทดสอบ",
+  type_org_id: "1",
+  obj_prjct: "วัตถุประสงค์",
+  msn_vlntr: "ภารกิจ",
+  rslt_act: "ผล",
+  num_prtcpnt: "10",
+  yr_bg: "2027",
+};
+
+const rec = (over = {}) => ({
+  kind: "mission",
+  type: 4,
+  mppId: "m1",
+  title: "ประชุม",
+  dateText: "5 พ.ย. 2569",
+  values: { prjct_name: "ประชุม", date_work: "05/11/2569", time_b: "13:00:00", time_e: "16:30:00", ...FULL_TYPE4 },
+  attachments: [],
+  ...over,
+});
+
+const task = (over = {}) => ({
+  id: "t1",
+  date: "2026-11-05",
+  slot: "AFTERNOON",
+  timeStart: "13:00",
+  timeEnd: "16:30",
+  project: "ประชุม",
+  ...over,
+});
+
+const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
+
+test("slotForTimes follows the standard ranges, then noon", () => {
+  assert.equal(slotForTimes("08:30", "12:00"), "MORNING");
+  assert.equal(slotForTimes("13:00", "16:30"), "AFTERNOON");
+  assert.equal(slotForTimes("08:30", "16:30"), "FULL_DAY");
+  assert.equal(slotForTimes("10:00", "14:00"), "FULL_DAY");
+  assert.equal(slotForTimes("07:00", "11:00"), "MORNING");
+  assert.equal(slotForTimes("12:30", "15:00"), "AFTERNOON");
+});
+
+test("hhmm keeps hours and minutes of MPP's HH:mm:ss, and refuses anything else", () => {
+  assert.equal(hhmm("13:00:00"), "13:00");
+  assert.equal(hhmm("08:30"), "08:30");
+  assert.equal(hhmm(""), "");
+  assert.equal(hhmm(undefined), "");
+  assert.equal(hhmm("8.30"), "");
+});
+
+test("task fields come from the edit page's date and times, else the list date", () => {
+  assert.deepEqual(taskFieldsFromRecord(rec()), {
+    date: "2026-11-05", timeStart: "13:00", timeEnd: "16:30", slot: "AFTERNOON", project: "ประชุม",
+  });
+  const listDate = rec({ values: { ...rec().values, date_work: "" } });
+  assert.equal(taskFieldsFromRecord(listDate).date, "2026-11-05");
+  assert.equal(taskFieldsFromRecord(rec({ dateText: "", values: { ...rec().values, date_work: "?" } })), null);
+  assert.equal(taskFieldsFromRecord(rec({ values: { ...rec().values, time_e: "" } })), null);
+});
+
+test("a new MPP record becomes a sent task", () => {
+  const { writes, summary } = planImport({ tasks: [], records: [rec()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, null);
+  assert.deepEqual(pick(writes[0].data, ["date", "timeStart", "timeEnd", "slot", "project"]),
+    { date: "2026-11-05", timeStart: "13:00", timeEnd: "16:30", slot: "AFTERNOON", project: "ประชุม" });
+  assert.deepEqual(writes[0].data.mpp, {
+    kind: "mission", type: 4, mppId: "m1", values: rec().values, attachments: [], status: "sent", lastImportedAt: NOW,
+  });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+});
+
+test("a record's file URLs become the task's attachments", () => {
+  const url = "https://mpp.example.test/files/mission4/a.jpg";
+  const { writes } = planImport({ tasks: [], records: [rec({ attachments: [url] })], beYear: 2570, now: NOW });
+  assert.deepEqual(writes[0].data.mpp.attachments, [{ kind: "image", name: "a.jpg", url }]);
+});
+
+test("MPP wins for a task bound by id and legacy fields survive", () => {
+  const bound = task({
+    id: "t9",
+    date: "2026-11-04",
+    project: "ชื่อเก่า",
+    images: ["legacy.jpg"],
+    approverName: "เดิม",
+    mpp: { kind: "mission", type: 4, mppId: "m1", status: "needs_check", message: "เก่า", values: { prjct_name: "ชื่อเก่า", latitude: "1" }, sentAt: "2026-11-01T00:00:00.000Z" },
+  });
+  const { writes, summary } = planImport({ tasks: [bound], records: [rec()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "t9");
+  const data = writes[0].data;
+  assert.equal(data.id, "t9");
+  assert.deepEqual(data.images, ["legacy.jpg"]);
+  assert.equal(data.approverName, "เดิม");
+  assert.equal(data.date, "2026-11-05");
+  assert.equal(data.project, "ประชุม");
+  assert.deepEqual(data.mpp.values, rec().values);
+  assert.equal(data.mpp.status, "sent");
+  assert.equal(Object.hasOwn(data.mpp, "message"), false);
+  assert.equal(data.mpp.sentAt, "2026-11-01T00:00:00.000Z");
+  assert.equal(data.mpp.lastImportedAt, NOW);
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+});
+
+test("a round-1 task is bound by exact title, date and type", () => {
+  const roundOne = task({ mpp: { type: 4, status: "sent", values: {} } });
+  const { writes, summary } = planImport({ tasks: [roundOne], records: [rec()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "t1");
+  assert.equal(writes[0].data.mpp.mppId, "m1");
+  assert.equal(writes[0].data.mpp.status, "sent");
+  assert.equal(summary.updated, 1);
+  assert.equal(summary.created, 0);
+});
+
+test("a round-1 needs_check or stale sending task is a candidate too", () => {
+  for (const status of ["needs_check", "sending"]) {
+    const roundOne = task({ mpp: { type: 4, status, values: {} } });
+    const { writes } = planImport({ tasks: [roundOne], records: [rec()], beYear: 2570, now: NOW });
+    assert.equal(writes.length, 1, status);
+    assert.equal(writes[0].data.mpp.mppId, "m1", status);
+  }
+});
+
+test("a near match binds nothing: another title, date or type creates the record and flags the task", () => {
+  for (const over of [{ project: "ประชุม " }, { date: "2026-11-06" }, { mpp: { type: 2, status: "sent", values: {} } }]) {
+    const roundOne = task({ mpp: { type: 4, status: "sent", values: {} }, ...over });
+    const { writes, summary } = planImport({ tasks: [roundOne], records: [rec()], beYear: 2570, now: NOW });
+    const flagged = writes.find((write) => write.id === "t1");
+    assert.equal(flagged.data.mpp.status, "needs_check", JSON.stringify(over));
+    assert.equal(flagged.data.mpp.message, MAYBE_AT_MPP);
+    assert.equal(flagged.data.mpp.mppId, undefined);
+    assert.equal(summary.created, 1);
+  }
+});
+
+test("two MPP twins and one round-1 task bind nothing and create nothing", () => {
+  const roundOne = task({ mpp: { type: 4, status: "sent", values: {} } });
+  const twins = [rec({ mppId: "m1" }), rec({ mppId: "m2" })];
+  const { writes, summary } = planImport({ tasks: [roundOne], records: twins, beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "t1");
+  assert.equal(writes[0].data.mpp.status, "needs_check");
+  assert.equal(writes[0].data.mpp.message, MAYBE_AT_MPP);
+  assert.equal(writes[0].data.mpp.mppId, undefined);
+  assert.equal(summary.created, 0);
+  assert.equal(summary.needsCheck, 1);
+});
+
+test("one MPP record and two round-1 twins bind nothing and create nothing", () => {
+  const twins = [
+    task({ id: "a", mpp: { type: 4, status: "sent", values: {} } }),
+    task({ id: "b", mpp: { type: 4, status: "needs_check", values: {} } }),
+  ];
+  const { writes, summary } = planImport({ tasks: twins, records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(writes.map((write) => write.id).sort(), ["a", "b"]);
+  assert.ok(writes.every((write) => write.data.mpp.status === "needs_check" && !write.data.mpp.mppId));
+  assert.equal(summary.created, 0);
+});
+
+test("planner-only tasks and failed sends are never touched, even with the same title and date", () => {
+  const plannerOnly = task({ id: "p" });
+  const failed = task({ id: "f", mpp: { type: 4, status: "error", message: "ล่ม", values: {} } });
+  const { writes, summary } = planImport({ tasks: [plannerOnly, failed], records: [rec()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, null);
+  assert.equal(summary.created, 1);
+});
+
+test("a round-1 task of another fiscal year is not flagged", () => {
+  const older = task({ date: "2026-09-20", mpp: { type: 4, status: "sent", values: {} } });
+  const { writes } = planImport({ tasks: [older], records: [], beYear: 2570, now: NOW });
+  assert.deepEqual(writes, []);
+});
+
+test("a bound task of the imported year that MPP lost becomes missing; other years are untouched", () => {
+  const lost = task({ id: "lost", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: { a: "1" } } });
+  const older = task({ id: "older", date: "2026-09-20", mpp: { kind: "mission", type: 4, mppId: "old", status: "sent", values: {} } });
+  const { writes, summary } = planImport({ tasks: [lost, older], records: [], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "lost");
+  assert.deepEqual(writes[0].data, { ...lost, mpp: { ...lost.mpp, status: "missing" } });
+  assert.equal(summary.missing, 1);
+});
+
+test("a task already missing gets no write, and one MPP holds again is sent", () => {
+  const stillGone = task({ id: "g", mpp: { kind: "mission", type: 4, mppId: "gone", status: "missing", values: {} } });
+  const back = task({ id: "b", mpp: { kind: "mission", type: 4, mppId: "m1", status: "missing", values: {} } });
+  const { writes, summary } = planImport({ tasks: [stillGone, back], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(writes.map((write) => write.id), ["b"]);
+  assert.equal(writes[0].data.mpp.status, "sent");
+  assert.equal(summary.missing, 0);
+});
+
+test("a skipped record still proves its mission exists, so its bound task is not missing", () => {
+  const bound = task({ mpp: { kind: "mission", type: 4, mppId: "m1", status: "sent", values: {} } });
+  const unreadable = rec({ dateText: "", values: { ...rec().values, date_work: "" } });
+  const { writes, summary } = planImport({ tasks: [bound], records: [unreadable], beYear: 2570, now: NOW });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 0, missing: 0, needsCheck: 0, skipped: 1 });
+});
+
+test("an incomplete MPP record is imported as needs_check", () => {
+  const values = { ...rec().values };
+  delete values.obj_prjct;
+  delete values.spvr_name;
+  const { writes, summary } = planImport({ tasks: [], records: [rec({ values })], beYear: 2570, now: NOW });
+  assert.equal(writes[0].data.mpp.status, "needs_check");
+  assert.equal(writes[0].data.mpp.message, "ข้อมูลจาก MPP ไม่ครบ: ชื่อผู้รับรอง, วัตถุประสงค์");
+  assert.equal(summary.created, 1);
+  assert.equal(summary.needsCheck, 1);
+});
+
+test("a real type 4 edit page imports complete, as a sent task", () => {
+  const html = readFileSync(new URL("../fixtures/mpp/mission4-edit.html", import.meta.url), "utf8");
+  const { values } = parseEditForm(html);
+  const record = { kind: "mission", type: 4, mppId: "TEST-4=", title: values.prjct_name, dateText: "", values, attachments: [] };
+  const { writes } = planImport({ tasks: [], records: [record], beYear: 2570, now: NOW });
+  assert.equal(writes[0].data.mpp.message, undefined);
+  assert.equal(writes[0].data.mpp.status, "sent");
+  assert.deepEqual(pick(writes[0].data, ["date", "timeStart", "timeEnd", "slot"]),
+    { date: "2026-11-23", timeStart: "13:00", timeEnd: "16:30", slot: "AFTERNOON" });
+});
+
+test("an unreadable date is skipped and counted", () => {
+  const unreadable = rec({ dateText: "ไม่ระบุ", values: { ...rec().values, date_work: "" } });
+  const { writes, summary } = planImport({ tasks: [], records: [unreadable, rec({ mppId: "m2" })], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].data.mpp.mppId, "m2");
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.found, 2);
+});
+
+test("planning twice gives the same writes apart from lastImportedAt", () => {
+  const tasks = [
+    task({ id: "r1", mpp: { type: 4, status: "sent", values: {} } }),
+    task({ id: "lost", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: {} } }),
+    task({ id: "tie", project: "แฝด", mpp: { type: 4, status: "sent", values: {} } }),
+  ];
+  const records = [rec(), rec({ mppId: "m2", title: "ใหม่", values: { ...rec().values, prjct_name: "ใหม่" } }),
+    rec({ mppId: "t1", title: "แฝด" }), rec({ mppId: "t2", title: "แฝด" })];
+  const first = planImport({ tasks, records, beYear: 2570, now: NOW });
+  // Apply the first run as the app would: creates get ids, every write replaces its doc.
+  const stored = new Map(tasks.map((t) => [t.id, t]));
+  first.writes.forEach((write, index) => {
+    const id = write.id ?? `new-${index}`;
+    stored.set(id, { ...write.data, id });
+  });
+  const second = planImport({ tasks: [...stored.values()], records, beYear: 2570, now: LATER });
+  assert.equal(second.summary.created, 0);
+  assert.equal(second.summary.missing, 0);
+  for (const write of second.writes) {
+    const before = stored.get(write.id);
+    const strip = (data) => ({ ...data, mpp: { ...data.mpp, lastImportedAt: undefined } });
+    assert.deepEqual(strip(write.data), strip(before), write.id);
+  }
+});
