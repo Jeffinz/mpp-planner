@@ -1,0 +1,155 @@
+<form class="form form-cs-1" method="post" id="formdata" enctype="multipart/form-data" >
+                     <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ปีงบประมาณ <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                              <select class="form-control" name="yr_bg" id="yr_bg"  select-nsrch>
+                                <option value="">--กรุณาเลือกข้อมูล--</option>
+                                <option value="2027" selected="selected">2570</option><option value="2026" >2569</option><option value="2025" >2568</option><option value="2024" >2567</option><option value="2023" >2566</option><option value="2022" >2565</option><option value="2021" >2564</option>                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ชื่อหลักสูตร/กิจกรรม <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="dev_name" id="dev_name" placeholder="--ชื่อหลักสูตร/กิจกรรม--" />
+                            </div>
+                            <small class="text-muted font-italic">[ เช่น อบรมการประยุกต์ใช้ AI ]</small>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลามา <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_b" id="time_b" placeholder="--เวลามา--" value="08:30" readonly/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลากลับ <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_e" id="time_e" placeholder="--เวลากลับ--" value="16:30" readonly />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">หน่วยงานที่จัด <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="agncy" id="agncy" placeholder="--หน่วยงานที่จัด--" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ประเภทการพัฒนา <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <select class="form-control" name="dev_type_id" id="dev_type_id"  select-nsrch>
+                                <option value="">--กรุณาเลือกข้อมูล--</option>
+                                <option value="DT-000001">อบรม</option><option value="DT-000002">สัมมนา</option><option value="DT-000003">ศึกษาดูงาน</option><option value="DT-000004">ออนไลน์/e-Learning</option>                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">วันที่เริ่ม <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-calendar-alt"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="start_date" id="start_date" placeholder="--วันที่เริ่ม--" readonly data-datepicker/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">วันสิ้นสุด <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-calendar-alt"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="end_date" id="end_date" placeholder="--วันสิ้นสุด--" readonly data-datepicker/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">สถานที่ <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="location" id="location" placeholder="--สถานที่--" />
+                            </div>
+                            <small class="text-muted font-italic">[ เช่น ศาลาประชาคม โรงแรม ]</small>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ประโยชน์ที่ได้รับ <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <textarea class="form-control" name="benefit" id="benefit" rows="2" placeholder="--ประโยชน์ที่ได้รับ--"></textarea>
+                            <small class="text-muted font-italic">[ เช่น ได้ความรู้ทักษะการใช้งาน AI ประยุกต์กับงาน ]</small>
+                        </div>
+                    </div>
+                    <div class="form-group row ">
+                      <label class="col-form-label col-sm-3 " >แนบใบรับรอง/เกียรติบัตร</label>
+                      <div class="col-sm-5">
+                       <div class="input-group">
+                            <input type="file" name="file_cert" id="file_cert" class="border rounded p-1 w-100 file_upload" accept="application/pdf" />
+                       </div>
+                      </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-5">
+                            <div class="preview-img" id="preview-img">
+                                <img src="/imgs/no-img.png" id="defaultImage">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row st-3">
+                      <label class="col-form-label col-sm-3 " >รูปกิจกรรม </label>
+                      <div class="col-sm-5">
+                       <div class="input-group">
+                            <input type="file" name="file_pic" id="file_pic" class="border rounded p-1 w-100 file_upload" accept="image/*" />
+                       </div>
+                      </div>
+                    </div>
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder ">
+                        ผู้รับรองการปฏิบัติงาน
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">ชื่อ-นามสกุลผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_name" id="spvr_name" placeholder="--ชื่อ-นามสกุลผู้รับรอง--" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ตำแหน่งผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_pstn" id="spvr_pstn" placeholder="--ตำแหน่งผู้รับรอง--" value="ประธานบัณฑิตอาสาฯ"/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3"></label>
+                        <div class="col-sm-5">
+                            <button type="submit" name="add" value="add" class="btn btn-cs-success btn-add"><i class="fas fa-save"></i> บันทึก</button>
+                        </div>
+                    </div>
+                </form>

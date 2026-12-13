@@ -5,10 +5,11 @@ import { pathToFileURL } from "node:url";
 import { signIn } from "./lib/mpp-session.mjs";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
-const PAGE_PREFIXES = ["/mission/", "/iframe/mission/", "/devlp/", "/js_script/mission/"];
+const PAGE_PREFIXES = ["/mission/", "/iframe/mission/", "/devlp/", "/js_script/mission/", "/js_script/devlp/"];
 // The list endpoints allowed; MPP serves them only as POSTs.
 const HOLIDAY_LIST = "/api/mission/holiday_list";
 const MISSION_LIST_RE = /^\/api\/mission\/mission[1-6]_list$/;
+const DEVELOPMENT_LIST = "/api/devlp/devslf_list";
 // Write actions MPP exposes; a path naming one is refused even under a page prefix.
 const WRITE_MARKERS = ["_del", "updt_st", "/api/"];
 
@@ -18,15 +19,20 @@ function usage() {
 Fetches MPP pages read-only and saves each response body as one HTML file, so
 parser tests can use real markup. PATH is a site path such as
   /mission/mission4_edit?id=<id>   /mission/mission1_add   /devlp/devslf_add
+  ${DEVELOPMENT_LIST}?yr_bg=2027&page=1   (POSTed with an empty filter plus the query)
   ${HOLIDAY_LIST}   (POSTed with page=1)
   /api/mission/mission4_list?yr_bg=2027&page=1   (POSTed with an empty filter plus the query)
-Any path outside /mission/, /iframe/mission/, /devlp/, /js_script/mission/ and those lists,
+Any path outside /mission/, /iframe/mission/, /devlp/, /js_script/mission/, /js_script/devlp/ and those lists,
 or naming _del, updt_st or another /api/ endpoint, is refused.
 
 Requires MPP_USER and MPP_PASS in the environment. Signs in once; a refused
 sign-in stops the run. Default --out-dir is backups/mpp-fixtures/<timestamp>/
 (gitignored). The files hold real names: trim and de-identify them by hand before
 copying any into tests/fixtures/mpp/.`);
+}
+
+function isListPath(pathname) {
+  return pathname === HOLIDAY_LIST || pathname === DEVELOPMENT_LIST || MISSION_LIST_RE.test(pathname);
 }
 
 function checkReadOnly(path) {
@@ -37,7 +43,7 @@ function checkReadOnly(path) {
   const url = new URL(path, "https://mpp.invalid");
   // A path that normalises differently (.., encoded dots) could reach another endpoint.
   if (url.pathname + url.search !== path) refuse();
-  if (url.pathname === HOLIDAY_LIST || MISSION_LIST_RE.test(url.pathname)) return;
+  if (isListPath(url.pathname)) return;
   if (!PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) refuse();
   if (WRITE_MARKERS.some((marker) => url.pathname.includes(marker))) refuse();
 }
@@ -66,13 +72,15 @@ function fileNameOf(path) {
 function listBody(url) {
   const filter = url.pathname === HOLIDAY_LIST
     ? { yr: "", holiday_dt: "", page: "1" }
-    : { yr_bg: "", topic: "", province_id: "", district_id: "", tambon_id: "", date_b: "", date_e: "", page: "1" };
+    : url.pathname === DEVELOPMENT_LIST
+      ? { dev_type_id: "", dev_name: "", yr_bg: "", page: "1" }
+      : { yr_bg: "", topic: "", province_id: "", district_id: "", tambon_id: "", date_b: "", date_e: "", page: "1" };
   return new URLSearchParams({ ...filter, ...Object.fromEntries(url.searchParams) });
 }
 
 async function fetchPage(cookie, path) {
   const url = new URL(path, BASE);
-  const init = url.pathname === HOLIDAY_LIST || MISSION_LIST_RE.test(url.pathname)
+  const init = isListPath(url.pathname)
     ? {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-requested-with": "XMLHttpRequest", cookie },

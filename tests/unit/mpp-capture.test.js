@@ -11,6 +11,7 @@ test("capture accepts only read-only page paths", () => {
     "/api/mission/mission4_del",
     "/api/mission/mission4_edit",
     "/api/devlp/devslf_add",
+    "/api/devlp/devslf_del",
     "https://evil/x",
     "/mission/mission4_del?id=abc",
     "/mission/updt_st",
@@ -34,6 +35,14 @@ test("capture accepts a mission list read, never another /api/ path", () => {
   for (const bad of ["/api/mission/mission7_list", "/api/mission/mission4_listx", "/api/mission/mission4_add"]) {
     assert.throws(() => parseCaptureArgs([bad]), /read-only/, bad);
   }
+});
+
+test("capture accepts a self-development list read and its form scripts", () => {
+  const list = "/api/devlp/devslf_list?yr_bg=2027&page=1";
+  assert.deepEqual(parseCaptureArgs([list]).paths, [list]);
+  assert.throws(() => parseCaptureArgs(["/api/devlp/devslf_listx"]), /read-only/);
+  const script = "/js_script/devlp/devslf_add.js";
+  assert.deepEqual(parseCaptureArgs([script]).paths, [script]);
 });
 
 test("capture writes under backups/ by default", () => {
