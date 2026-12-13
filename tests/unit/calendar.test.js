@@ -18,6 +18,7 @@ import {
   formatThaiInput,
   monthCells,
   thaiMonthYear,
+  isCourseBand,
 } from "../../js/domain/calendar.js";
 
 const task = (id, date, slot, timeStart = "08:30") => ({
@@ -218,4 +219,38 @@ test("monthCells pads to the first weekday, then lists every day", () => {
 
 test("thaiMonthYear names the month with its BE year", () => {
   assert.equal(thaiMonthYear(2026, 10), "พฤศจิกายน 2569");
+});
+
+const course = (id, date, endDate, slot = "FULL_DAY", timeStart = "08:30") => ({
+  ...task(id, date, slot, timeStart),
+  ...(endDate ? { endDate } : {}),
+  mpp: { kind: "development" },
+});
+
+test("isCourseBand is true for a development task that ends after it starts", () => {
+  assert.equal(isCourseBand(course("c", TUE, "2026-11-12")), true);
+  assert.equal(isCourseBand(course("c", TUE)), false);
+  assert.equal(isCourseBand(course("c", TUE, TUE)), false);
+  assert.equal(isCourseBand({ ...task("m", TUE, "FULL_DAY"), endDate: "2026-11-12", mpp: { type: 4 } }), false);
+  assert.equal(isCourseBand(task("m", TUE, "FULL_DAY")), false);
+});
+
+test("tasksOn leaves a multi-day course out of its days and keeps a one-day course", () => {
+  const band = course("band", TUE, "2026-11-12");
+  const oneDay = course("one", TUE, undefined, "MORNING");
+  assert.deepEqual(tasksOn([band, oneDay], TUE).map((t) => t.id), ["one"]);
+  assert.deepEqual(tasksOn([band], "2026-11-11"), []);
+});
+
+test("a multi-day course blocks no slot but a one-day morning course blocks a full-day task", () => {
+  const band = calendar({ tasks: [course("band", TUE, "2026-11-12")] });
+  assert.equal(addBlockReason(band, TUE, "FULL_DAY"), null);
+  assert.equal(addBlockReason(band, "2026-11-11", "MORNING"), null);
+  const morning = calendar({ tasks: [course("one", TUE, undefined, "MORNING")] });
+  assert.match(addBlockReason(morning, TUE, "FULL_DAY"), /เช้าหรือบ่าย/);
+});
+
+test("a day under a multi-day course can still become a rest day", () => {
+  const band = calendar({ tasks: [course("band", TUE, "2026-11-12")] });
+  assert.equal(restBlockReason(band, TUE), null);
 });
