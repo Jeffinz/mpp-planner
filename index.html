@@ -108,6 +108,13 @@
                 </label>
                 <p id="task-mpp-type-note" class="muted" hidden>ประเภทภารกิจล็อกแล้วเพราะผูกกับภารกิจใน MPP — เปลี่ยนประเภทได้ด้วยการลบแล้วสร้างใหม่</p>
                 <div id="task-mpp-fields" class="mpp-fields"></div>
+                <fieldset id="task-files-box" class="mpp-files">
+                    <legend>ไฟล์แนบ</legend>
+                    <div id="task-attachments" class="attachments"></div>
+                    <input type="file" id="task-files" />
+                    <label id="task-files-skip-box" class="mpp-check" hidden><input type="checkbox" id="task-files-skip" /> ส่งโดยไม่แนบไฟล์</label>
+                    <p id="task-files-note" class="muted"></p>
+                </fieldset>
                 <p id="task-mpp-status" role="status"></p>
             </form>
             <footer class="sheet-foot">

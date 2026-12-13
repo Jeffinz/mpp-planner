@@ -141,3 +141,41 @@ export function parseEditForm(html) {
   }
   return { id, values, fieldNames };
 }
+
+const LINK_RE = /<(?:a|img|source|video)\b([^>]*)>/gi;
+
+// The URL of a mission file the attribute points at, or null. MPP opens a PDF through its viewer,
+// /preview/pdf_vw?file=<encoded path>, so a link to the viewer is read from its file parameter.
+// MPP adds ?tm=<time> to each file URL, so the query is dropped to give one URL per file.
+function missionFileUrl(value, folder, base) {
+  let url;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base.origin) return null;
+  if (!url.pathname.startsWith(folder)) {
+    const inner = url.searchParams.get("file");
+    return inner === null ? null : missionFileUrl(inner, folder, base);
+  }
+  return `${url.origin}${url.pathname}`;
+}
+
+/**
+ * Lists the absolute URLs of a mission's files on an MPP edit or detail page: links and images
+ * under `folder` (such as /files/mission4/), each once, in page order.
+ */
+export function parseAttachmentUrls(html, folder, baseUrl) {
+  const base = new URL(baseUrl);
+  const urls = [];
+  for (const match of String(html ?? "").matchAll(LINK_RE)) {
+    const attrs = attributes(match[1]);
+    for (const value of [attrs.href, attrs.src]) {
+      if (!value) continue;
+      const url = missionFileUrl(value, folder, base);
+      if (url && !urls.includes(url)) urls.push(url);
+    }
+  }
+  return urls;
+}

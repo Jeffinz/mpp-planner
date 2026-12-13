@@ -9,6 +9,7 @@ import {
   parseFormOptions,
   parseHiddenToken,
 } from "../../cloudflare/mpp-relay/src/mpp.js";
+import { readLeadingFields } from "../../cloudflare/mpp-relay/src/multipart.js";
 
 const BASE = "https://mpp.example.test";
 const USER = "Test.User";
@@ -530,4 +531,157 @@ test("deleteMission of an id MPP no longer has is not_found with no delete post"
   const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
   assert.deepEqual(await mpp.deleteMission({ type: 4, id: "gone" }), { status: "not_found" });
   assert.equal(calls.length, 2);
+});
+
+const EDIT_WITH_IMAGE = `<form><input type="hidden" name="id" value="TEST-4=">
+<div class="preview-img" id="preview-img"><img src="/files/mission4/a.jpg?tm=1:2"></div>
+<input type="file" name="file_attch" accept="image/*" multiple></form>`;
+const EDIT_WITHOUT_FILES = `<form><input type="hidden" name="id" value="TEST-4=">
+<div class="preview-img" id="preview-img"><img src="/imgs/no-img.png"></div>
+<input type="file" name="file_attch" accept="image/*" multiple></form>`;
+const DETAIL_WITH_IMAGE = `<div id="preview-img"><a href="/files/mission4/b.jpg"><img src="/files/mission4/b.jpg"></a></div>`;
+
+test("missionFiles reads the files the edit page shows without opening the detail page", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_WITH_IMAGE));
+  assert.deepEqual(await mpp.missionFiles({ type: 4, id: "TEST-4=" }), [`${BASE}/files/mission4/a.jpg`]);
+  assert.equal(calls.length, 2);
+});
+
+test("missionFiles opens the detail page when the edit page shows no file", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_WITHOUT_FILES), textResponse(DETAIL_WITH_IMAGE));
+  assert.deepEqual(await mpp.missionFiles({ type: 4, id: "TEST-4=" }), [`${BASE}/files/mission4/b.jpg`]);
+  assert.equal(calls[2].url, `${BASE}/iframe/mission/mission4_dt?id=TEST-4%3D`);
+  assert.equal(calls[2].init.method, "GET");
+  assert.equal(calls[2].init.headers.cookie, "MPP=sess123");
+});
+
+test("missionFiles fails when the detail page is MPP's login page", async () => {
+  const { mpp } = signedIn(textResponse(EDIT_WITHOUT_FILES), textResponse(LOGIN_PAGE));
+  await assert.rejects(() => mpp.missionFiles({ type: 4, id: "TEST-4=" }), /detail page failed/i);
+});
+
+test("missionFiles of an id MPP does not have is null", async () => {
+  const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
+  assert.equal(await mpp.missionFiles({ type: 4, id: "gone" }), null);
+  assert.equal(calls.length, 2);
+});
+
+// The file parts of a planner request, as the relay route hands them to the client.
+async function uploadOf(files) {
+  const form = new FormData();
+  form.append("type", "4");
+  form.append("manifest", JSON.stringify(files.map((file) => ({ field: "pic[]", name: file.name, type: file.type, size: file.size }))));
+  for (const file of files) form.append("pic[]", file);
+  const encoded = new Response(form);
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  const request = new Request("https://relay.example.test/missions", {
+    method: "POST",
+    body: bytes,
+    headers: { "content-type": encoded.headers.get("content-type"), "content-length": String(bytes.byteLength) },
+  });
+  const { boundary, rest, restLength } = await readLeadingFields(request);
+  return { boundary, rest, restLength };
+}
+
+async function postedForm(call) {
+  const bytes = await new Response(call.init.body).arrayBuffer();
+  assert.equal(String(bytes.byteLength), String(call.init.headers["content-length"] ?? bytes.byteLength));
+  return new Response(bytes, { headers: { "content-type": call.init.headers["content-type"] } }).formData();
+}
+
+const PNG = () => new File([new Uint8Array([137, 80, 78, 71])], "รูป.png", { type: "image/png" });
+const EDIT_PAGE_4 = `<form><input type="hidden" name="id" value="mpp-abc">
+<input name="prjct_name" value="เดิม"><input name="latitude" value="6.8">
+<div class="preview-img" id="preview-img"><img src="/imgs/no-img.png"></div>
+<input type="file" name="file_attch" accept="image/*" multiple></form>`;
+const EDIT_PAGE_4_WITH_IMAGE = EDIT_PAGE_4.replace("/imgs/no-img.png", "/files/mission4/a.jpg?tm=1:2");
+const DETAIL_NO_IMAGE = `<div id="preview-img"><img src="/imgs/no-img.png"></div>`;
+
+test("createMission with files streams the planner's pic[] parts after the token and entries", async () => {
+  const { mpp, calls } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(ADD_PAGE),
+    jsonResponse({ status: "success" }),
+    textResponse(LIST_PAGE),
+    textResponse(EDIT_PAGE_4_WITH_IMAGE),
+  ]);
+
+  const result = await mpp.createMission({
+    type: 4,
+    entries: [["date_work", "05/11/2569"], ["prjct_name", "กิจกรรมทดสอบ"]],
+    upload: await uploadOf([PNG()]),
+  });
+
+  assert.deepEqual(result, { status: "success", mppId: "mpp-abc", attachments: [`${BASE}/files/mission4/a.jpg`] });
+  const addCall = calls[2];
+  assert.equal(addCall.url, `${BASE}/api/mission/mission4_add`);
+  assert.match(addCall.init.headers["content-type"], /^multipart\/form-data; boundary=/);
+  const form = await postedForm(addCall);
+  assert.deepEqual([...form.keys()], ["token", "date_work", "prjct_name", "pic[]"]);
+  assert.equal(form.get("token"), "tok&123");
+  assert.equal(form.get("prjct_name"), "กิจกรรมทดสอบ");
+  const file = form.get("pic[]");
+  assert.equal(file.name, "รูป.png");
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [137, 80, 78, 71]);
+  assert.equal(calls[4].url, `${BASE}/mission/mission4_edit?id=mpp-abc`);
+});
+
+test("createMission with files keeps success when reading the files back fails", async () => {
+  const { mpp } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    textResponse(ADD_PAGE),
+    jsonResponse({ status: "success" }),
+    textResponse(LIST_PAGE),
+    textResponse(LOGIN_PAGE),
+  ]);
+  const result = await mpp.createMission({
+    type: 4,
+    entries: [["date_work", "05/11/2569"], ["prjct_name", "กิจกรรมทดสอบ"]],
+    upload: await uploadOf([PNG()]),
+  });
+  assert.deepEqual(result, { status: "success", mppId: "mpp-abc" });
+});
+
+test("editMission with files refuses a mission whose edit page shows a file, before any post", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_PAGE_4_WITH_IMAGE));
+  await assert.rejects(
+    async () => mpp.editMission({ type: 4, id: "mpp-abc", entries: [["prjct_name", "ใหม่"]], upload: await uploadOf([PNG()]) }),
+    (error) => error instanceof MppInputError && error.code === "attachment_exists",
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("editMission with files refuses a mission whose detail page shows a file", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_PAGE_4), textResponse(DETAIL_WITH_IMAGE));
+  await assert.rejects(
+    async () => mpp.editMission({ type: 4, id: "mpp-abc", entries: [], upload: await uploadOf([PNG()]) }),
+    { code: "attachment_exists", attachments: [`${BASE}/files/mission4/b.jpg`] },
+  );
+  assert.equal(calls.length, 3);
+});
+
+test("editMission with files on a mission without files posts id, entries, page fields and pic[]", async () => {
+  const { mpp, calls } = signedIn(
+    textResponse(EDIT_PAGE_4),
+    textResponse(DETAIL_NO_IMAGE),
+    jsonResponse({ status: "success" }),
+    textResponse(EDIT_PAGE_4_WITH_IMAGE),
+  );
+  const result = await mpp.editMission({
+    type: 4, id: "mpp-abc", entries: [["prjct_name", "ใหม่"]], upload: await uploadOf([PNG()]),
+  });
+  assert.deepEqual(result, { status: "success", attachments: [`${BASE}/files/mission4/a.jpg`] });
+  assert.equal(calls[3].url, `${BASE}/api/mission/mission4_edit`);
+  const form = await postedForm(calls[3]);
+  assert.deepEqual([...form.keys()], ["id", "prjct_name", "latitude", "pic[]"]);
+  assert.equal(form.get("prjct_name"), "ใหม่");
+  assert.equal(form.get("latitude"), "6.8");
+  assert.equal(form.get("pic[]").name, "รูป.png");
+});
+
+test("editMission without files never reads the detail page", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_PAGE_4_WITH_IMAGE), jsonResponse({ status: "success" }));
+  assert.deepEqual(await mpp.editMission({ type: 4, id: "mpp-abc", entries: [["prjct_name", "ใหม่"]] }), { status: "success" });
+  assert.equal(calls.length, 3);
+  assert.ok(calls[2].init.body instanceof FormData);
 });

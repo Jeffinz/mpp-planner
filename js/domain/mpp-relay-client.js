@@ -2,6 +2,22 @@
 // ABOUTME: Token source and fetch are injected, so nothing here stores credentials or retries.
 import { RELAY_URL } from "../mpp-relay-config.js";
 
+// The relay's mission body: leading text parts, then each file as pic[], the name MPP's own form
+// posts. The manifest lets the Worker check the files without reading them. No content-type header
+// is set: the browser writes the multipart boundary itself.
+function missionBody({ type, id, entries, files }) {
+  const body = new FormData();
+  body.append("type", String(type));
+  if (id !== undefined) body.append("id", id);
+  body.append("entries", JSON.stringify(entries));
+  if (files.length > 0) {
+    const manifest = files.map((file) => ({ field: "pic[]", name: file.name, type: file.type, size: file.size }));
+    body.append("manifest", JSON.stringify(manifest));
+    for (const file of files) body.append("pic[]", file);
+  }
+  return body;
+}
+
 // getIdToken may return a token string or a wrapper object; either way the request needs a string.
 function tokenOf(issued) {
   if (issued !== null && typeof issued === "object" && "token" in issued) return issued.token;
@@ -20,14 +36,18 @@ export function createRelayClient({
   async function parsedJson(response) {
     if (!response.ok) {
       let message = `relay request failed with status ${response.status}`;
+      let attachments;
       try {
         const body = await response.json();
         if (body && typeof body.error === "string" && body.error !== "") message = body.error;
+        // A 409 attachment_exists lists the files MPP already holds for the mission.
+        if (Array.isArray(body?.attachments)) attachments = body.attachments;
       } catch {
         // A non-JSON failure body carries no relay message, so the status message stands.
       }
       const error = new Error(message);
       error.status = response.status;
+      if (attachments) error.attachments = attachments;
       throw error;
     }
     try {
@@ -53,21 +73,12 @@ export function createRelayClient({
       return request(`/form/${type}`);
     },
 
-    sendMission({ type, entries }) {
-      return request("/missions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type, entries }),
-      });
+    sendMission({ type, entries, files = [] }) {
+      return request("/missions", { method: "POST", body: missionBody({ type, entries, files }) });
     },
 
-    // No content-type header: the browser writes the multipart boundary itself.
-    editMission({ type, id, entries }) {
-      const body = new FormData();
-      body.append("type", String(type));
-      body.append("id", id);
-      body.append("entries", JSON.stringify(entries));
-      return request("/missions/edit", { method: "POST", body });
+    editMission({ type, id, entries, files = [] }) {
+      return request("/missions/edit", { method: "POST", body: missionBody({ type, id, entries, files }) });
     },
 
     deleteMission({ type, id }) {

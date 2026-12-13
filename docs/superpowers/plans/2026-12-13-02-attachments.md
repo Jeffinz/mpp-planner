@@ -29,6 +29,16 @@
 - **Create route body.** `POST /missions` moves from JSON to multipart with no JSON fallback (single client; Worker and planner deploy together).
 - **Form sections.** The spec's "UI/สถาปัตยกรรม" asks for three sections (ข้อมูลงาน / ภารกิจ MPP / ไฟล์แนบ). The owner's change request of 2026-12-04 (`docs/superpowers/plans/2026-12-04-mpp-write-integration.md`, Task 10: "no MPP heading or planner/MPP split") forbids the first split, and the code follows it. This plan adds only the "ไฟล์แนบ" fieldset; นายท่านชาโดว์ should say which rule wins before Task 6.
 
+## Deviations found while implementing (2026-12-13)
+
+- **No `hasPreviewImage`.** The real type 4 edit and detail pages without images still hold `<img src="/imgs/no-img.png">` inside `#preview-img`, so "a non-empty `src` in `#preview-img`" means nothing. The only file signal is a URL under `/files/mission<N>/`; with none on the edit page the Worker reads the detail page.
+- **PDF links.** Type 1 pages link the PDF through `/preview/pdf_vw?file=%2Ffiles%2Fmission1%2F…`, so `parseAttachmentUrls` also reads a link's `file` parameter. MPP appends `?tm=<time>` to every file URL; the query is dropped so a file keeps one URL.
+- **`fileField` instead of `fileNames`.** `readLeadingFields` returns the name of the first file part (or null). The route refuses file parts without a manifest, a manifest without file parts, and a first file part not named `pic[]`; later parts are bounded by the Content-Length check only.
+- **411 only with files.** A body without files needs no Content-Length (it is posted to MPP as a plain `FormData`), so creates and edits without files do not depend on the browser or Cloudflare passing that header.
+- **`attachments` only after an upload.** The Worker reads the file URLs back only when the write sent files, so a text-only edit costs no extra MPP reads; the planner keeps its stored attachments when an answer has none.
+- **409 status.** A refused edit stores `needs_check` with the Thai note (MPP was not written, so the text edit did not reach it either); the next save retries the edit.
+- **Detail fixtures** are trimmed excerpts (`mission1-detail.html`, `mission2-detail.html`, `mission4-detail-no-image.html`); no type 6 mission with a video existed to capture.
+
 ## Open questions
 
 - Cloudflare's request-body cap for this account's plan (100 MB on Free/Pro, as far as known — verify in the dashboard) and whether MPP's PHP accepts the spliced body with a fixed `Content-Length`. Live acceptance 5 (PDF) settles both; if it fails, the owner decides the lower ceiling (spec risk 1).

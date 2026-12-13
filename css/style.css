@@ -380,6 +380,20 @@ dialog::backdrop {
 
 /* Mission fields in the task modal */
 #task-mpp-fields { display: flex; flex-direction: column; gap: var(--space-md); }
+.mpp-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.mpp-files legend { padding: 0 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.mpp-files p:empty { display: none; }
+.attachments { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.attachments:empty { display: none; }
+.attachments img { display: block; max-width: 8rem; border-radius: var(--radius); }
 #task-mpp-status { min-height: 1.2rem; }
 #task-mpp-status.error { color: var(--danger); }
 .mpp-group { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
@@ -420,13 +434,15 @@ dialog::backdrop {
 }
 .mpp-stakeholder-row [data-remove-row] { align-self: flex-end; }
 .mpp-checks { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-#task-mpp-fields .mpp-check {
+#task-mpp-fields .mpp-check,
+.mpp-files .mpp-check {
   flex-direction: row;
   align-items: center;
   gap: 0.35rem;
   color: var(--text);
 }
-#task-mpp-fields .mpp-check input { width: auto; }
+#task-mpp-fields .mpp-check input,
+.mpp-files .mpp-check input { width: auto; }
 .list-box {
   display: flex;
   flex-direction: column;
