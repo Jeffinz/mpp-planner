@@ -8,6 +8,8 @@
 
 **Tech Stack:** Vanilla ES modules (browser), Firebase Auth/Firestore, Cloudflare Workers + Wrangler, Node `node --test`, Playwright with Firebase emulators.
 
+> **สถานะ 2026-12-13: เสร็จและผ่าน live acceptance แล้ว (`af08bd7`).** เอกสารนี้เก็บเป็นประวัติ — ส่วนโปรไฟล์ MPP/`mppProfile` ถูกตัดออกใน Task 9–10 และไม่มีในโค้ดแล้ว ดู README และ gotchas สำหรับพฤติกรรมปัจจุบัน
+
 **Spec:** `docs/superpowers/specs/2026-12-04-mpp-write-integration-design.md`
 
 ## Global Constraints

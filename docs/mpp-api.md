@@ -105,7 +105,8 @@ optional เพราะบอกเงื่อนไขแบบมีเง�
 
 ```
 POST /api/mission/holiday_list    yr, holiday_dt, page
-POST /api/mission/holiday_del     id
+POST /api/mission/holiday_add
+POST /api/mission/holiday_del     id (ไม่ต้องมี token)
 GET  /mission/holiday_edit?id=<id>
 ```
 
@@ -113,12 +114,17 @@ GET  /mission/holiday_edit?id=<id>
 
 ```
 POST /api/devlp/devslf_list    dev_type_id, dev_name, yr_bg, page
+POST /api/devlp/devslf_add     multipart/form-data (ไม่ส่ง token; ยังไม่ได้ทดสอบเขียนจริง)
+POST /api/devlp/devslf_edit    multipart/form-data
 POST /api/devlp/devslf_del     id
 GET  /devlp/devslf_list        หน้าเว็บ (HTML เต็ม)
 GET  /devlp/devslf_edit?id=<id> หน้าฟอร์มแก้ไข
 ```
 
 คอลัมน์: ลำดับ, ปีงบประมาณ, ชื่อหลักสูตร/กิจกรรม, ประเภทการพัฒนา, วันที่, Action
+ฟิลด์ฟอร์ม: `yr_bg` (ค.ศ.), `dev_name`, `time_b`/`time_e` (`HH:mm`), `agncy`, `dev_type_id`
+(DT-000001 อบรม, 0002 สัมมนา, 0003 ศึกษาดูงาน, 0004 ออนไลน์/e-Learning), `start_date`/`end_date`
+(`dd/mm/yyyy` พ.ศ.), `location`, `benefit`, `spvr_name`, `spvr_pstn`, ไฟล์ `file_cert` (PDF) + `file_pic` (รูป)
 `yr_bg` เป็น ค.ศ. เหมือน mission (2570 → 2027)
 
 ### ข้อมูลอ้างอิง
@@ -158,6 +164,9 @@ POST /missions                      {type, entries: [[ชื่อฟิลด�
   (non-JSON) หรือได้สถานะที่ไม่รู้จัก — แปลว่ายัง**ยืนยันผลไม่ได้** MPP อาจสร้างภารกิจไปแล้ว
   planner จึงเก็บเป็น `needs_check` ไม่ใช่ `error` เพื่อไม่ให้กดบันทึกซ้ำแล้วเกิดภารกิจซ้ำ.
   `error` สงวนไว้ให้ความล้มเหลวที่แน่นอน: network ล่ม, HTTP ไม่ใช่ 2xx, หรือ `time_out`
+- ไฟล์แนบ: ฟอร์มส่งชื่อ `pic[]` (input ชื่อ `file_attch` แต่ไม่ถูกส่ง); กติกาต่อประเภท 1 = PDF ไฟล์เดียว,
+  2–5 = รูปสูงสุด 2, 6 = วิดีโอไฟล์เดียว. **ห้ามส่ง `pic[]` ตอน edit ถ้ามีไฟล์เดิม** (MPP ทำรูปหายหรือแทนผิด
+  ดูตารางใน spec รอบ 2); edit ที่ไม่ส่งไฟล์ไม่แตะไฟล์เดิม; ไม่มี endpoint ลบ/แทนไฟล์ทีละไฟล์
 - รอบ 1 เป็นการสร้างทางเดียว: ไม่มีการแก้หรือลบภารกิจใน MPP ตามการแก้/ลบงานใน planner
 
 secrets ของ Worker (ตั้งด้วย `npx wrangler secret put <ชื่อ>` ใน `cloudflare/mpp-relay/`):
@@ -215,7 +224,7 @@ fetch จากโดเมนเดียวกัน (`js/domain/mpp.js` แ�
   ถอดด้วย XOR ง่าย ๆ ไม่ได้ — ต้องใช้ค่าที่ API คืนมาเท่านั้น
 - endpoint list เป็น POST ที่คืน HTML ไม่ใช่ REST/JSON จึงต้อง parse HTML
   (ตัว parse อยู่ใน `scripts/lib/mpp-parse.mjs`)
-- ยังไม่ได้ตรวจ: หน้า `/devlp/devslf_list`, `/vlntr/vlntr_agrmnt`, `/news/news_list`,
+- ยังไม่ได้ตรวจ: `/vlntr/vlntr_agrmnt`, `/news/news_list`,
   `/download/list_doc`, `/user/profile` และรูปแบบไฟล์จาก `/preview/*_excel`
 - ตัวเลขบน dashboard (เช่น "ภารกิจทั้งหมด 63 รายการ") ยังไม่ยืนยันว่าเป็นยอดของบัญชี
   หรือยอดระดับศูนย์

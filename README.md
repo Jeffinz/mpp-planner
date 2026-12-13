@@ -6,12 +6,20 @@
 ## โครงสร้างโปรเจ็ค
 
 ```
-work-planner/
+mpp-planner/
 ├── index.html              หน้าหลัก โครงสร้าง UI และ modal
 ├── css/style.css           สไตล์ทั้งหมด
-└── js/
-    ├── firebase-config.js  ค่า config ของ Firebase
-    └── app.js              ตรรกะหน้าปฏิทิน งาน และวันหยุด
+├── js/
+│   ├── app.js              ตรรกะหน้าปฏิทิน งาน วันหยุด และการส่งเข้า MPP
+│   ├── firebase-config.js  ค่า config ของ Firebase
+│   ├── mpp-relay-config.js URL ของ relay Worker
+│   └── domain/             กฎที่ไม่แตะ DOM/Firestore: calendar, mpp-form (schema ภารกิจ), mpp, mpp-relay-client
+├── cloudflare/mpp-relay/   Worker ที่ถือ session MPP และตรวจ Firebase ID token
+├── scripts/                check, backup, mpp-sync, test-rules, test-e2e
+├── tests/                  unit (node --test), rules (emulator), e2e (Playwright)
+├── docs/                   mpp-api.md (สรุป API ของ MPP) และ superpowers/ (spec, plan)
+├── firestore.rules         rules ที่เปิดเฉพาะ uid เจ้าของ
+└── gotchas.md              กับดักและข้อตัดสินใจ อ่านก่อนแก้โค้ด
 ```
 
 ## การใช้งาน
@@ -71,11 +79,12 @@ origin (`https://jeffinz.github.io` และ `http://localhost:4173`) เป็
 ไม่ใช่การยืนยันตัวตน: request ที่ไม่ส่ง header `Origin` (เช่น curl) ผ่าน origin check ได้
 แต่ยังต้องมี token ที่ผ่านการตรวจเสมอ การส่งภารกิจเกิดเมื่อผู้ใช้กดบันทึกเท่านั้น
 
-## ความแตกต่างจาก index.html เดิม
+## สถานะและแผน
 
-- ไม่พึ่ง Tailwind CDN และ Lucide icons ลดการพึ่งพา CDN ภายนอก เหลือเพียง Firebase และ Google Fonts
-- แสดงข้อความในงานด้วย `textContent` ป้องกันการแทรก HTML จากข้อความที่กรอก
-- ลบข้อมูลทั้งหมดรอให้เสร็จก่อนแสดงผลสำเร็จ และแจ้งข้อผิดพลาดหากเกิดปัญหา
-- เพิ่มการตรวจสอบว่าเวลาจบต้องหลังเวลาเริ่ม
-- ปีในตัวเลือกเริ่มจากปีที่แล้วถึงอีกห้าปีข้างหน้า และขยายตามเดือนที่เลื่อนไป (เดิมมีเพียง 2569 และ 2570)
-- ไม่มีฟีเจอร์แนบรูปภาพ แท็บความพร้อม และ mission type ที่มีอยู่ใน app.js เดิม
+ใช้งานจริง: ปฏิทิน งาน วันหยุด และการสร้างภารกิจ MPP จากฟอร์มของ planner (ทางเดียว)
+งานถัดไป (แก้/ลบ/แนบไฟล์/นำเข้า/วันหยุด/การพัฒนาตนเอง) อยู่ใน
+`docs/superpowers/specs/2026-12-05-mpp-sync-and-redesign-design.md` ยังไม่เริ่มทำ
+การเขียนใหม่ด้วย React ถูกยกเลิก (2026-12-13) แอปนี้คือ vanilla ES modules ต่อไป
+
+`mpp-data.json` ถูก gitignore จึงไม่อยู่บน GitHub Pages: แถว **MPP** แบบอ่านอย่างเดียวเห็นเฉพาะตอนรันในเครื่อง
+หลัง `npm run mpp:sync`

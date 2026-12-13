@@ -1,0 +1,1867 @@
+<title>MPP Planner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Design plan
+     Idea: the official paper document, turned into a screen. Hairline rules,
+       a wide serif for the month and the figures, ink-green instead of
+       corporate blue, brass as the one warm accent.
+     Color: paper ground (#f2f1ec), ink green-black text, deep ink green as
+       the single strong colour, brass for emphasis. Status keeps its own
+       green / amber / grey scale so it never competes with the accent.
+     Type: Noto Serif Thai for headings and figures, IBM Plex Sans Thai for
+       running text, IBM Plex Mono for clock times and codes.
+     Layout: one column, one gutter, one left edge. The page head and the
+       figures rail are the masthead; the calendar is the document below it.
+     Motion: one entrance on load and one choreographed month change.
+       Nothing loops. Hover and press answer the pointer. */
+  :root {
+    --bg: #f2f1ec;
+    --surface: #fbfaf6;
+    --surface-2: #ebeae2;
+    --ink: #14211c;
+    --muted: #4d5c54;
+    --faint: #75837a;
+    --line: #d9d8cf;
+    --line-strong: #bfc0b4;
+    --navy: #16352c;
+    --navy-ink: #102a22;
+    --navy-soft: #e5ece5;
+    --on-navy: #fbfaf6;
+    --bar: #16352c;
+    --link: #1d5a45;
+    --gold: #7d5f18;
+    --gold-soft: #f2ecdb;
+    --ok: #1c6b45;
+    --ok-soft: #e5f0e8;
+    --warn: #9a6512;
+    --warn-soft: #f7edda;
+    --danger: #a3231f;
+    --danger-soft: #f8e7e4;
+    --rest: #e8e8e0;
+    --radius: 8px;
+    --radius-sm: 4px;
+    --font-display: "Noto Serif Thai", "Sarabun", serif;
+    --font-body: "IBM Plex Sans Thai", "Sarabun", sans-serif;
+    --font-mono: "IBM Plex Mono", "Sarabun", monospace;
+    --card-shadow: none;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1512;
+      --surface: #131e19;
+      --surface-2: #18241e;
+      --ink: #e9eee9;
+      --muted: #a5b3aa;
+      --faint: #76867c;
+      --line: #26332c;
+      --line-strong: #3a4a41;
+      --navy: #3d7d61;
+      --navy-ink: #a9d6bf;
+      --navy-soft: #17271f;
+      --on-navy: #f7faf7;
+      --bar: #1a3d2f;
+      --link: #8fd0b0;
+      --gold: #d6b567;
+      --gold-soft: #2a2417;
+      --ok: #6fd3a0;
+      --ok-soft: #10231a;
+      --warn: #e5b75d;
+      --warn-soft: #2b2314;
+      --danger: #f08d84;
+      --danger-soft: #331a18;
+      --rest: #0f1a15;
+      --card-shadow: none;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1512;
+    --surface: #131e19;
+    --surface-2: #18241e;
+    --ink: #e9eee9;
+    --muted: #a5b3aa;
+    --faint: #76867c;
+    --line: #26332c;
+    --line-strong: #3a4a41;
+    --navy: #3d7d61;
+    --navy-ink: #a9d6bf;
+    --navy-soft: #17271f;
+    --on-navy: #f7faf7;
+    --bar: #1a3d2f;
+    --link: #8fd0b0;
+    --gold: #d6b567;
+    --gold-soft: #2a2417;
+    --ok: #6fd3a0;
+    --ok-soft: #10231a;
+    --warn: #e5b75d;
+    --warn-soft: #2b2314;
+    --danger: #f08d84;
+    --danger-soft: #331a18;
+    --rest: #0f1a15;
+    --card-shadow: none;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 0 max(16px, env(safe-area-inset-left)) 32px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  h1, h2 { font-family: var(--font-display); margin: 0; line-height: 1.25; }
+  p { margin: 0; }
+  :focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .mono { font-family: var(--font-mono); }
+
+  /* top bar */
+  .topbar { border-top: 3px solid var(--ink); border-bottom: 1px solid var(--line); background: var(--surface); }
+  .topbar-inner { display: flex; align-items: center; gap: 12px; min-height: 62px; }
+  .brand { display: flex; align-items: center; gap: 11px; font-family: var(--font-body); font-weight: 600; font-size: 15px; letter-spacing: .01em; }
+  .brand-mark {
+    display: grid; place-items: center; width: 32px; height: 32px; border-radius: 2px;
+    border: 1.5px solid var(--gold); background: transparent; color: var(--ink);
+    font-family: var(--font-display); font-size: 12.5px; font-weight: 700; letter-spacing: .04em;
+  }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .fy-chip {
+    font-size: 13.5px; color: var(--muted); border: 1px solid var(--line);
+    background: var(--surface-2); border-radius: 999px; padding: 5px 12px;
+  }
+  .fy-chip b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .icon-btn {
+    width: 38px; height: 38px; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--muted); cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  .avatar {
+    width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--navy-soft); color: var(--navy-ink); font-weight: 600; font-size: 14px;
+  }
+
+  /* page head: the masthead of the document */
+  .page-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 38px 0 22px; }
+  .page-head h1 { font-size: 42px; font-weight: 600; letter-spacing: -.015em; line-height: 1.1; }
+  .page-head .context {
+    margin-top: 10px; font-family: var(--font-mono); font-size: 12.5px;
+    letter-spacing: .02em; color: var(--muted);
+  }
+  .head-actions { margin-left: auto; }
+
+  /* figures rail: the month's numbers, set as a document summary */
+  .meta-row {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin: 0 0 22px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  }
+  .stat {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 14px 18px 13px; border-right: 1px solid var(--line); min-width: 0;
+  }
+  .stat:first-child { padding-left: 0; }
+  .stat:last-child { border-right: 0; }
+  .stat b {
+    font-family: var(--font-display); font-size: 31px; font-weight: 600; line-height: 1;
+    color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  }
+  .stat span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .stat span > span { display: inline; }
+  .mark { width: 6px; height: 6px; border-radius: 1px; display: inline-block; background: var(--line-strong); flex: none; }
+  .mark.ok { background: var(--ok); }
+  .mark.warn { background: var(--warn); }
+  .mark.navy { background: var(--ink); }
+
+  /* cards: a sheet of paper, no floating shadow */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--card-shadow);
+  }
+
+  /* calendar */
+  .cal { overflow: hidden; border-top: 2px solid var(--ink); }
+  .cal-bar {
+    display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+    background: var(--surface); color: var(--ink);
+    padding: 18px 20px 14px; border-bottom: 1px solid var(--line);
+  }
+  .cal-title {
+    font-family: var(--font-display); font-size: 30px; font-weight: 600;
+    letter-spacing: -.01em; line-height: 1.1; min-width: 0;
+  }
+  .cal-bar .icon-btn {
+    width: 34px; height: 34px; background: transparent; color: var(--ink);
+    border-color: var(--line-strong); align-self: center;
+  }
+  .cal-bar .icon-btn:hover { background: var(--surface-2); color: var(--ink); border-color: var(--ink); }
+  .today-btn {
+    border: 1px solid var(--line-strong); background: transparent; color: var(--ink);
+    border-radius: var(--radius-sm); padding: 5px 12px; font: inherit; font-size: 14px;
+    cursor: pointer; align-self: center;
+  }
+  .today-btn:hover { border-color: var(--ink); background: var(--surface-2); }
+  .seg { display: flex; gap: 4px; margin-left: auto; align-self: center; }
+  .seg button {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    border-radius: 0; padding: 6px 12px 7px; font: inherit; font-size: 14px; cursor: pointer;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] {
+    color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--gold);
+  }
+
+  .dev-strip {
+    display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+    padding: 10px 16px;
+    background: color-mix(in srgb, var(--gold) 8%, var(--surface));
+    border-bottom: 1px solid var(--line);
+  }
+  .dev-strip[hidden] { display: none; }
+  .dev-tag { font-size: 12.5px; font-weight: 700; color: var(--gold); letter-spacing: .01em; }
+  .dev-strip strong { font-size: 15px; font-weight: 600; }
+  .dev-strip .meta { font-size: 13px; color: var(--muted); }
+  .dev-strip .pill { margin-left: auto; }
+
+  .cal-scroll { overflow-x: auto; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 780px; }
+  .cal-dow {
+    padding: 9px 8px; text-align: center; font-size: 13px; font-weight: 600;
+    color: var(--muted); background: var(--surface-2);
+    border-bottom: 1px solid var(--line); border-right: 1px solid var(--line);
+  }
+  .cal-dow:last-of-type { border-right: 0; }
+  .day {
+    min-height: 128px; display: grid; grid-template-rows: 30px 1fr;
+    background: var(--surface);
+    border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  }
+  .day:nth-child(7n) { border-right: 0; }
+  .cal-grid.week .day { min-height: 220px; grid-template-rows: 30px auto; align-content: start; }
+  .cal-grid.week .day.dense { grid-template-rows: 30px auto auto; }
+  .day.rest { background: var(--rest); }
+  .day.rest .day-num { color: var(--muted); font-weight: 500; }
+  /* Public holiday: same grey as a weekend, name spelled out in the cell. */
+  .day.holiday { background: var(--rest); }
+  .day.holiday .day-num { color: var(--muted); }
+  .day-holiday { padding: 0 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .day.today { background: color-mix(in srgb, var(--gold) 10%, var(--surface)); }
+  .day-num {
+    display: flex; align-items: center; gap: 4px;
+    padding: 0 9px; font-family: var(--font-display); font-size: 15px; font-weight: 600;
+    color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .day-num small { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .day.today .day-num { color: var(--ink); }
+  .day.today .day-num::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--gold);
+  }
+  .day.next-month .day-num, .day.prev-month .day-num { color: var(--muted); font-weight: 500; }
+  .day.next-month, .day.prev-month { background: color-mix(in srgb, var(--surface-2) 60%, var(--surface)); }
+  .day.next-month.rest, .day.prev-month.rest { background: color-mix(in srgb, var(--rest) 60%, var(--surface-2)); }
+  .day.next-month .event, .day.prev-month .event { opacity: .75; }
+
+  /* One block per day, full height, so every row edge lines up. */
+  .event {
+    display: flex; flex-direction: column; min-height: 34px; overflow: hidden;
+    margin: 0 0 0 0; padding: 6px 9px; border-left: 3px solid var(--line-strong);
+    background: var(--surface-2); color: var(--ink);
+    font-size: 13.5px; line-height: 1.4;
+  }
+  .event .t {
+    display: block; font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .event.sent { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
+  .event.check { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+  .event.selected { box-shadow: inset 0 0 0 1px var(--ink); background: var(--surface-2); }
+  .event { cursor: pointer; }
+  .event:hover { background: var(--surface-2); }
+  .event.sent:hover { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); }
+  .event.check:hover { background: color-mix(in srgb, var(--warn) 15%, var(--surface)); }
+  .event:active { transform: translateY(1px); }
+  .event, .day-more, .btn, .icon-btn, .today-btn, .seg button, .agenda-event {
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease,
+      box-shadow .16s ease, transform .16s ease;
+  }
+
+  /* Busy day: three single-line tasks, the rest behind a count. */
+  .day.dense { grid-template-rows: 28px 1fr auto; }
+  .day.dense .event {
+    display: block; min-height: 24px; padding: 0 9px;
+    font-size: 12.5px; line-height: 24px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .day.dense .event .t { display: inline; margin-right: 5px; font-size: 10.5px; }
+  .day.dense .event .st { display: none; }
+  .day .event[hidden] { display: none; }
+  .day-more {
+    margin: 0 9px; padding: 3px 6px; border: 0; border-radius: 4px;
+    font-size: 12px; font-weight: 600; line-height: 1.5; text-align: left; cursor: pointer;
+    color: var(--navy-ink); background: transparent;
+  }
+  .day-more:hover { background: var(--navy-soft); }
+  .day-more:focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+  .event:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
+
+  /* agenda (mobile) */
+  .cal-agenda { display: none; }
+  .agenda-day { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .agenda-day:last-child { border-bottom: 0; }
+  .agenda-date {
+    font-size: 13px; font-weight: 600; color: var(--muted);
+    font-variant-numeric: tabular-nums; margin-bottom: 6px;
+  }
+  .agenda-event {
+    display: grid; grid-template-columns: 96px 3px minmax(0, 1fr);
+    align-items: flex-start; gap: 10px; padding: 4px 0; font-size: 15px;
+    cursor: pointer; border-radius: 6px;
+  }
+  .agenda-event + .agenda-event { margin-top: 4px; }
+  .agenda-event:hover { background: var(--surface-2); }
+  .agenda-event:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+  .agenda-event .t {
+    font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+    font-variant-numeric: tabular-nums; padding-top: 2px;
+  }
+  .agenda-event .t b { display: block; font-weight: 400; white-space: nowrap; }
+  .agenda-event .t i {
+    display: block; margin-top: 1px; font-style: normal;
+    font-family: var(--font-body); font-size: 12px; color: var(--faint);
+  }
+  .agenda-event .bar { align-self: stretch; border-radius: 2px; background: var(--line-strong); }
+  .agenda-event .bar.ok { background: var(--ok); }
+  .agenda-event .bar.warn { background: var(--warn); }
+  .agenda-empty { font-size: 14px; color: var(--muted); }
+
+  /* selected task */
+  .selected-card { margin-top: 18px; }
+  .card-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 14px 16px; border-bottom: 1px solid var(--line);
+  }
+  .card-head h2 { font-size: 18px; font-weight: 700; }
+  .grow { flex: 1; }
+  .sel-body {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px 20px; padding: 16px;
+  }
+  .sel-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sel-item span { font-size: 12.5px; color: var(--muted); }
+  .sel-item b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+
+  /* pills */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px;
+    background: var(--surface-2); color: var(--muted);
+  }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 25%, var(--line)); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 25%, var(--line)); }
+  .pill.neutral { font-family: var(--font-mono); font-weight: 400; font-size: 12px; }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 42px; padding: 8px 16px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--ink); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  .btn.primary:hover { background: var(--navy-ink); border-color: var(--navy-ink); }
+  :root[data-theme="dark"] .btn.primary:hover { background: #4b9174; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .btn.primary:hover { background: #4b9174; }
+  }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { border-color: var(--line); color: var(--ink); }
+  .btn.danger { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); color: var(--danger); background: var(--surface); }
+  .btn.danger:hover { border-color: var(--danger); }
+  .page-head .btn.primary { min-height: 44px; padding: 9px 22px; }
+
+  /* dialogs */
+  dialog {
+    border: 0; padding: 0; background: transparent; width: 100%;
+    max-width: min(780px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  }
+  dialog.narrow { max-width: min(460px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(20, 33, 28, .48); backdrop-filter: blur(2px); }
+  .dialog-card {
+    display: flex; flex-direction: column; overflow: hidden;
+    max-height: calc(100vh - 48px);
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line-strong); border-radius: var(--radius);
+    box-shadow: 0 24px 48px -24px rgba(20, 33, 28, .45);
+  }
+  .dialog-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+  }
+  .dialog-head h2 { font-size: 18px; font-weight: 700; }
+  .dialog-scroll { overflow-y: auto; }
+  .sheet-body { display: grid; gap: 22px; padding: 18px; }
+  .actions {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface);
+  }
+  .actions .danger { margin-left: auto; }
+
+  /* form */
+  .section-label {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; font-weight: 700; color: var(--gold); letter-spacing: .01em;
+    margin-bottom: 10px;
+  }
+  .section-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .fieldgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field.full { grid-column: 1 / -1; }
+  .field label, .field-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .control {
+    width: 100%; min-height: 42px; padding: 8px 11px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 15px;
+  }
+  .control:focus-visible { border-color: var(--navy); }
+  .control-static {
+    display: flex; align-items: center; min-height: 42px; padding: 8px 11px;
+    border-radius: var(--radius-sm); border: 1px solid var(--line);
+    background: var(--surface-2); color: var(--muted); font-size: 15px;
+  }
+  .fieldgrid .control-static { grid-column: span 1; }
+  .combo { position: relative; }
+  .combo::after {
+    content: ""; position: absolute; right: 12px; top: 50%; width: 7px; height: 7px;
+    border-right: 1.6px solid var(--faint); border-bottom: 1.6px solid var(--faint);
+    transform: translateY(-70%) rotate(45deg); pointer-events: none;
+  }
+  .combo .control { padding-right: 30px; }
+
+  /* stakeholder table */
+  .tbl-scroll { overflow-x: auto; margin-top: 12px; }
+  table.stk { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.stk caption {
+    text-align: left; font-size: 12.5px; color: var(--muted); padding-bottom: 6px;
+  }
+  table.stk th {
+    text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted);
+    padding: 8px 10px; background: var(--surface-2);
+    border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+  }
+  table.stk td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.stk select {
+    width: 100%; max-width: 190px; min-height: 36px; padding: 4px 8px;
+    border: 1px solid var(--line-strong); border-radius: 4px;
+    background: var(--surface); color: var(--ink); font: inherit; font-size: 14px;
+  }
+  .row-add {
+    margin-top: 10px; padding: 8px 12px; border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm); background: transparent; color: var(--link);
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .locked-note {
+    margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 13.5px; color: var(--muted);
+  }
+  .scroll-hint { display: none; margin-top: 6px; font-size: 12.5px; color: var(--faint); }
+
+  /* attachment */
+  .attach-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .attach-row + .attach-row { margin-top: 8px; }
+  .attach-empty {
+    margin: 0; padding: 14px 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm);
+    font-size: 13.5px; color: var(--muted);
+  }
+
+  /* New task: the dialog opens as an empty form, not as the edited mission. */
+  #task-dialog.is-new .dialog-head .pill,
+  #task-dialog.is-new [data-open="delete-dialog"],
+  #task-dialog.is-new .attach-row,
+  #task-dialog.is-new .attach-note { display: none; }
+  .attach-icon {
+    width: 34px; height: 34px; flex: none; display: grid; place-items: center;
+    border-radius: 6px; background: var(--navy-soft); color: var(--navy-ink);
+  }
+  .attach-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .attach-meta b { font-size: 14.5px; font-weight: 600; }
+  .attach-meta span { font-size: 12.5px; color: var(--muted); }
+
+  /* data panel */
+  .panel-body { display: grid; gap: 16px; padding: 18px; }
+  .sync-flow { display: flex; align-items: center; gap: 8px; }
+  .sync-flow .node {
+    flex: none; font-size: 12.5px; font-weight: 600; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 4px; padding: 4px 9px;
+  }
+  .sync-flow .flow { flex: 1; height: 1px; background: var(--line-strong); }
+  .last { font-size: 12.5px; color: var(--muted); }
+  .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .sum {
+    display: flex; flex-direction: column; gap: 1px; padding: 10px;
+    background: var(--surface-2); border-radius: var(--radius-sm);
+  }
+  .sum b { font-family: var(--font-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sum span { font-size: 12px; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); }
+  .fineprint { font-size: 12px; color: var(--faint); }
+
+  /* confirmation */
+  .confirm-body { display: grid; gap: 10px; padding: 18px; }
+  .confirm-body > p { font-size: 14.5px; color: var(--muted); }
+  .confirm-row {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  }
+  .confirm-row b { font-family: var(--font-display); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .confirm-row span { font-size: 14px; }
+  .confirm-warn {
+    padding: 10px 12px; border-radius: var(--radius-sm);
+    background: var(--warn-soft); color: var(--ink); font-size: 13.5px;
+    border-left: 3px solid var(--warn);
+  }
+
+  /* entrance: one choreographed lift on load, never repeated */
+  .bf {
+    opacity: 0; filter: blur(5px); transform: translateY(10px);
+    animation: bf .55s cubic-bezier(.22, 1, .36, 1) forwards;
+    animation-delay: var(--d, 0s);
+  }
+  @keyframes bf { to { opacity: 1; filter: blur(0); transform: none; } }
+
+  /* Magic UI: dot pattern behind the page head */
+  .page-head { position: relative; }
+  .page-head::before {
+    content: ""; position: absolute; inset: -18px 0 -24px; z-index: 0;
+    background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+    background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(58% 70% at 22% 30%, #000 20%, transparent 78%);
+    mask-image: radial-gradient(58% 70% at 22% 30%, #000 20%, transparent 78%);
+    opacity: .45; pointer-events: none;
+  }
+  .page-head > * { position: relative; z-index: 1; }
+
+  /* Magic UI: card spotlight that follows the pointer */
+  .magic { position: relative; }
+  .magic::before {
+    content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit;
+    background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 0%),
+      color-mix(in srgb, var(--navy) 16%, transparent), transparent 70%);
+    opacity: 0; transition: opacity .3s ease; pointer-events: none;
+  }
+  .magic:hover::before { opacity: 1; }
+  .magic > * { position: relative; z-index: 1; }
+
+  /* one brass sweep across the primary action after load, then it rests */
+  .shimmer { position: relative; overflow: hidden; }
+  .shimmer::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, .28) 50%, transparent 75%);
+    transform: translateX(-130%);
+    animation: shine 1.05s cubic-bezier(.22, 1, .36, 1) .55s 1 both;
+  }
+  @keyframes shine { 0% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
+
+  /* Magic UI: ripple on press */
+  .btn { position: relative; overflow: hidden; }
+  .ripple {
+    position: absolute; border-radius: 50%; pointer-events: none;
+    background: currentColor; opacity: .2; transform: scale(0);
+    animation: ripple .55s ease-out forwards;
+  }
+  @keyframes ripple { to { transform: scale(2.8); opacity: 0; } }
+
+  /* Magic UI: scroll progress line */
+  .scroll-progress {
+    position: fixed; inset: 0 0 auto; height: 2px; z-index: 60;
+    background: linear-gradient(90deg, var(--navy), var(--gold));
+    transform: scaleX(0); transform-origin: 0 50%;
+    pointer-events: none;
+  }
+
+  /* month change: the new sheet of days settles in, one column at a time */
+  .cal-grid.enter .day {
+    animation: cell-in .34s cubic-bezier(.22, 1, .36, 1) both;
+    animation-delay: calc(var(--i, 0) * 8ms);
+  }
+  @keyframes cell-in {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: none; }
+  }
+  .cal-grid.enter[data-dir="prev"] .day { animation-name: cell-in-prev; }
+  @keyframes cell-in-prev {
+    from { opacity: 0; transform: translateY(-7px); }
+    to { opacity: 1; transform: none; }
+  }
+  .cal-title.swap { animation: title-in .34s cubic-bezier(.22, 1, .36, 1); }
+  @keyframes title-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* selected task: a quiet brass hairline, no moving border */
+  .shine { position: relative; }
+  .shine::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+    pointer-events: none;
+  }
+
+  /* a status word that needs emphasis, set in brass weight */
+  .shiny { color: var(--warn); font-weight: 600; }
+
+  /* Magic UI: hover dot that fills the button */
+  .btn.interactive { isolation: isolate; }
+  .btn.interactive::before {
+    content: ""; position: absolute; left: 50%; top: 50%; z-index: -1;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--navy-soft);
+    transform: translate(-50%, -50%) scale(0);
+    transition: transform .45s cubic-bezier(.22, 1, .36, 1);
+  }
+  .btn.interactive:hover::before { transform: translate(-50%, -50%) scale(46); }
+
+  /* Magic UI: agenda rows fade in as they enter view */
+  .cal-agenda.animated .agenda-day {
+    animation: row-in .45s cubic-bezier(.22, 1, .36, 1) both;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+  @keyframes row-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* Magic UI: confetti on a confirmed import */
+  .confetti {
+    position: fixed; z-index: 70; width: 7px; height: 7px; border-radius: 2px;
+    pointer-events: none; will-change: transform, opacity;
+  }
+
+  /* Magic UI: glare sweep across the selected task card */
+  .selected-card { overflow: hidden; }
+  .selected-card > .glare {
+    position: absolute; top: -40%; bottom: -40%; left: -60%; right: -60%; z-index: 0;
+    background: linear-gradient(105deg, transparent 40%, color-mix(in srgb, var(--ink) 7%, transparent) 49%, transparent 58%);
+    opacity: 0; pointer-events: none;
+  }
+  .selected-card:hover > .glare { animation: glare 1s cubic-bezier(.22, 1, .36, 1); }
+  @keyframes glare {
+    0% { opacity: 0; transform: translateX(-45%); }
+    15% { opacity: 1; }
+    100% { opacity: 0; transform: translateX(45%); }
+  }
+
+  /* Magic UI: lens zoom over an attachment photo */
+  .thumb {
+    position: relative; width: 44px; height: 44px; flex: none;
+    border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in;
+    background:
+      linear-gradient(to top, color-mix(in srgb, var(--ok) 32%, var(--surface-2)) 0 34%, transparent 35%),
+      radial-gradient(circle at 70% 32%, color-mix(in srgb, var(--gold) 60%, var(--surface)) 0 11%, transparent 12%),
+      linear-gradient(165deg, color-mix(in srgb, var(--navy) 28%, var(--surface)) 0%, var(--surface-2) 70%);
+  }
+  .lens-zoom {
+    position: fixed; z-index: 80; width: 136px; height: 136px; border-radius: 50%;
+    border: 2px solid var(--surface);
+    box-shadow: 0 10px 28px rgba(15, 30, 51, .28);
+    background-repeat: no-repeat; background-color: var(--surface-2);
+    pointer-events: none; opacity: 0; transform: scale(.85);
+    transition: opacity .14s ease, transform .14s ease;
+  }
+  .lens-zoom.on { opacity: 1; transform: none; }
+
+  /* Magic UI: progressive blur at the edge of a scrolling dialog body */
+  .progressive-blur {
+    display: none; position: sticky; bottom: 0; z-index: 2;
+    height: 26px; margin-top: -26px; pointer-events: none;
+    backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    -webkit-mask-image: linear-gradient(to top, #000, transparent);
+    mask-image: linear-gradient(to top, #000, transparent);
+    background: linear-gradient(to top, color-mix(in srgb, var(--surface) 78%, transparent), transparent);
+    transition: opacity .2s ease;
+  }
+  .dialog-scroll.scrollable .progressive-blur { display: block; }
+  .dialog-scroll.at-end .progressive-blur { opacity: 0; }
+
+  /* Magic UI: skeleton rows while the import counts load */
+  .confirm-body.loading .confirm-row b {
+    position: relative; display: inline-block; color: transparent;
+  }
+  .confirm-body.loading .confirm-row b::after {
+    content: ""; position: absolute; inset: 4px 0; border-radius: 4px;
+    background: linear-gradient(100deg, var(--surface-2) 30%, color-mix(in srgb, var(--navy) 14%, var(--surface-2)) 50%, var(--surface-2) 70%);
+    background-size: 220% 100%;
+    animation: skel 1.1s linear infinite;
+  }
+  .confirm-body.loading .confirm-row + .confirm-row b::after { width: 1.5em; right: auto; }
+  @keyframes skel {
+    from { background-position: 130% 0; }
+    to { background-position: -30% 0; }
+  }
+
+  @media print {
+    .bf, .cal-agenda.animated .agenda-day { opacity: 1; filter: none; transform: none; animation: none; }
+    .scroll-progress, .confetti, .glare, .shine::after, .shimmer::after, .progressive-blur { display: none !important; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bf { animation: none; opacity: 1; filter: none; transform: none; }
+    .shimmer::after { animation: none; display: none; }
+    .ripple { display: none; }
+    .magic::before { display: none; }
+    .shine::after { display: none; }
+    .shiny { color: var(--warn); }
+    .event, .day-more, .btn, .icon-btn, .today-btn, .seg button, .agenda-event { transition: none; }
+    .event:active, .btn:active { transform: none; }
+    .cal-grid.enter .day, .cal-title.swap { animation: none; }
+    .cal-agenda.animated .agenda-day { animation: none; opacity: 1; transform: none; }
+    .confetti { display: none; }
+    .selected-card:hover > .glare { animation: none; display: none; }
+    .lens-zoom { transition: none; }
+    .confirm-body.loading .confirm-row b::after { animation: none; }
+  }
+
+  footer {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    padding: 22px 0 0; font-size: 13px; color: var(--muted);
+  }
+  footer .tag {
+    border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px;
+    background: var(--surface); color: var(--muted); font-weight: 600;
+  }
+
+  @media (max-width: 900px) {
+    .sel-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    body { padding-bottom: 24px; }
+    .page-head { padding: 26px 0 16px; align-items: center; }
+    .page-head h1 { font-size: 28px; }
+    .page-head .head-actions { margin-left: 0; width: 100%; }
+    .page-head .head-actions .btn { width: 100%; }
+    .meta-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 18px; }
+    .stat { padding: 11px 12px; border-bottom: 1px solid var(--line); }
+    .stat:first-child { padding-left: 12px; }
+    .stat:nth-child(2n) { border-right: 0; }
+    .stat:nth-last-child(-n+2) { border-bottom: 0; }
+    .stat:last-child { grid-column: 1 / -1; border-right: 0; }
+    .stat b { font-size: 25px; }
+    .cal-title { font-size: 23px; min-width: 0; }
+    .seg { margin-left: 0; width: 100%; }
+    .dev-strip { padding: 10px 12px; }
+    .dev-strip .pill { margin-left: 0; }
+    .cal-scroll { display: none; }
+    .cal-agenda { display: block; }
+    .selected-card { display: none; }
+    .dialog-head h2 { flex: 1 1 100%; }
+    .dialog-head .grow { display: none; }
+    .dialog-head .icon-btn { margin-left: auto; }
+    .icon-btn { width: 44px; height: 44px; }
+    .cal-bar .icon-btn { width: 44px; height: 44px; }
+    .today-btn { min-height: 44px; }
+    .sel-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+    .card-head { padding: 12px 14px; }
+    .card-head .btn { width: 100%; }
+    .fieldgrid { grid-template-columns: 1fr; }
+    .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scroll-hint { display: block; }
+    dialog, dialog.narrow { max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+    .dialog-card { max-height: calc(100dvh - 16px); }
+    .actions .btn { flex: 1 1 auto; }
+    .actions .danger { margin-left: 0; }
+  }
+</style>
+
+<div class="scroll-progress" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand"><span class="brand-mark">MPP</span><span>Planner</span></div>
+    <div class="top-right">
+      <span class="fy-chip">ปีงบ <b>2569</b></span>
+      <button class="icon-btn" aria-label="จัดการข้อมูล" data-open="data-dialog">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.37.48.62.87.65H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.35z"/></svg>
+      </button>
+      <div class="avatar" aria-label="บัญชีผู้ใช้">ช</div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="page-head">
+    <div>
+      <h1>ปฏิทินปฏิบัติงาน</h1>
+      <p class="context">วันศุกร์ที่ 6 พฤศจิกายน 2569 เวลาไทย (Asia/Bangkok)</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn primary shimmer" type="button" data-open="task-dialog" data-task-mode="new">เพิ่มงาน</button>
+    </div>
+  </section>
+
+  <div class="meta-row bf" style="--d:.06s" aria-label="สรุปภาพรวม">
+    <div class="stat"><b data-ticker data-to="21">21</b><span><i class="mark navy"></i><span data-period>เดือนนี้</span></span></div>
+    <div class="stat"><b data-ticker data-to="8">8</b><span><i class="mark ok"></i>ส่งแล้ว</span></div>
+    <div class="stat"><b data-ticker data-to="5">5</b><span><i class="mark warn"></i>รอตรวจ</span></div>
+    <div class="stat"><b data-ticker data-to="8">8</b><span><i class="mark"></i>ยังไม่ส่ง</span></div>
+    <div class="stat"><b data-ticker data-to="1">1</b><span>หลักสูตรพัฒนาตนเอง</span></div>
+  </div>
+
+  <section class="card cal bf" aria-labelledby="cal-h" style="--d:.12s">
+    <div class="cal-bar">
+      <button class="icon-btn" aria-label="เดือนก่อนหน้า">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <div class="cal-title" id="cal-h">พฤศจิกายน 2569</div>
+      <button class="icon-btn" aria-label="เดือนถัดไป">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <button class="today-btn" type="button">วันนี้</button>
+      <div class="seg" role="group" aria-label="มุมมอง">
+        <button aria-pressed="true">เดือน</button>
+        <button aria-pressed="false">สัปดาห์</button>
+      </div>
+    </div>
+
+    <div class="dev-strip" role="note" aria-label="หลักสูตรพัฒนาตนเอง 3 ถึง 5 พฤศจิกายน 2569">
+      <span class="dev-tag">หลักสูตร</span>
+      <strong>อบรมการซ้อมแผนการจัดการภัยพิบัติ</strong>
+      <span class="meta">3–5 พ.ย. 2569 · อบต.ควนโดน · 08:30–16:30</span>
+      <span class="pill ok">ส่งแล้ว</span>
+    </div>
+
+    <div class="cal-scroll">
+      <div class="cal-grid" role="list" aria-label="ปฏิทินเดือนพฤศจิกายน 2569">
+        <div class="cal-dow" role="presentation">จ.</div>
+        <div class="cal-dow" role="presentation">อ.</div>
+        <div class="cal-dow" role="presentation">พ.</div>
+        <div class="cal-dow" role="presentation">พฤ.</div>
+        <div class="cal-dow" role="presentation">ศ.</div>
+        <div class="cal-dow" role="presentation">ส.</div>
+        <div class="cal-dow" role="presentation">อา.</div>
+
+        <div class="day prev-month">
+          <div class="day-num">26<small>ต.ค.</small></div>
+        </div>
+        <div class="day prev-month">
+          <div class="day-num">27</div>
+        </div>
+        <div class="day prev-month">
+          <div class="day-num">28</div>
+        </div>
+        <div class="day prev-month">
+          <div class="day-num">29</div>
+        </div>
+        <div class="day prev-month">
+          <div class="day-num">30</div>
+        </div>
+        <div class="day prev-month rest">
+          <div class="day-num">31</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">1</div>
+        </div>
+
+        <div class="day">
+          <div class="day-num">2</div>
+          <div class="event sent selected"><span class="t">09:00–12:00 · ส่งแล้ว</span>ประชุมคณะทำงาน ปภ.</div>
+        </div>
+        <div class="day">
+          <div class="day-num">3</div>
+          <div class="event sent"><span class="t"><span class="tm">08:30–09:30</span><span class="st">· ส่งแล้ว</span></span>ประชุมทีมนำเข้า</div>
+          <div class="event"><span class="t"><span class="tm">10:00–12:00</span><span class="st">· ยังไม่ส่ง</span></span>จัดทำรายงานการเงิน</div>
+          <div class="event check"><span class="t"><span class="tm">13:00–16:30</span><span class="st">· รอตรวจ</span></span>ลงพื้นที่ตรวจศูนย์อพยพ</div>
+          <div class="event sent"><span class="t"><span class="tm">14:00–15:30</span><span class="st">· ส่งแล้ว</span></span>ประชุมสรุปแผน</div>
+          <div class="event"><span class="t"><span class="tm">16:30–17:30</span><span class="st">· ยังไม่ส่ง</span></span>ส่งรายงานประจำวัน</div>
+        </div>
+        <div class="day">
+          <div class="day-num">4</div>
+          <div class="event sent"><span class="t">08:30–16:30 · ส่งแล้ว</span>ประชุมจัดทำแผน</div>
+        </div>
+        <div class="day">
+          <div class="day-num">5</div>
+          <div class="event"><span class="t">08:30–12:00 · ยังไม่ส่ง</span>กิจกรรมจิตอาสา</div>
+        </div>
+        <div class="day today">
+          <div class="day-num">6</div>
+          <div class="event"><span class="t">13:00–16:30 · ยังไม่ส่ง</span>ติดตามเอกสารจัดซื้อ</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">7</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">8</div>
+        </div>
+
+        <div class="day">
+          <div class="day-num">9</div>
+          <div class="event"><span class="t">09:00–12:00 · ยังไม่ส่ง</span>ประชุมทีมงาน</div>
+        </div>
+        <div class="day">
+          <div class="day-num">10</div>
+          <div class="event check"><span class="t">13:00–16:30 · รอตรวจ</span>นิเทศงานพื้นที่</div>
+        </div>
+        <div class="day">
+          <div class="day-num">11</div>
+        </div>
+        <div class="day">
+          <div class="day-num">12</div>
+          <div class="event sent"><span class="t">08:30–12:00 · ส่งแล้ว</span>ประชุมคณะกรรมการ</div>
+        </div>
+        <div class="day">
+          <div class="day-num">13</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">14</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">15</div>
+        </div>
+
+        <div class="day">
+          <div class="day-num">16</div>
+        </div>
+        <div class="day">
+          <div class="day-num">17</div>
+          <div class="event"><span class="t">08:30–12:00 · ยังไม่ส่ง</span>กิจกรรมจิตอาสา</div>
+        </div>
+        <div class="day">
+          <div class="day-num">18</div>
+          <div class="event sent"><span class="t">09:00–12:00 · ส่งแล้ว</span>ประชุมวางแผนงบประมาณ</div>
+        </div>
+        <div class="day">
+          <div class="day-num">19</div>
+        </div>
+        <div class="day">
+          <div class="day-num">20</div>
+          <div class="event check"><span class="t">13:00–16:30 · รอตรวจ</span>ตรวจติดตามโครงการ</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">21</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">22</div>
+        </div>
+
+        <div class="day">
+          <div class="day-num">23</div>
+        </div>
+        <div class="day">
+          <div class="day-num">24</div>
+          <div class="event sent"><span class="t">09:00–12:00 · ส่งแล้ว</span>ประชุมประจำเดือน</div>
+        </div>
+        <div class="day">
+          <div class="day-num">25</div>
+          <div class="event"><span class="t">13:00–16:30 · ยังไม่ส่ง</span>ลงพื้นที่ชุมชน</div>
+        </div>
+        <div class="day">
+          <div class="day-num">26</div>
+        </div>
+        <div class="day">
+          <div class="day-num">27</div>
+          <div class="event check"><span class="t">08:30–12:00 · รอตรวจ</span>สรุปผลการดำเนินงาน</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">28</div>
+        </div>
+        <div class="day rest">
+          <div class="day-num">29</div>
+        </div>
+
+        <div class="day">
+          <div class="day-num">30</div>
+          <div class="event"><span class="t">13:00–16:30 · ยังไม่ส่ง</span>ประชุมคณะทำงาน</div>
+        </div>
+        <div class="day next-month">
+          <div class="day-num">1<small>ธ.ค.</small></div>
+          <div class="event sent"><span class="t">09:00–12:00 · ส่งแล้ว</span>ตรวจเอกสารจัดซื้อ</div>
+        </div>
+        <div class="day next-month">
+          <div class="day-num">2</div>
+        </div>
+        <div class="day next-month">
+          <div class="day-num">3</div>
+          <div class="event check"><span class="t">08:30–16:30 · รอตรวจ</span>อบรมเชิงปฏิบัติการ</div>
+        </div>
+        <div class="day next-month">
+          <div class="day-num">4</div>
+        </div>
+        <div class="day rest next-month holiday">
+          <div class="day-num">5</div>
+          <div class="day-holiday">วันพ่อแห่งชาติ</div>
+        </div>
+        <div class="day rest next-month">
+          <div class="day-num">6</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cal-agenda">
+      <div class="agenda-day">
+        <div class="agenda-date">อา. 1 พ.ย. 2569</div>
+        <div class="agenda-empty">วันหยุด</div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">จ. 2 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>09:00–12:00</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมคณะทำงาน ปภ.</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">อ. 3 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–09:30</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมทีมนำเข้า</span></div>
+        <div class="agenda-event"><span class="t"><b>10:00–12:00</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>จัดทำรายงานการเงิน</span></div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>รอตรวจ</i></span><span class="bar warn"></span><span>ลงพื้นที่ตรวจศูนย์อพยพ</span></div>
+        <div class="agenda-event"><span class="t"><b>14:00–15:30</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมสรุปแผน</span></div>
+        <div class="agenda-event"><span class="t"><b>16:30–17:30</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>ส่งรายงานประจำวัน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พ. 4 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–16:30</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมจัดทำแผน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พฤ. 5 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–12:00</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>กิจกรรมจิตอาสา</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ศ. 6 พ.ย. 2569 (วันนี้)</div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>ติดตามเอกสารจัดซื้อ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ส. 7 – อา. 8 พ.ย. 2569</div>
+        <div class="agenda-empty">วันหยุด</div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">จ. 9 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>09:00–12:00</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>ประชุมทีมงาน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">อ. 10 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>รอตรวจ</i></span><span class="bar warn"></span><span>นิเทศงานพื้นที่</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พฤ. 12 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–12:00</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมคณะกรรมการ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ส. 14 – อา. 15 พ.ย. 2569</div>
+        <div class="agenda-empty">วันหยุด</div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">อ. 17 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–12:00</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>กิจกรรมจิตอาสา</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พ. 18 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>09:00–12:00</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมวางแผนงบประมาณ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ศ. 20 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>รอตรวจ</i></span><span class="bar warn"></span><span>ตรวจติดตามโครงการ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ส. 21 – อา. 22 พ.ย. 2569</div>
+        <div class="agenda-empty">วันหยุด</div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">อ. 24 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>09:00–12:00</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ประชุมประจำเดือน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พ. 25 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>ลงพื้นที่ชุมชน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ศ. 27 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–12:00</b><i>รอตรวจ</i></span><span class="bar warn"></span><span>สรุปผลการดำเนินงาน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ส. 28 – อา. 29 พ.ย. 2569</div>
+        <div class="agenda-empty">วันหยุด</div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">จ. 30 พ.ย. 2569</div>
+        <div class="agenda-event"><span class="t"><b>13:00–16:30</b><i>ยังไม่ส่ง</i></span><span class="bar"></span><span>ประชุมคณะทำงาน</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">อ. 1 ธ.ค. 2569</div>
+        <div class="agenda-event"><span class="t"><b>09:00–12:00</b><i>ส่งแล้ว</i></span><span class="bar ok"></span><span>ตรวจเอกสารจัดซื้อ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">พฤ. 3 ธ.ค. 2569</div>
+        <div class="agenda-event"><span class="t"><b>08:30–16:30</b><i>รอตรวจ</i></span><span class="bar warn"></span><span>อบรมเชิงปฏิบัติการ</span></div>
+      </div>
+      <div class="agenda-day">
+        <div class="agenda-date">ส. 5 – อา. 6 ธ.ค. 2569</div>
+        <div class="agenda-empty">วันหยุด · 5 ธ.ค. วันพ่อแห่งชาติ</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card selected-card bf magic shine" aria-labelledby="sel-h" style="--d:.2s">
+    <span class="glare" aria-hidden="true"></span>
+    <div class="card-head">
+      <h2 id="sel-h">ประชุมคณะทำงาน ปภ.</h2>
+      <span class="pill ok">ส่งแล้ว</span>
+      <span class="grow"></span>
+      <button class="btn interactive" type="button" data-open="task-dialog" data-task-mode="edit">แก้ไขงาน</button>
+    </div>
+    <div class="sel-body">
+      <div class="sel-item"><span>วันที่</span><b>จ. 2 พ.ย. 2569</b></div>
+      <div class="sel-item"><span>เวลา</span><b class="mono">09:00–12:00</b></div>
+      <div class="sel-item"><span>MPP</span><b class="mono">#a1b2c3</b></div>
+      <div class="sel-item"><span>ผู้มีส่วนได้ส่วนเสีย</span><b>2 ราย</b></div>
+      <div class="sel-item"><span>ไฟล์แนบ</span><b>รายงานการประชุม.pdf</b></div>
+    </div>
+  </section>
+
+  <dialog id="task-dialog" aria-labelledby="task-dialog-h">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h2 id="task-dialog-h">แก้ไขงาน</h2>
+        <span class="pill ok">ส่งแล้ว</span>
+        <span class="pill">ซิงก์ 6 พ.ย. 14:31</span>
+        <span class="pill neutral">MPP #a1b2c3</span>
+        <span class="grow"></span>
+        <button class="icon-btn" type="button" aria-label="ปิด" data-close>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-scroll">
+        <div class="sheet-body">
+          <div>
+            <div class="section-label">ข้อมูลงาน</div>
+            <div class="fieldgrid">
+              <div class="field full">
+                <label for="f-title">ชื่อเรื่อง</label>
+                <input class="control" id="f-title" value="ประชุมคณะทำงานป้องกันและบรรเทาสาธารณภัย">
+              </div>
+              <div class="field">
+                <label for="f-date">วันที่</label>
+                <input class="control" id="f-date" value="02/11/2569" readonly>
+              </div>
+              <div class="field">
+                <span class="field-label">ประเภทภารกิจ</span>
+                <div class="control-static" id="f-type">ประเภท 1 · ตารางผู้มีส่วนได้ส่วนเสีย</div>
+              </div>
+              <div class="field">
+                <label for="f-start">เริ่ม</label>
+                <input class="control" id="f-start" value="09:00">
+              </div>
+              <div class="field">
+                <label for="f-end">สิ้นสุด</label>
+                <input class="control" id="f-end" value="12:00">
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-label">ภารกิจ MPP</div>
+            <div class="fieldgrid">
+              <div class="field">
+                <label for="p-prov">จังหวัด</label>
+                <div class="combo"><input class="control" id="p-prov" value="สตูล"></div>
+              </div>
+              <div class="field">
+                <label for="p-dist">อำเภอ</label>
+                <div class="combo"><input class="control" id="p-dist" value="ควนโดน"></div>
+              </div>
+              <div class="field">
+                <label for="p-tam">ตำบล</label>
+                <div class="combo"><input class="control" id="p-tam" value="ควนโดน"></div>
+              </div>
+              <div class="field">
+                <label for="p-org">หน่วยงาน</label>
+                <div class="combo"><input class="control" id="p-org" value="อบต.ควนโดน"></div>
+              </div>
+            </div>
+            <div class="tbl-scroll">
+              <table class="stk">
+                <caption>ผู้มีส่วนได้ส่วนเสีย · ตัวเลือกอ่านจากฟอร์ม MPP</caption>
+                <thead>
+                  <tr>
+                    <th>กลุ่ม / บุคคล</th>
+                    <th>ระดับการมีส่วนร่วม</th>
+                    <th>ท่าที</th>
+                    <th>อิทธิพล</th>
+                    <th>ผลกระทบ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>เครือข่าย อสม.</td>
+                    <td><select aria-label="ระดับการมีส่วนร่วม"><option selected>ร่วมทำ</option></select></td>
+                    <td><select aria-label="ท่าที"><option selected>สนับสนุนเต็มที่</option></select></td>
+                    <td><select aria-label="อิทธิพล"><option>เลือก</option></select></td>
+                    <td><select aria-label="ผลกระทบ"><option>เลือก</option></select></td>
+                  </tr>
+                  <tr>
+                    <td>ผู้นำชุมชน</td>
+                    <td><select aria-label="ระดับการมีส่วนร่วม"><option selected>รับฟัง</option></select></td>
+                    <td><select aria-label="ท่าที"><option selected>เป็นกลาง / รอดูท่าที</option></select></td>
+                    <td><select aria-label="อิทธิพล"><option>เลือก</option></select></td>
+                    <td><select aria-label="ผลกระทบ"><option>เลือก</option></select></td>
+                  </tr>
+                  <tr class="stk-blank" hidden>
+                    <td>—</td>
+                    <td><select aria-label="ระดับการมีส่วนร่วม"><option>เลือก</option></select></td>
+                    <td><select aria-label="ท่าที"><option>เลือก</option></select></td>
+                    <td><select aria-label="อิทธิพล"><option>เลือก</option></select></td>
+                    <td><select aria-label="ผลกระทบ"><option>เลือก</option></select></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">เลื่อนซ้าย–ขวาเพื่อดูตารางทั้งหมด</p>
+            <button class="row-add" type="button">+ เพิ่มแถวผู้มีส่วนได้ส่วนเสีย</button>
+            <div class="locked-note">ประเภทล็อกหลังส่งเข้า MPP · เปลี่ยนประเภทได้ด้วยการลบและสร้างใหม่</div>
+          </div>
+
+          <div>
+            <div class="section-label">ไฟล์แนบ</div>
+            <div class="attach-row">
+              <div class="attach-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+              </div>
+              <div class="attach-meta">
+                <b>รายงานการประชุม.pdf</b>
+                <span>1.2 MB · เก็บที่ MPP · เปิดจาก URL ของ MPP</span>
+              </div>
+              <span class="pill neutral">PDF</span>
+            </div>
+            <div class="attach-row">
+              <span class="thumb lens" aria-hidden="true"></span>
+              <div class="attach-meta">
+                <b>ภาพกิจกรรม-อบรม.jpg</b>
+                <span>2.1 MB · เก็บที่ MPP · ชี้เพื่อซูม</span>
+              </div>
+              <span class="pill neutral">JPG</span>
+            </div>
+            <p class="attach-empty" hidden>ยังไม่มีไฟล์แนบ · ประเภท 1 รับไฟล์ PDF 1 ไฟล์ ไม่เกิน 60 MB · ไฟล์เก็บที่ MPP</p>
+            <div class="locked-note attach-note">ภารกิจนี้มีไฟล์ใน MPP แล้ว · MPP รับไฟล์เพิ่มได้เฉพาะภารกิจที่ยังไม่มีไฟล์ · ลบหรือแทนไฟล์ทำใน MPP</div>
+          </div>
+        </div>
+        <div class="progressive-blur" aria-hidden="true"></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" type="button">บันทึก</button>
+        <button class="btn ghost" type="button" data-close>ยกเลิก</button>
+        <button class="btn danger" type="button" data-open="delete-dialog">ลบภารกิจ</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="delete-dialog" class="narrow" aria-labelledby="delete-h">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h2 id="delete-h">ลบภารกิจนี้?</h2>
+      </div>
+      <div class="confirm-body">
+        <p>ประชุมคณะทำงาน ปภ. · 2 พ.ย. 2569</p>
+        <div class="confirm-warn">ลบทั้งใน Planner และภารกิจ MPP #a1b2c3 · ย้อนกลับไม่ได้</div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close>ยกเลิก</button>
+        <button class="btn danger" type="button">ลบภารกิจ</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="data-dialog" class="narrow" aria-labelledby="data-h">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h2 id="data-h">จัดการข้อมูล</h2>
+        <span class="grow"></span>
+        <button class="icon-btn" type="button" aria-label="ปิด" data-close>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-scroll">
+        <div class="panel-body">
+          <div class="sync-flow" role="img" aria-label="Planner ส่งข้อมูลผ่าน Worker ไปยัง MPP">
+            <span class="node">Planner</span>
+            <span class="flow"></span>
+            <span class="node">Worker</span>
+            <span class="flow"></span>
+            <span class="node">MPP</span>
+          </div>
+          <div class="field">
+            <label for="fy">ปีงบประมาณ</label>
+            <select class="control" id="fy">
+              <option selected>2569 · ต.ค. 2568 – ก.ย. 2569</option>
+              <option>2568 · ต.ค. 2567 – ก.ย. 2568</option>
+            </select>
+          </div>
+          <button class="btn primary" type="button" style="width:100%" data-switch="import-dialog">นำเข้าข้อมูลปีงบประมาณ</button>
+          <div>
+            <div class="last">ผลการนำเข้าล่าสุด · 5 ธ.ค. 2569 14:32</div>
+            <div class="summary">
+              <div class="sum magic"><b data-ticker data-to="63">63</b><span>พบใน MPP</span></div>
+              <div class="sum magic"><b data-ticker data-to="58">58</b><span>อัปเดตงานเดิม</span></div>
+              <div class="sum magic"><b data-ticker data-to="5">5</b><span>สร้างใหม่</span></div>
+              <div class="sum magic"><b data-ticker data-to="0">0</b><span>หายจาก MPP</span></div>
+            </div>
+          </div>
+          <p class="note">อ่าน MPP อย่างเดียว ไม่เขียนกลับ · รันซ้ำได้ผลเท่าเดิม</p>
+          <p class="fineprint">ไม่มีปุ่มล้างข้อมูล — รายการลบได้ทีละรายการพร้อมยืนยัน</p>
+        </div>
+        <div class="progressive-blur" aria-hidden="true"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" data-close>ปิด</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="import-dialog" class="narrow" aria-labelledby="import-h">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h2 id="import-h">ยืนยันนำเข้าข้อมูล</h2>
+        <span class="grow"></span>
+        <button class="icon-btn" type="button" aria-label="ปิด" data-close>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="confirm-body">
+        <p>ปีงบประมาณ 2569 · ต.ค. 2568 – ก.ย. 2569</p>
+        <div class="confirm-row"><b>58</b><span>งานที่ผูกอยู่แล้ว จะถูกเขียนทับด้วยข้อมูลจาก MPP</span></div>
+        <div class="confirm-row"><b>5</b><span>งานใหม่จาก MPP จะถูกสร้างใน Planner</span></div>
+        <div class="confirm-warn">ถ้าแก้ไขงานที่ผูกอยู่ไว้ใน Planner การนำเข้าจะเขียนทับงานเหล่านั้น · งานที่ไม่มีใน MPP ไม่ถูกลบ</div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close>ยกเลิก</button>
+        <button class="btn primary" type="button" data-close-all>ยืนยันนำเข้า</button>
+      </div>
+    </div>
+  </dialog>
+</main>
+
+<div class="lens-zoom" aria-hidden="true"></div>
+
+<footer class="wrap">
+  <span class="tag">ภาพตัวอย่าง</span>
+  <span>ข้อมูลสมมติสำหรับดูหน้าตา · ยังไม่ใช่แอปจริง</span>
+</footer>
+
+<script>
+  (() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tickers = document.querySelectorAll('[data-ticker]');
+    if (reduce) {
+      tickers.forEach((el) => { el.textContent = el.dataset.to; });
+      return;
+    }
+    const run = (el) => {
+      const target = Number(el.dataset.to);
+      const start = performance.now();
+      const duration = 700;
+      const step = (now) => {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      el.textContent = '0';
+      requestAnimationFrame(step);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        run(entry.target);
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.6 });
+    tickers.forEach((el) => observer.observe(el));
+  })();
+
+  (() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelectorAll('.magic').forEach((card) => {
+      card.addEventListener('pointermove', (event) => {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+        card.style.setProperty('--my', `${event.clientY - rect.top}px`);
+      });
+    });
+    document.querySelectorAll('.btn').forEach((button) => {
+      button.addEventListener('pointerdown', (event) => {
+        const rect = button.getBoundingClientRect();
+        const size = Math.max(rect.width, rect.height);
+        const ripple = document.createElement('span');
+        ripple.className = 'ripple';
+        ripple.style.width = ripple.style.height = `${size}px`;
+        ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
+        ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
+        button.appendChild(ripple);
+        ripple.addEventListener('animationend', () => ripple.remove());
+      });
+    });
+  })();
+
+  (() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const bar = document.querySelector('.scroll-progress');
+    const paint = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const ratio = max > 0 ? Math.min(1, window.scrollY / max) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
+    };
+    paint();
+    addEventListener('scroll', paint, { passive: true });
+    addEventListener('resize', paint);
+
+    const agenda = document.querySelector('.cal-agenda');
+    if (agenda && !reduce) {
+      agenda.classList.add('animated');
+      [...agenda.querySelectorAll('.agenda-day')].forEach((row, index) => {
+        row.style.setProperty('--i', Math.min(index, 6));
+      });
+    }
+  })();
+
+  (() => {
+    const grid = document.querySelector('.cal-grid');
+    if (!grid) return;
+    const dow = [...grid.querySelectorAll('.cal-dow')].map((node) => node.textContent.trim());
+    const year = (grid.getAttribute('aria-label') || '').match(/\d{4}/)?.[0] || '2569';
+    [...grid.querySelectorAll('.day')].forEach((day, index) => {
+      const num = day.querySelector('.day-num')?.firstChild?.textContent.trim() || '';
+      const small = day.querySelector('.day-num small')?.textContent.trim();
+      const month = small
+        || (day.classList.contains('prev-month') ? 'ต.ค.' : day.classList.contains('next-month') ? 'ธ.ค.' : 'พ.ย.');
+      const count = day.querySelectorAll('.event').length;
+      const holiday = day.querySelector('.day-holiday')?.textContent.trim();
+      day.setAttribute('role', 'listitem');
+      day.setAttribute('aria-label', [
+        dow[index % 7],
+        `${num} ${month} ${year}`,
+        count ? `${count} งาน` : 'ไม่มีงาน',
+        holiday,
+      ].filter(Boolean).join(' · '));
+    });
+  })();
+
+  (() => {
+    document.querySelectorAll('.day').forEach((day) => {
+      const events = [...day.querySelectorAll('.event')];
+      if (events.length <= 3) return;
+      day.classList.add('dense');
+      const hidden = events.slice(3);
+      hidden.forEach((event) => { event.hidden = true; });
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'day-more';
+      more.textContent = `+${hidden.length} เพิ่มเติม`;
+      more.setAttribute('aria-expanded', 'false');
+      more.addEventListener('click', () => {
+        const show = hidden[0].hidden;
+        hidden.forEach((event) => { event.hidden = !show; });
+        more.setAttribute('aria-expanded', String(show));
+        more.textContent = show ? 'ย่อ' : `+${hidden.length} เพิ่มเติม`;
+      });
+      day.append(more);
+    });
+  })();
+
+  (() => {
+    const dialog = document.getElementById('task-dialog');
+    if (!dialog) return;
+    const heading = document.getElementById('task-dialog-h');
+    const fields = ['f-title', 'f-date', 'f-start', 'f-end', 'p-prov', 'p-dist', 'p-tam', 'p-org']
+      .map((id) => document.getElementById(id));
+    const editValues = fields.map((input) => input.value);
+    const editRows = [...dialog.querySelectorAll('.stk tbody tr:not(.stk-blank)')];
+    const blankRow = dialog.querySelector('.stk-blank');
+    const attachEmpty = dialog.querySelector('.attach-empty');
+    const setMode = (mode) => {
+      const isNew = mode === 'new';
+      dialog.classList.toggle('is-new', isNew);
+      heading.textContent = isNew ? 'เพิ่มงาน' : 'แก้ไขงาน';
+      fields.forEach((input, index) => {
+        input.value = isNew ? (input.id === 'f-date' ? '06/11/2569' : '') : editValues[index];
+      });
+      editRows.forEach((row) => { row.hidden = isNew; });
+      blankRow.hidden = !isNew;
+      attachEmpty.hidden = !isNew;
+    };
+    dialog.setTaskMode = setMode;
+    dialog.addEventListener('toggle', () => {
+      if (dialog.open && dialog.classList.contains('is-new')) document.getElementById('f-title')?.focus();
+    });
+    dialog.wireTask = (node) => wire(node);
+    const open = (node) => {
+      document.querySelectorAll('.event.selected').forEach((el) => el.classList.remove('selected'));
+      if (node.classList.contains('event')) node.classList.add('selected');
+      setMode('edit');
+      dialog.showModal();
+    };
+    const label = (node) => {
+      const parts = [];
+      node.childNodes.forEach((child) => {
+        if (child.nodeType === 1 && child.classList.contains('bar')) return;
+        if (child.nodeType === 1 && child.classList.contains('t') && child.children.length) {
+          [...child.children].forEach((part) => parts.push(part.textContent.trim()));
+          return;
+        }
+        parts.push(child.textContent.trim());
+      });
+      return parts.filter(Boolean).join(' ');
+    };
+    const wire = (node) => {
+      node.setAttribute('role', 'button');
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('aria-label', label(node));
+      node.addEventListener('click', () => open(node));
+      node.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open(node);
+      });
+    };
+    document.querySelectorAll('.event').forEach((node) => {
+      wire(node);
+      node.title = node.getAttribute('aria-label');
+    });
+    document.querySelectorAll('.agenda-event').forEach(wire);
+  })();
+
+  (() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const colors = ['var(--navy)', 'var(--gold)', 'var(--ok)', 'var(--warn)'];
+    const burst = (button) => {
+      const rect = button.getBoundingClientRect();
+      for (let index = 0; index < 60; index += 1) {
+        const piece = document.createElement('span');
+        piece.className = 'confetti';
+        piece.style.left = `${rect.left + rect.width / 2}px`;
+        piece.style.top = `${rect.top + rect.height / 2}px`;
+        piece.style.background = colors[index % colors.length];
+        document.body.appendChild(piece);
+        const dx = (Math.random() - .5) * 380;
+        const dy = 240 + Math.random() * 320;
+        const rotation = (Math.random() - .5) * 720;
+        piece.animate([
+          { transform: 'translate(0, 0) rotate(0)', opacity: 1 },
+          { transform: `translate(${dx}px, ${dy}px) rotate(${rotation}deg)`, opacity: 0 },
+        ], { duration: 900 + Math.random() * 700, easing: 'cubic-bezier(.2, .6, .3, 1)' })
+          .onfinish = () => piece.remove();
+      }
+    };
+    document.querySelectorAll('[data-close-all]').forEach((button) => {
+      button.addEventListener('click', () => burst(button));
+    });
+  })();
+
+  (() => {
+    const zoom = document.querySelector('.lens-zoom');
+    if (!zoom) return;
+    const size = () => zoom.getBoundingClientRect().width || 136;
+    document.querySelectorAll('.lens').forEach((thumb) => {
+      thumb.addEventListener('pointerenter', () => {
+        const cs = getComputedStyle(thumb);
+        (thumb.closest('dialog') || document.body).append(zoom);
+        zoom.style.backgroundImage = cs.backgroundImage;
+        zoom.style.backgroundColor = cs.backgroundColor;
+        zoom.classList.add('on');
+      });
+      thumb.addEventListener('pointerleave', () => zoom.classList.remove('on'));
+      thumb.addEventListener('pointermove', (event) => {
+        const rect = thumb.getBoundingClientRect();
+        const scale = 3;
+        const d = size();
+        zoom.style.backgroundSize = `${rect.width * scale}px ${rect.height * scale}px`;
+        zoom.style.backgroundPosition = `${d / 2 - (event.clientX - rect.left) * scale}px ${d / 2 - (event.clientY - rect.top) * scale}px`;
+        zoom.style.left = `${Math.min(innerWidth - d - 8, Math.max(8, event.clientX - d / 2))}px`;
+        zoom.style.top = `${Math.min(innerHeight - d - 8, Math.max(8, event.clientY - d / 2))}px`;
+      });
+      thumb.addEventListener('pointerup', (event) => {
+        if (event.pointerType !== 'mouse') zoom.classList.remove('on');
+      });
+    });
+  })();
+
+  (() => {
+    const boxes = [...document.querySelectorAll('.dialog-scroll')];
+    if (!boxes.length) return;
+    const paint = (box) => {
+      const scrollable = box.scrollHeight - box.clientHeight > 6;
+      box.classList.toggle('scrollable', scrollable);
+      box.classList.toggle('at-end', box.scrollTop + box.clientHeight >= box.scrollHeight - 6);
+    };
+    boxes.forEach((box) => {
+      box.addEventListener('scroll', () => paint(box), { passive: true });
+      addEventListener('resize', () => paint(box));
+      paint(box);
+    });
+    document.addEventListener('toggle', (event) => {
+      if (event.target.tagName === 'DIALOG' && event.target.open) boxes.forEach(paint);
+    }, true);
+  })();
+
+  (() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dialog = document.getElementById('import-dialog');
+    const body = dialog?.querySelector('.confirm-body');
+    if (!body) return;
+    let timer;
+    dialog.addEventListener('toggle', () => {
+      if (!dialog.open) return;
+      body.classList.add('loading');
+      clearTimeout(timer);
+      timer = setTimeout(() => body.classList.remove('loading'), 1600);
+    });
+  })();
+
+  (() => {
+    document.querySelectorAll('[data-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = document.getElementById(button.dataset.open);
+        if (button.dataset.taskMode) target?.setTaskMode?.(button.dataset.taskMode);
+        target?.showModal();
+      });
+    });
+    document.querySelectorAll('[data-close]').forEach((button) => {
+      button.addEventListener('click', () => button.closest('dialog')?.close());
+    });
+    document.querySelectorAll('[data-switch]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+        document.getElementById(button.dataset.switch)?.showModal();
+      });
+    });
+    document.querySelectorAll('[data-close-all]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+      });
+    });
+    document.querySelectorAll('dialog').forEach((dialog) => {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    });
+  })();
+
+  (() => {
+    const grid = document.querySelector('.cal-grid');
+    const title = document.getElementById('cal-h');
+    if (!grid || !title) return;
+
+    const DAY = 86400000;
+    const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+      'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const THAI_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+      'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const DOW = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+    const at = (year, month, day) => new Date(Date.UTC(year, month, day));
+    const iso = (date) => date.toISOString().slice(0, 10);
+    const TODAY = iso(at(2026, 10, 6));
+
+    // Snapshot the hand-built November so other months can be rendered without inventing data.
+    const snapshot = new Map();
+    const startOfStrip = at(2026, 10, 1 - ((at(2026, 10, 1).getUTCDay() + 6) % 7));
+    [...grid.querySelectorAll('.day')].forEach((cell, index) => {
+      const date = new Date(startOfStrip.getTime() + index * DAY);
+      snapshot.set(iso(date), {
+        num: cell.querySelector('.day-num')?.firstChild?.textContent.trim() || String(date.getUTCDate()),
+        small: cell.querySelector('.day-num small')?.textContent.trim() || '',
+        holiday: cell.querySelector('.day-holiday')?.textContent.trim() || '',
+        events: [...cell.querySelectorAll('.event')].map((node) => ({
+          cls: [...node.classList].filter((name) => name !== 'selected').join(' '),
+          html: node.innerHTML,
+        })),
+      });
+    });
+
+    const decorateDense = (cell) => {
+      const events = [...cell.querySelectorAll('.event')];
+      if (events.length <= 3) return;
+      cell.classList.add('dense');
+      const hidden = events.slice(3);
+      hidden.forEach((event) => { event.hidden = true; });
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'day-more';
+      more.textContent = `+${hidden.length} เพิ่มเติม`;
+      more.setAttribute('aria-expanded', 'false');
+      more.addEventListener('click', () => {
+        const show = hidden[0].hidden;
+        hidden.forEach((event) => { event.hidden = !show; });
+        more.setAttribute('aria-expanded', String(show));
+        more.textContent = show ? 'ย่อ' : `+${hidden.length} เพิ่มเติม`;
+      });
+      cell.append(more);
+    };
+
+    const view = { year: 2026, month: 10, week: false };
+    let anchor = at(2026, 10, 6);
+    let replayTimer = 0;
+    const setDirection = (delta) => {
+      grid.dataset.dir = delta < 0 ? 'prev' : 'next';
+    };
+
+    const taskDialog = () => document.getElementById('task-dialog');
+    const devStrip = document.querySelector('.dev-strip');
+    const agenda = document.querySelector('.cal-agenda');
+    const agendaRows = [...document.querySelectorAll('.agenda-day')];
+    const agendaEmpty = document.createElement('div');
+    agendaEmpty.className = 'agenda-day';
+    agendaEmpty.hidden = true;
+    agendaEmpty.innerHTML = '<div class="agenda-empty">มุมมองมือถือแสดงข้อมูลเฉพาะพฤศจิกายน 2569</div>';
+    agenda?.append(agendaEmpty);
+
+    const shown = () => (view.week
+      ? { year: anchor.getUTCFullYear(), month: anchor.getUTCMonth() }
+      : view);
+    const inNovember = () => {
+      const current = shown();
+      return current.year === 2026 && current.month === 10;
+    };
+
+    const buildDay = (date, month, edges) => {
+      const key = iso(date);
+      const saved = snapshot.get(key);
+      const dow = date.getUTCDay();
+      const outOfMonth = date.getUTCMonth() !== month;
+      const classes = ['day'];
+      if (dow === 0 || dow === 6) classes.push('rest');
+      if (outOfMonth) classes.push(date.getUTCMonth() < month ? 'prev-month' : 'next-month');
+      if (key === TODAY) classes.push('today');
+      if (saved?.holiday) classes.push('holiday');
+      const cell = document.createElement('div');
+      cell.className = classes.join(' ');
+      const num = saved?.num || String(date.getUTCDate());
+      const small = saved?.small || (outOfMonth && edges ? THAI_SHORT[date.getUTCMonth()] : '');
+      cell.innerHTML = `<div class="day-num">${num}${small ? `<small>${small}</small>` : ''}</div>`
+        + (saved?.holiday ? `<div class="day-holiday">${saved.holiday}</div>` : '')
+        + (saved ? saved.events.map((event) => `<div class="${event.cls}">${event.html}</div>`).join('') : '');
+      const count = saved ? saved.events.length : 0;
+      cell.setAttribute('role', 'listitem');
+      cell.setAttribute('aria-label', [
+        DOW[(dow + 6) % 7],
+        `${num} ${THAI_SHORT[date.getUTCMonth()]} ${date.getUTCFullYear() + 543}`,
+        count ? `${count} งาน` : 'ไม่มีงาน',
+        saved?.holiday,
+      ].filter(Boolean).join(' · '));
+      return cell;
+    };
+
+    const syncSummary = (start, total) => {
+      const events = [...grid.querySelectorAll('.event')];
+      const totalEvents = events.length;
+      const sent = events.filter((event) => event.classList.contains('sent')).length;
+      const check = events.filter((event) => event.classList.contains('check')).length;
+      const span = view.week ? 6 : total - 1;
+      const showsCourses = inNovember()
+        && start.getTime() <= at(2026, 10, 3).getTime()
+        && start.getTime() + span * DAY >= at(2026, 10, 5).getTime();
+      const values = [totalEvents, sent, check, totalEvents - sent - check, showsCourses ? 1 : 0];
+      document.querySelectorAll('.meta-row [data-ticker]').forEach((node, index) => {
+        node.dataset.to = String(values[index]);
+        node.textContent = String(values[index]);
+      });
+      document.querySelectorAll('[data-period]').forEach((node) => {
+        node.textContent = view.week ? 'สัปดาห์นี้' : 'เดือนนี้';
+      });
+      if (devStrip) devStrip.hidden = !showsCourses;
+      agendaRows.forEach((row) => { row.hidden = !inNovember(); });
+      agendaEmpty.hidden = inNovember();
+    };
+
+    const render = () => {
+      const current = shown();
+      let start = at(current.year, current.month, 1);
+      let total = 0;
+      if (view.week) {
+        start = new Date(anchor.getTime() - ((anchor.getUTCDay() + 6) % 7) * DAY);
+        total = 7;
+      } else {
+        const lead = (start.getUTCDay() + 6) % 7;
+        const days = at(current.year, current.month + 1, 0).getUTCDate();
+        total = Math.ceil((lead + days) / 7) * 7;
+        start = new Date(start.getTime() - lead * DAY);
+      }
+      grid.querySelectorAll('.day').forEach((node) => node.remove());
+      for (let index = 0; index < total; index += 1) {
+        const date = new Date(start.getTime() + index * DAY);
+        const previous = index ? new Date(date.getTime() - DAY) : null;
+        const edge = index === 0
+          || (previous.getUTCMonth() === current.month && date.getUTCMonth() !== current.month);
+        const cell = buildDay(date, current.month, edge);
+        decorateDense(cell);
+        cell.style.setProperty('--i', String(index));
+        grid.append(cell);
+      }
+      grid.classList.toggle('week', view.week);
+      const label = `${THAI_MONTHS[current.month]} ${current.year + 543}`;
+      title.textContent = label;
+      // Every render is a user move (month, week, today), so the new sheet
+      // of days always settles in; the hand-built grid on load never renders.
+      clearTimeout(replayTimer);
+      grid.classList.remove('enter');
+      void grid.offsetWidth;
+      grid.classList.add('enter');
+      title.classList.add('swap');
+      replayTimer = setTimeout(() => {
+        grid.classList.remove('enter');
+        title.classList.remove('swap');
+      }, 900);
+      grid.setAttribute('aria-label', `ปฏิทินเดือน${label}`);
+      grid.querySelectorAll('.event').forEach((node) => {
+        taskDialog()?.wireTask?.(node);
+        node.title = node.getAttribute('aria-label') || '';
+      });
+      syncSummary(start, total);
+    };
+
+    const shift = (delta) => {
+      setDirection(delta);
+      if (view.week) {
+        anchor = new Date(anchor.getTime() + delta * 7 * DAY);
+      } else {
+        const moved = at(view.year, view.month + delta, 1);
+        view.year = moved.getUTCFullYear();
+        view.month = moved.getUTCMonth();
+      }
+      render();
+    };
+
+    const navButtons = [...document.querySelectorAll('.cal-bar .icon-btn')];
+    navButtons[0]?.addEventListener('click', () => shift(-1));
+    navButtons[1]?.addEventListener('click', () => shift(1));
+
+    document.querySelector('.today-btn')?.addEventListener('click', () => {
+      view.year = 2026;
+      view.month = 10;
+      anchor = at(2026, 10, 6);
+      render();
+    });
+
+    const segButtons = [...document.querySelectorAll('.seg button')];
+    segButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const week = button.textContent.trim() === 'สัปดาห์';
+        const november = view.year === 2026 && view.month === 10;
+        view.week = week;
+        if (week) anchor = november ? at(2026, 10, 6) : at(view.year, view.month, 1);
+        segButtons.forEach((node) => node.setAttribute('aria-pressed', String(node === button)));
+        navButtons[0]?.setAttribute('aria-label', week ? 'สัปดาห์ก่อนหน้า' : 'เดือนก่อนหน้า');
+        navButtons[1]?.setAttribute('aria-label', week ? 'สัปดาห์ถัดไป' : 'เดือนถัดไป');
+        render();
+      });
+    });
+  })();
+</script>
