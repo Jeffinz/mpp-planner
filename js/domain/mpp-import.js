@@ -155,3 +155,61 @@ export function planImport({ tasks, records, beYear, now }) {
   }
   return { writes, summary };
 }
+
+const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
+// As scripts/mpp-sync.mjs: MPP lists 20 rows a page, so 100 pages hold any real year.
+const MAX_PAGES = 100;
+
+// Every row of one type's list for the CE year `yr`. A list that ends short of MPP's own count,
+// or a row without an id, fails: a partial list would mark the unlisted tasks missing.
+async function listAll(relay, type, yr) {
+  const rows = [];
+  const seen = new Set();
+  let count = null;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const answer = await relay.listMissions({ type, yr, page });
+    count = answer.count;
+    for (const row of answer.rows) {
+      if (!row.id) throw new Error(`MPP list of type ${type} has a row without an id`);
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
+    }
+    if (answer.rows.length === 0) break;
+    if (count !== null && rows.length >= count) break;
+  }
+  if (count !== null && rows.length < count) {
+    throw new Error(`MPP listed ${rows.length} of ${count} missions of type ${type}`);
+  }
+  return rows;
+}
+
+/**
+ * Reads every mission of a Buddhist-era fiscal year from MPP through the relay: types 1 to 6,
+ * every list page, then each mission's edit-page values and files. A mission deleted between
+ * its list row and its detail is left out. Any relay failure rejects the whole read, so the
+ * caller writes nothing. `onProgress({type, done, total})` follows each detail.
+ */
+export async function collectMppRecords({ relay, beYear, onProgress = () => {} }) {
+  const yr = beYear - 543;
+  const records = [];
+  for (const type of MISSION_TYPES) {
+    const rows = await listAll(relay, type, yr);
+    for (const [index, row] of rows.entries()) {
+      const detail = await relay.missionDetail({ type, id: row.id });
+      if (detail.status !== "not_found") {
+        records.push({
+          kind: "mission",
+          type,
+          mppId: row.id,
+          title: detail.title || row.title,
+          dateText: row.dateText,
+          values: detail.values,
+          attachments: detail.attachments,
+        });
+      }
+      onProgress({ type, done: index + 1, total: rows.length });
+    }
+  }
+  return records;
+}

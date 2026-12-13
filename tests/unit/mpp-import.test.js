@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import { collectMppRecords, hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 
 const NOW = "2026-12-13T03:00:00.000Z";
@@ -272,4 +272,79 @@ test("planning twice gives the same writes apart from lastImportedAt", () => {
     const strip = (data) => ({ ...data, mpp: { ...data.mpp, lastImportedAt: undefined } });
     assert.deepEqual(strip(write.data), strip(before), write.id);
   }
+});
+
+// A relay whose lists answer `lists[type]` (an array of pages of rows, `count` = all rows) and
+// whose details answer from `details`; `failOn` makes the nth detail call throw.
+function fakeRelay({ lists = {}, details = {}, failOn = 0, counts = {} } = {}) {
+  const calls = { list: [], detail: [] };
+  return {
+    calls,
+    async listMissions({ type, yr, page }) {
+      calls.list.push({ type, yr, page });
+      const pages = lists[type] ?? [];
+      const count = Object.hasOwn(counts, type) ? counts[type] : pages.flat().length;
+      return { count, rows: pages[page - 1] ?? [] };
+    },
+    async missionDetail({ type, id }) {
+      calls.detail.push({ type, id });
+      if (calls.detail.length === failOn) throw new Error("relay request failed with status 502");
+      return details[id] ?? { status: "success", title: `ชื่อ ${id}`, values: { date_work: "05/11/2569" }, attachments: [] };
+    },
+  };
+}
+
+const row = (id) => ({ id, title: `แถว ${id}`, dateText: "5 พ.ย. 2569" });
+
+test("collect reads every page until the count, for each type, with the CE year", async () => {
+  const relay = fakeRelay({ lists: { 4: [[row("a"), row("b")], [row("c")]], 6: [[row("d")]] } });
+  const records = await collectMppRecords({ relay, beYear: 2570 });
+  assert.deepEqual(records.map((record) => [record.type, record.mppId]), [[4, "a"], [4, "b"], [4, "c"], [6, "d"]]);
+  assert.ok(relay.calls.list.every((call) => call.yr === 2027));
+  assert.deepEqual(relay.calls.list.filter((call) => call.type === 4).map((call) => call.page), [1, 2]);
+  assert.deepEqual(relay.calls.list.map((call) => call.type), [1, 2, 3, 4, 4, 5, 6]);
+  assert.deepEqual(records[0], {
+    kind: "mission", type: 4, mppId: "a", title: "ชื่อ a", dateText: "5 พ.ย. 2569",
+    values: { date_work: "05/11/2569" }, attachments: [],
+  });
+});
+
+test("collect stops at an empty page", async () => {
+  const relay = fakeRelay({ lists: { 2: [[row("a")]] }, counts: { 2: null } });
+  const records = await collectMppRecords({ relay, beYear: 2570 });
+  assert.equal(records.length, 1);
+  assert.deepEqual(relay.calls.list.filter((call) => call.type === 2).map((call) => call.page), [1, 2]);
+});
+
+test("collect fails when MPP lists fewer rows than its count, so nothing is marked missing", async () => {
+  const relay = fakeRelay({ lists: { 4: [[row("a")]] }, counts: { 4: 3 } });
+  await assert.rejects(() => collectMppRecords({ relay, beYear: 2570 }), /1 of 3/);
+});
+
+test("collect fails on a list row without an id", async () => {
+  const relay = fakeRelay({ lists: { 4: [[row(null)]] } });
+  await assert.rejects(() => collectMppRecords({ relay, beYear: 2570 }), /without an id/);
+});
+
+test("collect skips a mission deleted between the list and its detail", async () => {
+  const relay = fakeRelay({ lists: { 4: [[row("a"), row("gone")]] }, details: { gone: { status: "not_found" } } });
+  const records = await collectMppRecords({ relay, beYear: 2570 });
+  assert.deepEqual(records.map((record) => record.mppId), ["a"]);
+});
+
+test("a relay failure on the third detail rejects the whole collection", async () => {
+  const relay = fakeRelay({ lists: { 4: [[row("a"), row("b"), row("c"), row("d")]] }, failOn: 3 });
+  await assert.rejects(() => collectMppRecords({ relay, beYear: 2570 }), /502/);
+  assert.equal(relay.calls.detail.length, 3);
+});
+
+test("collect reports progress after every detail", async () => {
+  const relay = fakeRelay({ lists: { 1: [[row("a")]], 4: [[row("b"), row("c")]] } });
+  const progress = [];
+  await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
+  assert.deepEqual(progress, [
+    { type: 1, done: 1, total: 1 },
+    { type: 4, done: 1, total: 2 },
+    { type: 4, done: 2, total: 2 },
+  ]);
 });
