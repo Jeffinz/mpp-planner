@@ -62,6 +62,22 @@ function selectControls(html) {
   return controls;
 }
 
+// MPP writes a radio's or checkbox's Thai text in the <div> after its <label>, not inside it:
+// <label><input .../><span></span></label></div><div><div>TEXT</div>. The search stops at the
+// next <input>, so an option with no text of its own never borrows its neighbour's.
+const ADJACENT_TEXT_RE =
+  /^(?:\s|<span\b[^>]*>\s*<\/span>)*<\/label>\s*<\/div>\s*<div\b[^>]*>\s*<div\b[^>]*>([\s\S]*?)<\/div>/i;
+const ADJACENT_TEXT_REACH = 800;
+
+/** Returns the text MPP shows beside the input that ends at `inputEnd`, or "" when there is none. */
+export function adjacentOptionText(html, inputEnd) {
+  const reach = html.slice(inputEnd, inputEnd + ADJACENT_TEXT_REACH);
+  const nextInput = reach.search(/<input\b/i);
+  const window = nextInput < 0 ? reach : reach.slice(0, nextInput);
+  const match = ADJACENT_TEXT_RE.exec(window);
+  return match ? textOf(match[1]) : "";
+}
+
 function inputControls(html, labels) {
   const controls = [];
   for (const match of html.matchAll(INPUT_RE)) {
@@ -76,6 +92,7 @@ function inputControls(html, labels) {
     );
     const byFor = attrs.id ? labels.find((label) => label.forId === attrs.id) : undefined;
     const label =
+      adjacentOptionText(html, at + match[0].length) ||
       (wrapping && wrapping.text) ||
       (byFor && byFor.text) ||
       attrs["data-label"] ||

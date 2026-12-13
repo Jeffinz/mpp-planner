@@ -319,6 +319,41 @@ test("parseFormOptions groups selects and checkboxes by name", () => {
   assert.equal(fields.token, undefined);
 });
 
+const RADIO_PAGE = `
+<div class="col"><label class="radio"><input type="radio" name="type_cnflct_lv_id" value="TL-000001"/><span></span></label></div><div><div>ระดับต่ำ</div></div>
+<div class="col"><label class="radio"><input type="radio" name="type_cnflct_lv_id" value="TL-000002"/><span></span></label></div><div><div>ระดับสูง</div></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000001"/><span></span></label></div><div><div></div></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000002"/><span></span></label></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000003"/><span></span></label></div><div><div>ระนาบผู้นำ</div></div>`;
+
+test("radio and checkbox labels come from the div after the label", () => {
+  const { fields } = parseFormOptions(RADIO_PAGE);
+  assert.deepEqual(fields.type_cnflct_lv_id, [
+    { value: "TL-000001", label: "ระดับต่ำ" },
+    { value: "TL-000002", label: "ระดับสูง" },
+  ]);
+});
+
+test("an empty adjacent div and a missing one fall back to the code, never the neighbour", () => {
+  const { fields } = parseFormOptions(RADIO_PAGE);
+  assert.deepEqual(
+    fields["cnflct_axs[]"].map((option) => option.label),
+    ["TX-000001", "TX-000002", "ระนาบผู้นำ"],
+  );
+});
+
+test("every radio and checkbox on the real type 1 add page has Thai text, not a code", () => {
+  const html = readFileSync(new URL("../fixtures/mpp/mission1-add.html", import.meta.url), "utf8");
+  const { fields } = parseFormOptions(html);
+  const code = /^(T[A-Z]|GP)-\d+$|^(H|L|C|N|R|P[1-4])$/;
+  const choices = ["type_cnflct_lv_id", "cnflct_axs[]", "type_manage_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id"];
+  for (const name of choices) {
+    assert.ok(fields[name]?.length > 0, `${name} has options`);
+    for (const option of fields[name]) assert.doesNotMatch(option.label, code, `${name} ${option.value}`);
+  }
+  assert.equal(fields.stkhldr_attd_id.find((option) => option.value === "C").label.length > 0, true);
+});
+
 const EDIT_PAGE = `<form><input type="hidden" name="id" value="TEST-1=">
 <input type="text" name="topic" value="หัวข้อ &amp; ทดสอบ"><input type="file" name="file_attch">
 <select name="type_cnflct_id"><option value="">--</option><option value="TF-000002" selected>x</option></select>
