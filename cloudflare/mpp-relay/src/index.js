@@ -175,19 +175,16 @@ export function createApp({ verifyToken, mpp }) {
 
     try {
       if (route.name === "missions" || route.name === "edit") {
-        let read;
-        try {
-          read = await readLeadingFields(request);
-        } catch (error) {
-          if (error instanceof MultipartError) return json({ error: error.message }, error.status, cors);
-          throw error;
-        }
+        const read = await readLeadingFields(request);
         return route.name === "missions" ? await handleMission(read, cors) : await handleEdit(read, cors);
       }
       if (route.name === "delete") return await handleDelete(request, cors);
       if (route.name === "form") return await handleForm(route.type, cors);
       return await handleReference(route.kind, url, cors);
     } catch (error) {
+      // A body the relay cannot read or re-encode (including a field value that holds the
+      // boundary, found while splicing) is the caller's error, raised before MPP gets a post.
+      if (error instanceof MultipartError) return json({ error: error.message }, error.status, cors);
       return json({ error: "mpp request failed", message: errorMessage(error) }, 502, cors);
     }
   }

@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../../cloudflare/mpp-relay/src/index.js";
 import { MppInputError } from "../../cloudflare/mpp-relay/src/mpp.js";
+import { MultipartError } from "../../cloudflare/mpp-relay/src/multipart.js";
 
 const ALLOWED_ORIGIN = "https://jeffinz.github.io";
 const LOCAL_ORIGIN = "http://localhost:4173";
@@ -564,6 +565,21 @@ test("a body larger than its manifest declares is 413", async () => {
   assert.equal(response.status, 413);
   assert.match((await response.json()).error, /larger than declared/);
   assert.equal(calls.length, 0);
+});
+
+test("a field value holding the multipart boundary is the 400 its error carries, not a 502", async () => {
+  const refuse = async () => {
+    throw new MultipartError(400, "field prjct_name holds the multipart boundary");
+  };
+  const { app } = buildApp({ overrides: editFakes({ createMission: refuse, editMission: refuse }) });
+  for (const request of [
+    await postRequest({ body: VALID_BODY, files: [image()] }),
+    await postRequest({ path: "/missions/edit", body: EDIT_BODY, files: [image()] }),
+  ]) {
+    const response = await app(request);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "field prjct_name holds the multipart boundary" });
+  }
 });
 
 test("an edit with an image passes the upload to MPP", async () => {
