@@ -428,6 +428,32 @@ test("editMission sends stakeholder cells under MPP's names and drops the page's
   assert.ok(body.get("type_cnflct_id"), "other page fields are still filled in");
 });
 
+// Two MPP rows; the repeater numbers them from 0 on submit, and row 0 has a note the planner lacks.
+const TABLE_EDIT_PAGE = `<form><input type="hidden" name="id" value="TEST-1=">
+<input type="text" name="topic" value="เดิม">
+<div data-repeater-list="stkhldr">
+<div data-repeater-item><select name="group_psn_id"><option value="GP-000001" selected>a</option></select><textarea name="level_pblc_decs">โน้ต</textarea></div>
+<div data-repeater-item><select name="group_psn_id"><option value="GP-000002" selected>b</option></select></div>
+<a data-repeater-create></a></div></form>`;
+
+test("editMission with no stakeholder cell re-posts MPP's own rows under the submitted names", async () => {
+  const { mpp, calls } = signedIn(textResponse(TABLE_EDIT_PAGE), jsonResponse({ status: "success" }));
+  await mpp.editMission({ type: 1, id: "TEST-1=", entries: [["topic", "ใหม่"]] });
+  const body = calls[2].init.body;
+  assert.equal(body.get("stkhldr[0][group_psn_id]"), "GP-000001");
+  assert.equal(body.get("stkhldr[0][level_pblc_decs]"), "โน้ต");
+  assert.equal(body.get("stkhldr[1][group_psn_id]"), "GP-000002");
+});
+
+test("editMission stakeholder cells replace every row of MPP's table", async () => {
+  const { mpp, calls } = signedIn(textResponse(TABLE_EDIT_PAGE), jsonResponse({ status: "success" }));
+  await mpp.editMission({ type: 1, id: "TEST-1=", entries: [["stkhldr[0][group_psn_id]", "GP-000009"]] });
+  const body = calls[2].init.body;
+  assert.deepEqual(body.getAll("stkhldr[0][group_psn_id]"), ["GP-000009"]);
+  assert.deepEqual([...body.keys()].filter((name) => name.startsWith("stkhldr")), ["stkhldr[0][group_psn_id]"]);
+  assert.equal(body.get("topic"), "เดิม", "fields outside the table are still filled in");
+});
+
 test("editMission refuses a stakeholder cell on a type without the table", async () => {
   const { mpp } = signedIn(textResponse(EDIT_PAGE));
   await assert.rejects(

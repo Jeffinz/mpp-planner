@@ -3,7 +3,7 @@
 import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseEditForm, textOf } from "./edit-page.js";
 import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
-import { STAKEHOLDER_COLUMNS, isStakeholderName } from "../../../js/domain/stakeholders.js";
+import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -18,6 +18,8 @@ const REFERENCE_PATHS = {
 // person list, so no MPP page carries its text. Copied verbatim from that script.
 const OTHER_PERSON_OPTION = { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
+// Any cell of the edit page's stakeholder table, columns the planner lacks included.
+const PAGE_TABLE_CELL_RE = /^stkhldr\[\d+\]\[/;
 // MPP's own answers to an add, edit or delete post. Anything else (or an unreadable body) is
 // ambiguous: the mission may exist, so the caller must check MPP before sending again.
 const MPP_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
@@ -367,11 +369,12 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     const sent = new Set();
     const body = new FormData();
     body.append("id", id);
-    // The edit page names its stakeholder cells bare (the repeater renames them on submit);
-    // when the planner sends the table under MPP's submitted names, the bare ones are dropped.
+    // parseEditForm names the page's stakeholder rows as the repeater submits them,
+    // stkhldr[<row>][<column>]. Cells the planner sends replace the whole table, so no page row
+    // is posted beside them; with no cell sent, the page's rows are posted as they are.
     const isTableCell = (name) => isStakeholderName(name) && isAllowedFieldName(type, name);
     const sendsTable = entries.some(([name]) => isTableCell(name));
-    if (sendsTable) for (const column of STAKEHOLDER_COLUMNS) sent.add(column);
+    const isPageTableCell = (name) => PAGE_TABLE_CELL_RE.test(name);
     for (const [name, value] of entries) {
       if (isTableCell(name)) {
         sent.add(name);
@@ -388,6 +391,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     }
     for (const name of form.fieldNames) {
       if (sent.has(name) || !Object.hasOwn(form.values, name)) continue;
+      if (sendsTable && isPageTableCell(name)) continue;
       const current = form.values[name];
       for (const value of Array.isArray(current) ? current : [current]) body.append(name, value);
     }
