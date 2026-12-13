@@ -179,6 +179,18 @@ export async function taskDocs() {
   return (await res.json()).documents ?? [];
 }
 
+// Deletes fields of one stored document (its full `name` from taskDocs), as an older app
+// version or an import would have left it. A path segment outside [A-Za-z0-9_] is backtick-quoted.
+export async function deleteDocFields(name, fieldPaths) {
+  const query = new URLSearchParams();
+  for (const path of fieldPaths) query.append("updateMask.fieldPaths", path);
+  await call(`${FIRESTORE}/v1/${name}?${query}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+    body: JSON.stringify({ fields: {} }),
+  });
+}
+
 export async function openTaskModal(page) {
   await page.getByRole("button", { name: "เพิ่มงานใหม่" }).click();
   await expect(page.locator("#task-modal")).toBeVisible();

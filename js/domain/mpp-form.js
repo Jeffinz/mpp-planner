@@ -226,12 +226,15 @@ function stakeholderEntries(field, values, emptyGroups) {
  * Assembles one mission's form entries from the planner task and the values typed into it.
  * Entries follow schema order and skip empty values; `missing` lists required fields left empty.
  * `emptyGroups` holds the stakeholder groups whose loaded person list holds no one.
+ * `keepMppTable` marks a save that leaves MPP's stakeholder table alone unless rows are typed,
+ * so a table with no cell is not required.
  */
-export function assembleMission({ type, task = {}, values = {}, emptyGroups = new Set() }) {
+export function assembleMission({ type, task = {}, values = {}, emptyGroups = new Set(), keepMppTable = false }) {
   const entries = [];
   const missing = [];
   for (const field of fieldsOf(type)) {
     if (field.kind === "stakeholders") {
+      if (keepMppTable && stakeholderRows(values).length === 0) continue;
       const table = stakeholderEntries(field, values, emptyGroups);
       entries.push(...table.entries);
       missing.push(...table.missing);

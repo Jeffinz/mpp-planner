@@ -36,6 +36,7 @@ import {
 import {
   editValues,
   effectiveMpp,
+  keepsMppTable,
   mppDeletePlan,
   mppEditStatus,
   mppSaveAction,
@@ -619,6 +620,14 @@ async function saveTask(event) {
     }
   }
 
+  // The task is the source of truth, so it is saved with the MPP values before any relay call.
+  // A task bound to an MPP id is edited there; one at MPP without an id is never sent twice.
+  // A create or edit is stored as "sending" until the relay answers, so a reload mid-send
+  // reads it as needs_check.
+  const stored = existing?.mpp ?? null;
+  const previous = stored ? effectiveMpp(stored) : null;
+  const action = mppSaveAction(previous);
+
   // The form is the mission form, so the task always carries a mission.
   const type = Number($("task-mpp-type").value);
   const values = readMppValues();
@@ -627,19 +636,13 @@ async function saveTask(event) {
     task: { date, timeStart, timeEnd, project },
     values,
     emptyGroups: emptyPersonGroups(),
+    keepMppTable: keepsMppTable(action, stored?.values),
   });
   if (missing.length > 0) {
     blockMppSave(`กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`);
     return;
   }
 
-  // The task is the source of truth, so it is saved with the MPP values before any relay call.
-  // A task bound to an MPP id is edited there; one at MPP without an id is never sent twice.
-  // A create or edit is stored as "sending" until the relay answers, so a reload mid-send
-  // reads it as needs_check.
-  const stored = existing?.mpp ?? null;
-  const previous = stored ? effectiveMpp(stored) : null;
-  const action = mppSaveAction(previous);
   let mpp = { type, values, status: "sending" };
   if (action === "edit") {
     const shown = new Set(mppFieldControls.keys());

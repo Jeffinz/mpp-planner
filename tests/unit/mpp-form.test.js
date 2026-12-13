@@ -447,6 +447,18 @@ test("a type 1 mission needs no person for a group whose person list holds no on
   assert.ok(!entries.some(([name]) => name === "stkhldr[0][group_psn_lst_id]"));
 });
 
+test("a save that keeps MPP's table neither requires nor sends an untouched table", () => {
+  const { entries, missing } = assembleMission({ type: 1, values: {}, keepMppTable: true });
+  assert.ok(!missing.some((field) => field.name.startsWith("stkhldr")));
+  assert.ok(!entries.some(([name]) => name.startsWith("stkhldr")));
+});
+
+test("rows typed over MPP's table must still be complete", () => {
+  const values = stakeholderValues([{ group_psn_id: "GP-000001" }]);
+  const { missing } = assembleMission({ type: 1, values, keepMppTable: true });
+  assert.ok(missing.some((field) => field.name === "stkhldr[0][level_pblc_id]"));
+});
+
 test("assembleEdit sends the stakeholder rows once, with no stale row", () => {
   const { entries } = assembleEdit({
     type: 1,

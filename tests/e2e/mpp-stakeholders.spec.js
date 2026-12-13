@@ -10,6 +10,8 @@ import {
   openTaskModal,
   fillStakeholderRow,
   STAKEHOLDER_CELLS,
+  taskDocs,
+  deleteDocFields,
 } from "./helpers.js";
 
 test.beforeEach(async ({ page }) => {
@@ -211,6 +213,57 @@ test("changing a row's group clears its person before the new list arrives", asy
   releaseSecond();
   await expect(cell(page, 0, "group_psn_lst_id").locator("option[value=PL-9]")).toHaveText("สารวัตรกำนัน");
   await expect(cell(page, 0, "group_psn_lst_id")).toHaveValue("");
+});
+
+// A bound type 1 task saved before the planner had the table: MPP holds rows, the task none.
+async function bindType1WithoutTable(page) {
+  const calls = { creates: [], edits: [] };
+  await openType1(page, {
+    ...missionRoutes(calls.creates, () => ({ status: "success", mppId: "mpp-s6" })),
+    edit: ({ body }) => {
+      calls.edits.push(body);
+      return { status: "success" };
+    },
+  });
+  await fillType1Body(page);
+  await fillStakeholderRow(page, 0, STAKEHOLDER_CELLS);
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  await page.locator("#btn-close-task").click();
+
+  const [task] = await taskDocs();
+  const cells = Object.keys(task.fields.mpp.mapValue.fields.values.mapValue.fields).filter((name) => name.startsWith("stkhldr["));
+  expect(cells.length).toBeGreaterThan(0);
+  await deleteDocFields(task.name, cells.map((name) => `mpp.values.\`${name}\``));
+  await page.reload();
+  await expect(page.locator("#app")).toBeVisible();
+  await page.locator(".calendar .badge", { hasText: "งานตารางผู้มีส่วนได้ส่วนเสีย" }).click();
+  await expect(page.locator(".mpp-stakeholder-row")).toHaveCount(1);
+  await expect(cell(page, 0, "group_psn_id")).toHaveValue("");
+  return calls;
+}
+
+test("editing a bound type 1 task with no stored table leaves MPP's table alone", async ({ page }) => {
+  const calls = await bindType1WithoutTable(page);
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+
+  // The task already reads "sent", so the edit call itself is the signal.
+  await expect.poll(() => calls.edits.length).toBe(1);
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls.edits[0].entries.filter(([name]) => name.startsWith("stkhldr"))).toEqual([]);
+});
+
+test("rows typed into a bound type 1 task with no stored table replace MPP's", async ({ page }) => {
+  const calls = await bindType1WithoutTable(page);
+  await fillStakeholderRow(page, 0, { ...STAKEHOLDER_CELLS, level_pblc_id: "P2" });
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+
+  // The task already reads "sent", so the edit call itself is the signal.
+  await expect.poll(() => calls.edits.length).toBe(1);
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(Object.fromEntries(calls.edits[0].entries)["stkhldr[0][level_pblc_id]"]).toBe("P2");
 });
 
 test("a stored type 1 task reopens with its rows and Thai text", async ({ page }) => {
