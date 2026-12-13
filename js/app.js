@@ -26,6 +26,7 @@ import { createRelayClient } from "./domain/mpp-relay-client.js";
 import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
+import { bangkokToday, bangkokYearMonth } from "./domain/bangkok-time.js";
 import { EDIT_FILE_TYPES, attachmentsFrom, canAddFiles, fileProblem, missionFileRule } from "./domain/mpp-files.js";
 import {
   OTHER_PERSON,
@@ -65,10 +66,11 @@ if (useEmulators) {
   connectAuthEmulator(auth, "http://127.0.0.1:4183", { disableWarnings: true });
 }
 
-const today = new Date();
+// The calendar opens on Bangkok's month wherever the browser runs.
+const opening = bangkokYearMonth();
 const state = {
-  year: today.getFullYear(),
-  month: today.getMonth(), // 0-based
+  year: opening.year,
+  month: opening.month, // 0-based
   tasks: [],
   holidays: new Set(), // weekday holidays; doc id = "YYYY-MM-DD"
   workdays: new Set(), // weekend days the user has marked as working days
@@ -410,7 +412,7 @@ function mppListRow(iso, meta, title) {
 function populateYears() {
   const select = $("select-year");
   select.replaceChildren();
-  for (const y of calendar.yearOptions(today.getFullYear(), state.year)) {
+  for (const y of calendar.yearOptions(Number(bangkokToday().slice(0, 4)), state.year)) {
     select.append(el("option", { value: y }, String(y + 543)));
   }
 }
@@ -474,7 +476,7 @@ function shiftPickerMonth(delta) {
 
 function renderDatePicker() {
   const selected = calendar.parseThaiDate(picker.input.value);
-  const todayIso = ymd(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayIso = bangkokToday();
   const days = calendar.monthCells(picker.year, picker.month).map((iso) => {
     if (!iso) return el("span");
     const classes = ["dp-day"];
