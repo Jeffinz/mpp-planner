@@ -111,6 +111,39 @@ test("an edit that fails on the network keeps the change and needs a check, and 
   expect(calls.creates).toHaveLength(1);
 });
 
+// Reads a task document's MPP map from the emulator as plain strings.
+async function storedMpp(project) {
+  const docs = await taskDocs();
+  const task = docs.find((doc) => doc.fields.project?.stringValue === project);
+  const fields = task?.fields.mpp?.mapValue.fields ?? {};
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, value.stringValue]));
+}
+
+test("an edit is stored as sending until the relay answers, so a reload asks for a check", async ({ page }) => {
+  const { calls, routes } = relayRoutes({
+    // The first edit never answers, as when the page closes mid-send.
+    edit: (call) => (call === 1 ? new Promise(() => {}) : { status: "success" }),
+  });
+  await stubRelay(page, routes);
+  await createTask(page, "งานค้างส่ง");
+
+  await reopen(page, "งานค้างส่ง");
+  await page.locator("#task-project").fill("งานค้างส่ง แก้ไข");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.edits.length).toBe(1);
+  await expect.poll(async () => (await storedMpp("งานค้างส่ง แก้ไข")).status).toBe("sending");
+
+  await page.reload();
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.locator(".calendar .badge.mpp-needs-check", { hasText: "งานค้างส่ง แก้ไข" })).toBeVisible();
+  await reopen(page, "งานค้างส่ง แก้ไข");
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls.edits).toHaveLength(2);
+  expect(calls.creates).toHaveLength(1);
+});
+
 // Adds a delete stub to relay routes; `answer` gives each delete call's answer.
 function withDelete(routes, answer) {
   const deletes = [];

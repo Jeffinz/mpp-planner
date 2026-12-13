@@ -260,7 +260,7 @@ function mppDevelopmentNode(entry) {
 
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
-  const marker = MPP_NODE_CLASS[task.mpp?.status];
+  const marker = mppNodeClass(task);
   return el(
     "button",
     {
@@ -361,7 +361,7 @@ function renderList() {
 
 function listRow(iso, task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
-  const marker = MPP_NODE_CLASS[task.mpp?.status];
+  const marker = mppNodeClass(task);
   return el(
     "button",
     {
@@ -626,12 +626,14 @@ async function saveTask(event) {
 
   // The task is the source of truth, so it is saved with the MPP values before any relay call.
   // A task bound to an MPP id is edited there; one at MPP without an id is never sent twice.
+  // A create or edit is stored as "sending" until the relay answers, so a reload mid-send
+  // reads it as needs_check.
   const stored = existing?.mpp ?? null;
   const previous = stored ? effectiveMpp(stored) : null;
   const action = mppSaveAction(previous);
   let mpp = { type, values, status: "sending" };
   if (action === "edit") {
-    mpp = { ...stored, values: editValues(stored.type, stored.values, values), status: previous.status };
+    mpp = { ...stored, values: editValues(stored.type, stored.values, values), status: "sending" };
   } else if (action === "local") {
     mpp = { ...stored, type, values, status: previous.status };
   }
@@ -1313,9 +1315,14 @@ function setupMppSection(task) {
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
 
+// A task node wears its effective status, so a send that never answered reads as needs_check.
+function mppNodeClass(task) {
+  return task.mpp ? MPP_NODE_CLASS[effectiveMpp(task.mpp).status] : undefined;
+}
+
 function mppMarkerNode(task) {
-  if (!MPP_NODE_CLASS[task.mpp?.status]) return null;
-  return el("span", { class: "mpp-dot", title: mppStatusText(task.mpp) });
+  if (!mppNodeClass(task)) return null;
+  return el("span", { class: "mpp-dot", title: mppStatusText(effectiveMpp(task.mpp)) });
 }
 
 // Writes the task's MPP status alone, so the task fields saved a moment earlier are kept.
