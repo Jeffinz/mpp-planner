@@ -1,0 +1,42 @@
+// Excerpts of MPP js_script/mission/mission1_add.js (public site script, no personal data).
+// Facts: rows numbered from 0 ((this).index()); first row cannot be deleted; OTHR option text below.
+
+   var repeater = function() {
+     $('#kt_repeater_3').repeater({
+         initEmpty: false,
+         isFirstItemUndeletable: true,
+         defaultValues: {
+              'text-input': 'foo'
+          },
+         show: function() {
+            var repeaterItems = $("div[data-repeater-item]");
+            var no = repeaterItems.length;
+            no = no - 1;
+            var no  = $(this).index();
+
+            $("[name='stkhldr["+no+"][no]']").html(no+1);
+            $("[name='stkhldr["+no+"][no_del]']").html(no+1);
+
+...
+   var loadPsn = function(group_psn_id, elmt){
+      var url = ROOT+'api/api_core/get_type_psn';
+      $.post(url , {
+          id : group_psn_id
+      }, function(data) {
+          var arr = JSON.parse(data);
+          $(elmt).html('<option value="">--กรุณาเลือกประเภทคน--</option>');
+          $.each(arr, function(i, v) {
+              var $opt = $("<option></option>");
+              $opt.attr("value",v.group_psn_lst_id);
+              $opt.html(v.group_psn_lst_name);
+              $opt.appendTo(elmt);
+          });
+          var $opt = $("<option></option>");
+           $opt.attr("value","OTHR");
+           $opt.html("อื่น ๆ (ระบุ)");
+           $opt.appendTo(elmt);
+      }).fail(function() {
+          $(elmt).html('<option value="">--ไม่สามารถเลือกประเภทคน--</option>');
+      });
+
+   }
