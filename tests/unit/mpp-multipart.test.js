@@ -90,6 +90,30 @@ test("leading parts over the limit are 413", async () => {
   await rejectsWith(readLeadingFields(await multipartRequest(form), { maxBytes: 1024 }), 413);
 });
 
+// The reader pulls a chunk only while the part it looks for is not yet buffered, so the buffer
+// passes the limit only when the leading parts do; a chunk running into file bytes is fine.
+test("a large chunk holding small fields and file bytes is read under a small limit", async () => {
+  const file = new File([new Uint8Array(64 * 1024)], "a.png", { type: "image/png" });
+  const { bytes, contentType } = await encoded(missionForm({ files: [file] }));
+  const pieces = [bytes.subarray(0, 10), bytes.subarray(10)];
+  const source = new ReadableStream({
+    pull(controller) {
+      if (pieces.length > 0) controller.enqueue(pieces.shift());
+      else controller.close();
+    },
+  }, { highWaterMark: 0 });
+  const request = new Request(URL_ROOT, {
+    method: "POST",
+    body: source,
+    duplex: "half",
+    headers: { "content-type": contentType, "content-length": String(bytes.byteLength) },
+  });
+
+  const read = await readLeadingFields(request, { maxBytes: 1024 });
+  assert.equal(read.fileField, "pic[]");
+  assert.equal(read.fields.get("type"), "4");
+});
+
 test("a body that is not multipart is 400", async () => {
   const request = new Request(URL_ROOT, {
     method: "POST",
