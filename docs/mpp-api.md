@@ -106,10 +106,18 @@ optional เพราะบอกเงื่อนไขแบบมีเง�
 
 ```
 POST /api/mission/holiday_list    yr, holiday_dt, page
-POST /api/mission/holiday_add
+POST /api/mission/holiday_add     multipart: holiday_date, holiday_dt (ไม่มี token)
 POST /api/mission/holiday_del     id (ไม่ต้องมี token)
 GET  /mission/holiday_edit?id=<id>
 ```
+
+`holiday_dt` ของ `holiday_list` เป็นตัวกรองรายละเอียด ไม่ใช่วันที่ แต่ของ `holiday_add` คือรายละเอียดที่ต้องกรอก
+(`holiday_date` คือวันที่ ปุ่ม datepicker แบบ พ.ศ. `dd/mm/yyyy`) ผลของ add เป็น JSON `success` / `time_out` /
+`duplc` หรือสถานะอื่น และ **ไม่คืน id** relay จึงอ่านรายการของ ค.ศ. นั้นหลังเพิ่มแล้วหาแถวที่วันที่ตรงกัน
+ถ้าไม่พบหรือพบสองแถว (มีคนเพิ่มด้วยมือ) ตอบ `needs_check` ไม่เดา id
+
+Relay: `GET /holidays?yr=2026` (ค.ศ. 4 หลัก) ตอบ `{rows}`; `POST /holidays` `{date: "YYYY-MM-DD", detail?}` ตอบ
+`{status: "success", id}` หรือ `{status: "needs_check", message}`; `POST /holidays/delete` `{id}`
 
 ### การพัฒนาตนเอง
 

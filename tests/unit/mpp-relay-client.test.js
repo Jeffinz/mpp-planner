@@ -277,3 +277,27 @@ test("missionDetail still throws any other failure", async () => {
   const { relay } = client([jsonResponse({ error: "mpp request failed" }, { status: 502 })]);
   await assert.rejects(() => relay.missionDetail({ type: 2, id: "x" }), { status: 502 });
 });
+
+test("listHolidays gets a CE year's rows", async () => {
+  const answer = { rows: [{ id: "h-1=", holidayDate: "11/11/2569", detail: "วันหยุด" }] };
+  const { relay, calls } = client([jsonResponse(answer)]);
+  assert.deepEqual(await relay.listHolidays({ yr: "2026" }), answer);
+  assert.equal(calls[0].url, `${BASE}/holidays?yr=2026`);
+  assert.equal(calls[0].init.method, "GET");
+});
+
+test("addHoliday posts the ISO date and detail as JSON", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success", id: "h-1=" })]);
+  assert.deepEqual(await relay.addHoliday({ date: "2026-11-11", detail: "วันหยุด" }), { status: "success", id: "h-1=" });
+  assert.equal(calls[0].url, `${BASE}/holidays`);
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers["content-type"], "application/json");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { date: "2026-11-11", detail: "วันหยุด" });
+});
+
+test("deleteHoliday posts the id as JSON", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  assert.deepEqual(await relay.deleteHoliday({ id: "h-1=" }), { status: "success" });
+  assert.equal(calls[0].url, `${BASE}/holidays/delete`);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { id: "h-1=" });
+});

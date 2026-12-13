@@ -743,3 +743,111 @@ test("missionDetail of an id MPP does not have is not_found", async () => {
   assert.deepEqual(await mpp.missionDetail({ type: 4, id: "gone" }), { status: "not_found" });
   assert.equal(calls.length, 2);
 });
+
+// ---- holidays ----
+
+const holidayTable = (count, rows) =>
+  `<div><label>จำนวน ${count} รายการ</label></div><table><thead><tr><th>ลำดับ</th><th>วันหยุด</th><th>รายละเอียด</th><th>Action</th></tr></thead>` +
+  rows
+    .map(
+      ([date, id], index) =>
+        `<tr><td>${index + 1}</td><td>${date}</td><td>วันหยุด</td><td><a class="btn-del" href-val="${id}">ลบ</a></td></tr>`
+    )
+    .join("") +
+  "</table>";
+
+test("listHolidays posts the CE year and every page, and maps MPP's rows", async () => {
+  const { mpp, calls } = signedIn(
+    textResponse(holidayTable(3, [["10/11/2569", "a="], ["11/11/2569", "b="]])),
+    textResponse(holidayTable(3, [["12/11/2569", "c="]]))
+  );
+  const rows = await mpp.listHolidays({ yr: "2026" });
+  assert.deepEqual(rows.map((row) => [row.id, row.holidayDate]), [
+    ["a=", "10/11/2569"], ["b=", "11/11/2569"], ["c=", "12/11/2569"],
+  ]);
+  assert.equal(calls[1].url, `${BASE}/api/mission/holiday_list`);
+  assert.equal(calls[1].init.method, "POST");
+  assert.equal(calls[1].init.headers.cookie, "MPP=sess123");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[1].init.body)), { yr: "2026", holiday_dt: "", page: "1" });
+  assert.equal(new URLSearchParams(calls[2].init.body).get("page"), "2");
+});
+
+test("listHolidays reads MPP's own capture, and fails when that page is all it gets of a longer list", async () => {
+  const { mpp } = signedIn(textResponse(fixture("holiday-list-fragment.html")), textResponse(holidayTable(47, [])));
+  await assert.rejects(() => mpp.listHolidays({ yr: "2026" }), /of 47/);
+});
+
+// MPP's empty holiday list was never captured; the empty mission list stands in, on the guess that
+// both lists share one empty row. Live acceptance settles it.
+test("a year without holidays is an empty list, not a failure", async () => {
+  const { mpp } = signedIn(textResponse(fixture("mission4-list-empty.html")));
+  assert.deepEqual(await mpp.listHolidays({ yr: "2027" }), []);
+});
+
+test("a holiday list that ends short of MPP's count, or is not a list, is a failure", async () => {
+  const short = signedIn(textResponse(holidayTable(3, [["10/11/2569", "a="]])), textResponse(holidayTable(3, [])));
+  await assert.rejects(() => short.mpp.listHolidays({ yr: "2026" }), /1 of 3/);
+  const outage = signedIn(textResponse("<html><body>ระบบปิดปรับปรุง</body></html>"));
+  await assert.rejects(() => outage.mpp.listHolidays({ yr: "2026" }), /not a holiday list/i);
+  const login = signedIn(textResponse(LOGIN_PAGE));
+  await assert.rejects(() => login.mpp.listHolidays({ yr: "2026" }), /login page/i);
+});
+
+test("addHoliday posts the Buddhist-era date and detail, then returns the id found in that year's list", async () => {
+  const { mpp, calls } = signedIn(
+    jsonResponse({ status: "success" }),
+    textResponse(holidayTable(2, [["10/11/2569", "a="], ["11/11/2569", "b="]]))
+  );
+  assert.deepEqual(await mpp.addHoliday({ date: "2026-11-11", detail: "วันหยุด" }), { status: "success", id: "b=" });
+  assert.equal(calls[1].url, `${BASE}/api/mission/holiday_add`);
+  assert.equal(calls[1].init.method, "POST");
+  assert.ok(calls[1].init.body instanceof FormData);
+  assert.deepEqual([...calls[1].init.body.entries()], [["holiday_date", "11/11/2569"], ["holiday_dt", "วันหยุด"]]);
+  assert.equal(calls[2].url, `${BASE}/api/mission/holiday_list`);
+  assert.equal(new URLSearchParams(calls[2].init.body).get("yr"), "2026");
+});
+
+test("a holiday added on 1 January is looked up in the new year's list", async () => {
+  const { mpp, calls } = signedIn(jsonResponse({ status: "success" }), textResponse(holidayTable(1, [["01/01/2570", "n="]])));
+  assert.deepEqual(await mpp.addHoliday({ date: "2027-01-01", detail: "วันหยุด" }), { status: "success", id: "n=" });
+  assert.equal(new URLSearchParams(calls[2].init.body).get("yr"), "2027");
+});
+
+// Two rows on one date (one added by hand in MPP) cannot say which id is ours.
+test("addHoliday answers needs_check when the id is ambiguous or missing", async () => {
+  const twice = signedIn(
+    jsonResponse({ status: "success" }),
+    textResponse(holidayTable(2, [["11/11/2569", "a="], ["11/11/2569", "b="]]))
+  );
+  assert.deepEqual(await twice.mpp.addHoliday({ date: "2026-11-11", detail: "วันหยุด" }), {
+    status: "needs_check",
+    message: "เพิ่มใน MPP แล้วแต่หา id ไม่ได้ (ambiguous)",
+  });
+  const none = signedIn(jsonResponse({ status: "success" }), textResponse(holidayTable(1, [["10/11/2569", "a="]])));
+  assert.equal((await none.mpp.addHoliday({ date: "2026-11-11", detail: "วันหยุด" })).message, "เพิ่มใน MPP แล้วแต่หา id ไม่ได้ (none)");
+});
+
+test("addHoliday turns a duplicate into needs_check and passes other statuses through", async () => {
+  for (const status of ["duplc", "dup_snd"]) {
+    const { mpp, calls } = signedIn(jsonResponse({ status }));
+    const result = await mpp.addHoliday({ date: "2026-11-11", detail: "วันหยุด" });
+    assert.equal(result.status, "needs_check");
+    assert.equal(calls.length, 2);
+  }
+  const expired = signedIn(jsonResponse({ status: "time_out" }));
+  assert.deepEqual(await expired.mpp.addHoliday({ date: "2026-11-11", detail: "วันหยุด" }), { status: "time_out" });
+});
+
+test("addHoliday refuses a date it cannot write for MPP before any call", async () => {
+  const { mpp, calls } = client([]);
+  await assert.rejects(() => mpp.addHoliday({ date: "10/11/2569", detail: "วันหยุด" }), MppInputError);
+  assert.equal(calls.length, 0);
+});
+
+test("deleteHoliday posts the id form-encoded", async () => {
+  const { mpp, calls } = signedIn(jsonResponse({ status: "success" }));
+  assert.deepEqual(await mpp.deleteHoliday({ id: "b=" }), { status: "success" });
+  assert.equal(calls[1].url, `${BASE}/api/mission/holiday_del`);
+  assert.equal(calls[1].init.headers["content-type"], "application/x-www-form-urlencoded");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[1].init.body)), { id: "b=" });
+});

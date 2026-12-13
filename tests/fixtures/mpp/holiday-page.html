@@ -1,0 +1,39 @@
+             </div>
+            <div class="card-body d-flex justify-content-center">
+                <script src="/js_script/mission/holiday_add.js?v=1.0.62"></script>
+              
+                <form class="form form-cs-1" method="post" id="formdata" autocomplete="off" >
+                      <div class="form-group row">
+                        <label for="holiday_date" class="col-sm-2 col-form-label">วันที่ <span class="text-danger">*</span></label>
+                        <div class="col-sm-3">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-calendar-alt"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="holiday_date" id="holiday_date" placeholder="--วันที่--" value="" readonly data-datepicker/>
+
+                            </div>
+                             <small class="text-muted font-italic">วันหยุด</small>
+                        </div>
+                      </div>
+
+                      <div class="form-group row">
+                            <label class="col-sm-2 col-form-label">รายละเอียด <span class="text-danger">*</span></label>
+                            <div class="col-sm-8">
+                                <input type="text" class="form-control" name="holiday_dt" id="holiday_dt" placeholder="--รายละเอียด--" />
+                            </div>
+                     </div>
+
+                      <div class="form-group row">
+                        <label class="col-sm-2"></label>
+                        <div class="col-sm-10">
+                            <button type="button" name="add" value="add" class="btn btn-cs-success btn-add"><i class="fas fa-save"></i> บันทึก</button>
+                        </div>
+                      </div>
+                    
+                </form>
+                
+
+             </div>

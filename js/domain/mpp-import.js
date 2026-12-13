@@ -213,3 +213,22 @@ export async function collectMppRecords({ relay, beYear, onProgress = () => {} }
   }
   return records;
 }
+
+/**
+ * Every MPP holiday row dated inside a Buddhist-era fiscal year. The year runs October to
+ * September, so it spans two CE years and both lists are read; `planHolidayImport` drops the
+ * rows outside the range. Any relay failure rejects, so the caller writes nothing.
+ */
+export async function collectMppHolidays({ relay, beYear }) {
+  const { start, end } = fiscalYearRange(beYear);
+  const rows = [];
+  const seen = new Set();
+  for (const yr of [start.slice(0, 4), end.slice(0, 4)]) {
+    for (const row of (await relay.listHolidays({ yr })).rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
+    }
+  }
+  return rows;
+}

@@ -738,3 +738,92 @@ test("an MPP failure while listing is a 502", async () => {
   const response = await app(getRequest("/missions/list?type=4&yr=2027&page=1"));
   assert.equal(response.status, 502);
 });
+
+// ---- holidays ----
+
+function holidayApp() {
+  const calls = [];
+  const { app } = buildApp({
+    overrides: {
+      async listHolidays(args) {
+        calls.push(["list", args]);
+        return [{ id: "h-1=", holidayDate: "11/11/2569", detail: "วันหยุด" }];
+      },
+      async addHoliday(args) {
+        calls.push(["add", args]);
+        return { status: "success", id: "h-1=" };
+      },
+      async deleteHoliday(args) {
+        calls.push(["delete", args]);
+        return { status: "success" };
+      },
+    },
+  });
+  return { app, calls };
+}
+
+function jsonPost(path, body, { token = GOOD_TOKEN } = {}) {
+  const headers = { "content-type": "application/json", origin: ALLOWED_ORIGIN };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`${URL_ROOT}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+test("GET /holidays passes the CE year to MPP and answers its rows", async () => {
+  const { app, calls } = holidayApp();
+  const response = await app(getRequest("/holidays?yr=2026"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { rows: [{ id: "h-1=", holidayDate: "11/11/2569", detail: "วันหยุด" }] });
+  assert.deepEqual(calls, [["list", { yr: "2026" }]]);
+});
+
+test("GET /holidays refuses a BE or malformed year before MPP", async () => {
+  const { app, calls } = holidayApp();
+  for (const query of ["yr=2570", "yr=26", "yr=", ""]) {
+    assert.equal((await app(getRequest(`/holidays?${query}`))).status, 400, query);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("POST /holidays adds the date with the default detail", async () => {
+  const { app, calls } = holidayApp();
+  const response = await app(jsonPost("/holidays", { date: "2026-11-11" }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "success", id: "h-1=" });
+  assert.deepEqual(calls, [["add", { date: "2026-11-11", detail: "วันหยุด" }]]);
+});
+
+test("POST /holidays refuses a Buddhist-era date, an impossible day and a bad detail before MPP", async () => {
+  const { app, calls } = holidayApp();
+  for (const body of [
+    { date: "10/11/2569" },
+    { date: "2026-02-30" },
+    { date: "2026-11-11", detail: "" },
+    { date: "2026-11-11", detail: "x".repeat(201) },
+    { date: "2026-11-11", detail: 5 },
+    {},
+  ]) {
+    assert.equal((await app(jsonPost("/holidays", body))).status, 400, JSON.stringify(body).slice(0, 40));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("POST /holidays/delete passes the id to MPP", async () => {
+  const { app, calls } = holidayApp();
+  const response = await app(jsonPost("/holidays/delete", { id: "h-1=" }));
+  assert.deepEqual(await response.json(), { status: "success" });
+  assert.deepEqual(calls, [["delete", { id: "h-1=" }]]);
+  assert.equal((await app(jsonPost("/holidays/delete", {}))).status, 400);
+});
+
+test("the holiday routes need a valid token", async () => {
+  const { app, calls } = holidayApp();
+  assert.equal((await app(getRequest("/holidays?yr=2026", { token: null }))).status, 401);
+  assert.equal((await app(jsonPost("/holidays", { date: "2026-11-11" }, { token: "bad" }))).status, 401);
+  assert.equal((await app(jsonPost("/holidays/delete", { id: "x" }, { token: null }))).status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test("an MPP failure while adding a holiday is a 502", async () => {
+  const { app } = buildApp({ overrides: { async addHoliday() { throw new Error("MPP holiday add failed: HTTP 500"); } } });
+  assert.equal((await app(jsonPost("/holidays", { date: "2026-11-11" }))).status, 502);
+});

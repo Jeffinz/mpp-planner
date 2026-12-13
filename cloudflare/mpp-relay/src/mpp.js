@@ -1,10 +1,11 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
-import { parseMissionRows, parseRowCount } from "../../../scripts/lib/mpp-parse.mjs";
+import { parseHolidayRows, parseMissionRows, parseRowCount } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseAttachmentUrls, parseEditForm, textOf } from "./edit-page.js";
-import { allowedFieldNames, isAllowedFieldName, titleField } from "../../../js/domain/mpp-form.js";
+import { allowedFieldNames, formatMppDate, isAllowedFieldName, titleField } from "../../../js/domain/mpp-form.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 import { fixedLengthBody, spliceMultipart } from "./multipart.js";
+import { findHolidayId, holidayListYear } from "../../../js/domain/mpp-holidays.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -26,6 +27,8 @@ const PAGE_TABLE_CELL_RE = /^stkhldr\[\d+\]\[/;
 const MPP_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
 // MPP's edit page for an id it does not have shows this notice and no form.
 const NOT_FOUND_NOTICE = "ไม่พบข้อมูลที่ต้องการดำเนินการ";
+// As the mission lists: MPP lists 20 rows a page, so 100 pages hold any real year of holidays.
+const MAX_HOLIDAY_PAGES = 100;
 // An empty mission list has no "จำนวน N รายการ" label, only this row under the table head.
 const EMPTY_LIST_NOTICE = "ไม่พบข้อมูล";
 
@@ -540,6 +543,82 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
     return { status: "success", title: values[titleField(mission)] ?? "", values, attachments };
   }
 
+  // Every holiday row of one CE year. A list that ends short of MPP's own count fails, so a
+  // partial list never reads as "this date has no holiday".
+  async function holidayRows(cookie, yr) {
+    const rows = [];
+    const seen = new Set();
+    let count = null;
+    for (let page = 1; page <= MAX_HOLIDAY_PAGES; page += 1) {
+      const response = await request("holiday list", "/api/mission/holiday_list", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie,
+          "x-requested-with": "XMLHttpRequest",
+        },
+        body: new URLSearchParams({ yr: String(yr), holiday_dt: "", page: String(page) }),
+      });
+      const html = await response.text();
+      if (hasPasswordInput(html)) throw new Error("MPP holiday list failed: MPP returned its login page");
+      const pageRows = parseHolidayRows(html);
+      count = parseRowCount(html);
+      // A year without holidays has no count label, as an empty mission list has none.
+      if (count === null && pageRows.length === 0 && html.includes(EMPTY_LIST_NOTICE) && /<th\b/i.test(html)) count = 0;
+      if (count === null) throw new Error("MPP holiday list failed: the answer is not a holiday list");
+      for (const row of pageRows) {
+        if (!row.id) throw new Error("MPP holiday list has a row without an id");
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push({ id: row.id, holidayDate: row.holidayDate, detail: row.detail });
+      }
+      if (pageRows.length === 0 || rows.length >= count) break;
+    }
+    if (rows.length < count) throw new Error(`MPP holiday list failed: ${rows.length} of ${count} rows`);
+    return rows;
+  }
+
+  async function listHolidays({ yr }) {
+    return holidayRows(await signIn(), yr);
+  }
+
+  // MPP's add answers no id, so the id is the one list row of that CE year with the date.
+  async function addHoliday({ date, detail }) {
+    const mppDate = formatMppDate(date);
+    if (!mppDate) throw new MppInputError("bad_date", `holiday date ${date} is not a YYYY-MM-DD date`, { field: "date" });
+    const cookie = await signIn();
+    const form = new FormData();
+    form.set("holiday_date", mppDate);
+    form.set("holiday_dt", detail);
+    const response = await request("holiday add", "/api/mission/holiday_add", {
+      method: "POST",
+      headers: { cookie, "x-requested-with": "XMLHttpRequest" },
+      body: form,
+    });
+    const result = readMppStatus(await response.text(), "holiday add");
+    if (result.status === "duplc" || result.status === "dup_snd") {
+      return { status: "needs_check", message: "MPP มีวันหยุดวันนี้อยู่แล้ว ให้ตรวจ id ใน MPP" };
+    }
+    if (result.status !== "success") return result;
+    const found = findHolidayId(await holidayRows(cookie, holidayListYear(date)), date);
+    if (found.problem) return { status: "needs_check", message: `เพิ่มใน MPP แล้วแต่หา id ไม่ได้ (${found.problem})` };
+    return { status: "success", id: found.id };
+  }
+
+  async function deleteHoliday({ id }) {
+    const cookie = await signIn();
+    const response = await request("holiday delete", "/api/mission/holiday_del", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({ id }),
+    });
+    return readMppStatus(await response.text(), "holiday delete");
+  }
+
   async function reference(kind, params = {}) {
     if (!Object.hasOwn(REFERENCE_PATHS, kind)) {
       throw new Error(`MPP reference: unknown kind ${kind}`);
@@ -569,6 +648,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
   }
 
   return {
-    formOptions, createMission, editMission, deleteMission, missionFiles, listMissions, missionDetail, reference,
+    formOptions, createMission, editMission, deleteMission, missionFiles, listMissions, missionDetail,
+    listHolidays, addHoliday, deleteHoliday, reference,
   };
 }

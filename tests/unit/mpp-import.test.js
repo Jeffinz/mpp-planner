@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { collectMppRecords, hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import { collectMppHolidays, collectMppRecords, hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 
 const NOW = "2026-12-13T03:00:00.000Z";
@@ -347,4 +347,22 @@ test("collect reports progress after every detail", async () => {
     { type: 4, done: 1, total: 2 },
     { type: 4, done: 2, total: 2 },
   ]);
+});
+
+test("collectMppHolidays reads both CE years of the fiscal year and each row once", async () => {
+  const asked = [];
+  const relay = {
+    async listHolidays({ yr }) {
+      asked.push(yr);
+      return { rows: [{ id: `${yr}-a`, holidayDate: "01/01/2570" }, { id: "shared", holidayDate: "05/12/2569" }] };
+    },
+  };
+  const rows = await collectMppHolidays({ relay, beYear: 2570 });
+  assert.deepEqual(asked, ["2026", "2027"]);
+  assert.deepEqual(rows.map((row) => row.id), ["2026-a", "shared", "2027-a"]);
+});
+
+test("collectMppHolidays rejects when the relay fails, so nothing is planned", async () => {
+  const relay = { async listHolidays() { throw new Error("relay request failed with status 502"); } };
+  await assert.rejects(() => collectMppHolidays({ relay, beYear: 2570 }), /502/);
 });

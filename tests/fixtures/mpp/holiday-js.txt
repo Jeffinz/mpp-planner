@@ -1,0 +1,18 @@
+Captured read-only from MPP on 2026-12-14 (/mission/holiday_add and /js_script/mission/holiday_add.js).
+
+Add post
+  POST /api/mission/holiday_add   multipart/form-data (jQuery FormData of #formdata)
+  fields: holiday_date (datepicker, readonly input), holiday_dt (detail, required)
+  no token field, no hidden input
+  answers JSON text: {"status": "success" | "time_out" | "duplc" | other}
+    other = "ไม่สามารถเพิ่มข้อมูลได้"; the answer carries no id
+
+List
+  POST /api/mission/holiday_list   yr, holiday_dt (a detail filter, not a date), page
+  rows carry href-val="<id>" and a BE dd/mm/yyyy date, e.g. 27/12/2569
+
+Delete
+  POST /api/mission/holiday_del    id, form-encoded; success -> {"status":"success"}
+
+Not shown by the capture: the datepicker's date format for holiday_date (assumed dd/mm/yyyy BE, as in the list).
+Settle it by the live acceptance step.
