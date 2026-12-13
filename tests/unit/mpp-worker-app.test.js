@@ -198,7 +198,7 @@ test("entries naming a field outside the type's whitelist are 400", async () => 
 const TYPE_ENTRIES = {
   1: [["topic", "x"], ["cnflct_axs[]", "TX-1"], ["cnflct_axs[]", "TX-2"]],
   2: [["topic", "x"], ["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]],
-  3: [["topic", "x"], ["type_vlntr_id", "TV-1"], ["obj_space", "y"]],
+  3: [["topic", "x"], ["type_cprtn_id", "TC-1"], ["obj_space", "y"]],
   4: [["prjct_name", "x"]],
   5: [["act_name", "x"], ["type_org_list_id", "11"]],
   6: [["topic", "x"], ["detail", "y"]],
