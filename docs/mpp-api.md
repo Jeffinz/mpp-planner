@@ -188,6 +188,11 @@ POST /missions/delete               {type, id} → {status, message?}
     ข้อความไทย. ขนาดจริงวัดก่อนส่งต่อไม่ได้ จึงบังคับ `Content-Length` ของส่วนไฟล์ ≤ ผลรวม `size` + 64 KiB
     (เกิน = 413 `upload larger than declared`); body ที่มีไฟล์แต่ไม่มี `Content-Length` = 411;
     part ไฟล์ที่ไม่มีใน manifest หรือ manifest ที่ไม่มีไฟล์ = 400
+  - ตรวจจาก body จริงได้แค่ header ของ part ไฟล์แรก (อ่านก่อนส่งต่อ): `Content-Type` ต้องตรง `accept` ของประเภท
+    ไม่งั้น 400 `the first file part must be <accept>`. จำนวน part ไฟล์และชนิดของ part ที่ 2 เป็นต้นไปตรวจไม่ได้
+    โดยไม่อ่าน byte ไฟล์ก่อน และถ้าตรวจระหว่างสตรีม byte ก่อนหน้าถึง MPP ไปแล้ว (ไม่รู้ว่า MPP ทำอะไรกับ body ที่ถูกตัด).
+    **manifest จึงเป็นแค่คำแจ้งของ client** สำหรับจำนวน/ชนิดที่เหลือ: ยอมได้เพราะ relay รับเฉพาะ token ของเจ้าของ
+    (`ALLOWED_UID`) และ planner ตรวจกติกาเดียวกันก่อนส่ง; Worker จำกัดได้แค่ขนาดรวมผ่าน `Content-Length`
   - edit พร้อมไฟล์รับเฉพาะประเภท 2–5 (`EDIT_FILE_TYPES`); ประเภท 1 และ 6 = 400
     `files can only be added when the mission is created for this type` จนกว่าจะทดสอบสด
   - edit พร้อมไฟล์: Worker หา URL ใต้ `/files/mission<N>/` ในหน้า edit (`#preview-img`; PDF อยู่ในลิงก์

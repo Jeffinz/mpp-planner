@@ -555,6 +555,18 @@ test("file checks refuse a bad manifest with 400 before any MPP call", async () 
   }
 });
 
+test("a first file part whose type the rule refuses is 400 though the manifest lists an image", async () => {
+  const { app, calls } = buildApp();
+  const response = await app(await postRequest({
+    body: VALID_BODY,
+    files: [new File(["%PDF"], "a.pdf", { type: "application/pdf" })],
+    manifest: [{ field: "pic[]", name: "a.png", type: "image/png", size: 4 }],
+  }));
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /image\/\*/);
+  assert.equal(calls.length, 0);
+});
+
 test("a body larger than its manifest declares is 413", async () => {
   const { app, calls } = buildApp();
   const response = await app(await postRequest({

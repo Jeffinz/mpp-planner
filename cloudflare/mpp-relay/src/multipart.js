@@ -63,7 +63,8 @@ function chained(first, reader, finished) {
  * closing delimiter, holding at most about `maxBytes` of the body. `rest` streams the body from
  * that point on, file parts and closing delimiter included; `restLength` is its byte count from
  * Content-Length (null when the request has no files and no Content-Length). `fileField` names
- * the first file part, or is null when there is none.
+ * the first file part, or is null when there is none; `fileType` is that part's Content-Type
+ * (null when it has none). Later file parts are never read here.
  */
 export async function readLeadingFields(request, { maxBytes = 256 * 1024 } = {}) {
   const boundary = boundaryOf(request.headers.get("content-type"));
@@ -87,7 +88,7 @@ export async function readLeadingFields(request, { maxBytes = 256 * 1024 } = {})
     return at;
   }
 
-  function finish(at, fileField) {
+  function finish(at, fileField, fileType = null) {
     if (fileField !== null && contentLength === null) {
       throw new MultipartError(411, "a body with files needs a Content-Length");
     }
@@ -96,7 +97,7 @@ export async function readLeadingFields(request, { maxBytes = 256 * 1024 } = {})
     if (restLength !== null && restLength < leftover.byteLength) {
       throw new MultipartError(400, "Content-Length is shorter than the body");
     }
-    return { boundary, fields, fileField, rest: chained(leftover, reader, finished), restLength };
+    return { boundary, fields, fileField, fileType, rest: chained(leftover, reader, finished), restLength };
   }
 
   const dashBoundary = encoder.encode(`--${boundary}`);
@@ -114,7 +115,10 @@ export async function readLeadingFields(request, { maxBytes = 256 * 1024 } = {})
     const headers = decoder.decode(buffer.subarray(headerStart, headerEnd));
     const name = /\bname="([^"]*)"/i.exec(headers)?.[1];
     if (name === undefined) throw new MultipartError(400, "a multipart part has no name");
-    if (/\bfilename\*?=/i.test(headers)) return finish(at, name);
+    if (/\bfilename\*?=/i.test(headers)) {
+      const fileType = /^content-type:\s*([^;\r\n]+)/im.exec(headers)?.[1].trim().toLowerCase() ?? null;
+      return finish(at, name, fileType);
+    }
 
     const valueStart = headerEnd + CRLF_CRLF.byteLength;
     const valueEnd = await find(delimiter, valueStart);

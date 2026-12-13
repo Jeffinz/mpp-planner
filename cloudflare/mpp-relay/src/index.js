@@ -3,7 +3,7 @@
 import { MppInputError, createMppClient } from "./mpp.js";
 import { createVerifier } from "./auth.js";
 import { MPP_FIELD_SCHEMA, allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
-import { EDIT_FILE_TYPES, fileProblem, missionFileRule } from "../../../js/domain/mpp-files.js";
+import { EDIT_FILE_TYPES, fileProblem, matchesAccept, missionFileRule } from "../../../js/domain/mpp-files.js";
 import { MultipartError, readLeadingFields } from "./multipart.js";
 
 const ALLOWED_ORIGINS = new Set(["https://jeffinz.github.io", "http://localhost:4173"]);
@@ -124,6 +124,10 @@ function uploadOf(type, read, { edit }) {
   }
   const problem = fileProblem(rule, manifest);
   if (problem) return { status: 400, error: problem };
+  // The first file part's own header is the only file header read before the body is forwarded.
+  if (!matchesAccept(rule.accept, read.fileType)) {
+    return { status: 400, error: `the first file part must be ${rule.accept}` };
+  }
   const declared = manifest.reduce((sum, item) => sum + item.size, 0);
   if (read.restLength > declared + UPLOAD_OVERHEAD) return { status: 413, error: "upload larger than declared" };
   return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength } };

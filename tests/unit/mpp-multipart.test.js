@@ -51,6 +51,7 @@ test("leading text parts are read and the file part is left in rest", async () =
   assert.equal(read.fields.get("type"), "4");
   assert.deepEqual(JSON.parse(read.fields.get("entries")), [["prjct_name", "กิจกรรม"]]);
   assert.equal(read.fileField, "pic[]");
+  assert.equal(read.fileType, "image/png");
 
   const spliced = spliceMultipart({ boundary: read.boundary, prefix: [["token", "t"], ["topic", "หัวข้อ"]], rest: read.rest, restLength: read.restLength });
   const { bytes, form } = await decode(spliced);
