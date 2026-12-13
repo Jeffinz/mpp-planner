@@ -154,8 +154,10 @@ GET  /form/:type                    → ตัวเลือกของ select
 GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs | psn
                                     → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list|get_type_psn
                                     (psn: id = group_psn_id, ต่อท้ายด้วย OTHR "อื่น ๆ (ระบุ)" ที่ JS ของ MPP เติมเอง)
-POST /missions                      {type, entries: [[ชื่อฟิลด์, ค่า], ...]}
-POST /missions/edit                 multipart: type, id, entries (JSON) → {status, message?}
+POST /missions                      multipart: type, entries (JSON), manifest?, pic[]…
+                                    → {status, message?, mppId?, attachments?}
+POST /missions/edit                 multipart: type, id, entries (JSON), manifest?, pic[]…
+                                    → {status, message?, attachments?}
 POST /missions/delete               {type, id} → {status, message?}
 ```
 
@@ -175,7 +177,27 @@ POST /missions/delete               {type, id} → {status, message?}
     control เป็น `stkhldr[<ลำดับเริ่ม 0>][field]` ก่อนส่ง Worker จึงอ่านด้วยชื่อแบบนั้น. ถ้า `entries` มี cell ใดของตาราง
     แถวใน `entries` แทนตารางทั้งหมด (ไม่เติมแถวจากหน้า edit รวม `level_pblc_decs`); ไม่มี cell เลย = เติมแถวเดิมทั้งหมด
 - delete post ไป `POST /api/mission/mission<N>_del` แบบ urlencoded `{id}` ไม่มี token
-- ไฟล์แนบยังไม่รับใน `/missions/edit` (part ที่มีชื่อไฟล์ตอบ 400)
+- ไฟล์แนบ (`/missions` และ `/missions/edit`):
+  - body เป็น multipart ที่ text part มาก่อน (`type`, `id`, `entries`, `manifest`) แล้วตามด้วย part ไฟล์ที่เบราว์เซอร์
+    ตั้งชื่อ `pic[]` ไว้เอง. `manifest` = JSON `[{field: "pic[]", name, type, size}]` หนึ่งตัวต่อไฟล์; ไม่มีไฟล์ = ไม่ส่ง
+  - Worker อ่านเฉพาะ text part ข้างหน้า (ไม่เกิน 256 KiB, เกิน = 413) แล้วต่อ part ของตัวเอง (`token`/`id`, entries,
+    ฟิลด์ที่เติมจากหน้า edit) ไว้หน้า byte ของไฟล์ที่ไม่แตะเลย แล้วสตรีมไป MPP ด้วย `FixedLengthStream`
+    (`cloudflare/mpp-relay/src/multipart.js`) ไม่ buffer ไฟล์. body ไม่มีไฟล์ = post `FormData` ปกติ
+  - ตรวจไฟล์จาก `manifest` ตามกติกาใน `js/domain/mpp-files.js` (1 = PDF ไฟล์เดียว ≤ 60MB, 2–5 = รูป ≤ 2 ไฟล์
+    ไฟล์ละ ≤ 10MB, 6 = วิดีโอไฟล์เดียว ≤ 60MB; 1MB = 1,048,576 byte; ชนิดตาม `accept` ของ MPP) → ผิด = 400
+    ข้อความไทย. ขนาดจริงวัดก่อนส่งต่อไม่ได้ จึงบังคับ `Content-Length` ของส่วนไฟล์ ≤ ผลรวม `size` + 64 KiB
+    (เกิน = 413 `upload larger than declared`); body ที่มีไฟล์แต่ไม่มี `Content-Length` = 411;
+    part ไฟล์ที่ไม่มีใน manifest หรือ manifest ที่ไม่มีไฟล์ = 400
+  - edit พร้อมไฟล์รับเฉพาะประเภท 2–5 (`EDIT_FILE_TYPES`); ประเภท 1 และ 6 = 400
+    `files can only be added when the mission is created for this type` จนกว่าจะทดสอบสด
+  - edit พร้อมไฟล์: Worker หา URL ใต้ `/files/mission<N>/` ในหน้า edit (`#preview-img`; PDF อยู่ในลิงก์
+    `/preview/pdf_vw?file=<path ที่ encode>`), ไม่เจอ = อ่านหน้า detail `GET /iframe/mission/mission<N>_dt?id=`.
+    เจอไฟล์ = **409 `{error: "attachment_exists"}` ก่อน post ใด ๆ**. หน้าที่ไม่มีรูปมี `<img src="/imgs/no-img.png">`
+    ใน `#preview-img` เสมอ จึงใช้ "มี img ใน #preview-img" เป็นสัญญาณไม่ได้
+  - หลัง `success` ที่ส่งไฟล์และรู้ id: Worker อ่าน URL ไฟล์จากหน้า edit/detail อีกครั้งแล้วตอบ `attachments`
+    (dedupe; ตัด `?tm=` ที่ MPP ต่อท้ายทุกครั้งที่แสดงหน้า). อ่านไม่ได้ = ไม่มี `attachments` แต่ยังเป็น `success`
+  - planner เก็บ `mpp.attachments` = `[{kind, name, url}]` จาก URL ของ MPP เท่านั้น ไม่เก็บไฟล์; คำตอบที่ไม่มี
+    `attachments` ไม่แตะค่าที่เก็บไว้
 
 - `entries` เป็นคู่ `[name, value]` ตามลำดับ และถูกตรวจกับ schema กลาง (`js/domain/mpp-form.js`)
   ฟิลด์นอก schema ถูกปฏิเสธ
