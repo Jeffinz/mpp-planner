@@ -87,6 +87,7 @@ GET  /mission/mission<N>_edit?id=<id> หน้าฟอร์มแก้ไข
 | `type_cnflct_lv_decs` | บรรยายระดับความรุนแรง |
 | `cnflct_axs[]` | ระนาบความขัดแย้ง ≥ 1 ค่า |
 | `type_manage_id` | ศักยภาพ/ทางเลือกในการจัดการ |
+| `stkhldr[<n>][group_psn_id]`, `[group_psn_lst_id]`, `[group_psn_othr]`, `[pwr_inflnc_id]`, `[type_impct_id]`, `[stkhldr_attd_id]`, `[level_pblc_id]` | ตารางผู้มีส่วนได้ส่วนเสีย `n` เริ่ม 0; ทุกคอลัมน์บังคับ ยกเว้น `group_psn_othr` (บังคับเมื่อ `group_psn_lst_id` = `OTHR`); form ของ MPP เปิดมาพร้อม 1 แถวที่ลบไม่ได้ |
 | `file_attch` | PDF เท่านั้น ≤ 60 MB |
 | `spvr_name`, `spvr_pstn` | ผู้รับรอง + ตำแหน่ง |
 | `latitude`, `longitude` | เติมอัตโนมัติจากตำบล เลือกผ่านแผนที่ได้ |
@@ -150,8 +151,9 @@ Cloudflare Worker ชื่อ `mpp-relay` ที่ `https://mpp-relay.k-khemkh
 
 ```
 GET  /form/:type                    → ตัวเลือกของ select ในหน้า add ของประเภทนั้น
-GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs
-                                    → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list
+GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs | psn
+                                    → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list|get_type_psn
+                                    (psn: id = group_psn_id, ต่อท้ายด้วย OTHR "อื่น ๆ (ระบุ)" ที่ JS ของ MPP เติมเอง)
 POST /missions                      {type, entries: [[ชื่อฟิลด์, ค่า], ...]}
 POST /missions/edit                 multipart: type, id, entries (JSON) → {status, message?}
 POST /missions/delete               {type, id} → {status, message?}
