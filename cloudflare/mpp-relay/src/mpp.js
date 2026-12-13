@@ -11,7 +11,11 @@ const REFERENCE_PATHS = {
   tambon: "get_tambon",
   moo: "get_moo",
   orgs: "get_org_list",
+  psn: "get_type_psn",
 };
+// MPP's own JS (js_script/mission/mission1_add.js, loadPsn) appends this option to every
+// person list, so no MPP page carries its text. Copied verbatim from that script.
+const OTHER_PERSON_OPTION = { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
 // MPP's own answers to an add, edit or delete post. Anything else (or an unreadable body) is
 // ambiguous: the mission may exist, so the caller must check MPP before sending again.
@@ -436,7 +440,8 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     } catch {
       throw new Error(`MPP reference ${kind} failed: response was not JSON`);
     }
-    return Array.isArray(payload) ? payload : [];
+    const rows = Array.isArray(payload) ? payload : [];
+    return kind === "psn" ? [...rows, OTHER_PERSON_OPTION] : rows;
   }
 
   return { formOptions, createMission, editMission, deleteMission, reference };

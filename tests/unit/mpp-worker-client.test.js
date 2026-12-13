@@ -291,6 +291,22 @@ test("reference maps kinds to api_core endpoints and returns the array", async (
   assert.equal(calls.filter((call) => call.url.endsWith("/login/check_login")).length, 1);
 });
 
+test("reference psn posts the group id and ends with MPP's own other-person option", async () => {
+  const { mpp, calls } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    jsonResponse([{ group_psn_lst_id: "PL-1", group_psn_lst_name: "กำนัน" }]),
+  ]);
+
+  const rows = await mpp.reference("psn", { id: "GP-000001" });
+
+  assert.equal(calls[1].url, `${BASE}/api/api_core/get_type_psn`);
+  assert.equal(new URLSearchParams(calls[1].init.body).get("id"), "GP-000001");
+  assert.deepEqual(rows, [
+    { group_psn_lst_id: "PL-1", group_psn_lst_name: "กำนัน" },
+    { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" },
+  ]);
+});
+
 test("reference rejects an unknown kind before any fetch", async () => {
   const { mpp, calls } = client([]);
   await assert.rejects(() => mpp.reference("constructor", {}), /unknown kind/i);
