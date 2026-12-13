@@ -26,6 +26,7 @@ import { createRelayClient } from "./domain/mpp-relay-client.js";
 import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
+import { EDIT_FILE_TYPES, attachmentsFrom, canAddFiles, fileProblem, missionFileRule } from "./domain/mpp-files.js";
 import {
   OTHER_PERSON,
   STAKEHOLDER_COLUMNS,
@@ -642,6 +643,13 @@ async function saveTask(event) {
     blockMppSave(`กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`);
     return;
   }
+  // Files go to MPP only, never to Firestore, so they are checked before anything is saved.
+  const files = $("task-files").hidden ? [] : [...$("task-files").files];
+  const fileError = fileProblem(missionFileRule(type), files);
+  if (fileError) {
+    blockMppSave(fileError);
+    return;
+  }
 
   let mpp = { type, values, status: "sending" };
   if (action === "edit") {
@@ -678,8 +686,8 @@ async function saveTask(event) {
   toast("บันทึกข้อมูลสำเร็จ");
   if (sending) {
     showMppStatus({ status: "sending" });
-    if (action === "edit") await sendTaskEditToMpp(id, data);
-    else await sendTaskToMpp(id, data);
+    if (action === "edit") await sendTaskEditToMpp(id, data, files);
+    else await sendTaskToMpp(id, data, files);
     $("task-save").disabled = false;
     return; // keep the modal open so the send result is visible
   }
@@ -870,6 +878,8 @@ const MPP_NODE_CLASS = {
   missing: "mpp-missing",
 };
 const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
+const FILES_ATTACHED_NOTE = "MPP ไม่รองรับการเพิ่มหรือแทนไฟล์ของภารกิจที่มีไฟล์แล้ว";
+const FILES_CREATE_ONLY_NOTE = "ประเภทนี้แนบไฟล์ได้ตอนสร้างภารกิจเท่านั้น";
 
 let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
 const mppFieldControls = new Map(); // field name -> its live control in the open modal
@@ -1514,7 +1524,34 @@ function setupMppSection(task) {
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
   lockMppType(Boolean(stored?.mppId));
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
+  renderAttachments(stored, Number($("task-mpp-type").value));
   showMppStatus(stored ? effectiveMpp(stored) : null);
+}
+
+function attachmentNode({ kind, name, url }) {
+  const link = el("a", { href: url, target: "_blank", rel: "noopener" });
+  if (kind === "image") link.append(el("img", { src: url, alt: name }));
+  else link.textContent = name;
+  return link;
+}
+
+// Shows the files MPP holds for the mission, from MPP's own URLs, and offers the file input only
+// when this save may send files: MPP has no way to remove or replace one file, and an edit that
+// uploads to a mission with files loses images (gotcha 2026-12-05).
+function renderAttachments(mpp, type) {
+  const attachments = mpp?.attachments ?? [];
+  $("task-attachments").replaceChildren(...attachments.map(attachmentNode));
+  const rule = missionFileRule(type);
+  const input = $("task-files");
+  input.value = "";
+  input.accept = rule.accept;
+  input.multiple = rule.max > 1;
+  const sendsToMpp = mppSaveAction(mpp ? effectiveMpp(mpp) : null) !== "local";
+  input.hidden = !sendsToMpp || !canAddFiles(mpp, type);
+  let note = "";
+  if (mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
+  else if (mpp?.mppId && !EDIT_FILE_TYPES.has(type)) note = FILES_CREATE_ONLY_NOTE;
+  $("task-files-note").textContent = note;
 }
 
 // A task node wears its effective status, so a send that never answered reads as needs_check.
@@ -1551,12 +1588,13 @@ async function writeTaskMpp(taskId, mpp) {
     showMppStatus(mpp);
     // A create that bound an id locks the type for the next save from this still-open modal.
     lockMppType(Boolean(mpp.mppId));
+    renderAttachments(mpp, Number(mpp.type));
   }
 }
 
 // The only place a mission is sent. `snapshot` is the doc just saved, which Firestore's
 // listener may not have delivered yet.
-async function sendTaskToMpp(taskId, snapshot = null) {
+async function sendTaskToMpp(taskId, snapshot = null, files = []) {
   const task = snapshot ?? state.tasks.find((t) => t.id === taskId);
   if (!task?.mpp) return;
   const current = task.mpp;
@@ -1576,7 +1614,7 @@ async function sendTaskToMpp(taskId, snapshot = null) {
   }
   let answer;
   try {
-    answer = await relay.sendMission({ type: current.type, entries });
+    answer = await relay.sendMission({ type: current.type, entries, files });
   } catch (err) {
     console.error(err);
     await writeTaskMpp(taskId, { ...current, status: "error", message: err.message });
@@ -1588,6 +1626,7 @@ async function sendTaskToMpp(taskId, snapshot = null) {
       status: "sent",
       sentAt: new Date().toISOString(),
       ...(answer.mppId ? { mppId: answer.mppId } : {}),
+      ...attachmentsOf(current.type, answer),
     });
     return;
   }
@@ -1612,24 +1651,38 @@ async function sendTaskToMpp(taskId, snapshot = null) {
   });
 }
 
+// The relay lists a mission's files only after a write that sent some; any other answer keeps
+// the attachments the task already holds.
+function attachmentsOf(type, answer) {
+  return Array.isArray(answer?.attachments) ? { attachments: attachmentsFrom(type, answer.attachments) } : {};
+}
+
 // Sends a bound task's saved values as an edit of its MPP mission. Whatever fails, the mission
 // still exists, so the task ends sent, needs_check or missing, never error; the next save
 // of a needs_check task tries the edit again.
-async function sendTaskEditToMpp(taskId, snapshot) {
+async function sendTaskEditToMpp(taskId, snapshot, files = []) {
   const current = snapshot.mpp;
   const { entries } = assembleEdit({ type: current.type, task: snapshot, values: current.values ?? {} });
   let result;
+  let answer;
+  // The relay refuses files for a mission MPP already holds files for, before writing anything.
+  let refused = false;
   try {
-    result = mppEditStatus(await relay.editMission({ type: current.type, id: current.mppId, entries }));
+    answer = await relay.editMission({ type: current.type, id: current.mppId, entries, files });
+    result = mppEditStatus(answer);
   } catch (err) {
     console.error(err);
-    result = mppEditStatus({ status: "network", message: err.message });
+    refused = err.status === 409 && err.message === "attachment_exists";
+    result = refused
+      ? { status: "needs_check", message: FILES_ATTACHED_NOTE }
+      : mppEditStatus({ status: "network", message: err.message });
   }
   await writeTaskMpp(taskId, {
     ...current,
     ...result,
-    ...(result.status === "sent" ? { sentAt: new Date().toISOString() } : {}),
+    ...(result.status === "sent" ? { sentAt: new Date().toISOString(), ...attachmentsOf(current.type, answer) } : {}),
   });
+  if (refused && $("task-modal").open && $("task-id").value === taskId) blockMppSave(FILES_ATTACHED_NOTE);
 }
 
 // ---------- wiring ----------
@@ -1651,7 +1704,9 @@ function bindEvents() {
   $("task-form").addEventListener("submit", saveTask);
   $("task-slot").addEventListener("change", applySlotTimes);
   $("task-mpp-type").addEventListener("change", () => {
-    renderMppFields(Number($("task-mpp-type").value), readMppValues());
+    const type = Number($("task-mpp-type").value);
+    renderMppFields(type, readMppValues());
+    renderAttachments(state.tasks.find((t) => t.id === $("task-id").value)?.mpp ?? null, type);
   });
   $("task-mpp-fields").addEventListener("change", onMppParentChange);
   $("btn-delete").addEventListener("click", deleteTask);
