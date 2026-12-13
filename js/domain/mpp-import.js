@@ -3,8 +3,8 @@
 import { mergeTask } from "./calendar.js";
 import { fiscalYearRange } from "./bangkok-time.js";
 import { parseMppDate } from "./mpp.js";
-import { assembleMission } from "./mpp-form.js";
-import { attachmentsFrom } from "./mpp-files.js";
+import { assembleDevelopment, assembleMission } from "./mpp-form.js";
+import { attachmentsFrom, developmentAttachmentsFrom } from "./mpp-files.js";
 import { effectiveMpp } from "./mpp-sync.js";
 
 export const MAYBE_AT_MPP = "อาจมีอยู่ใน MPP ให้ตรวจ";
@@ -29,15 +29,28 @@ export function slotForTimes(timeStart, timeEnd) {
 
 /**
  * The task fields an MPP record sets: the edit page's date (else the list's), its times and
- * the record's title. Null when the date or a time cannot be read.
+ * the record's title. Null when the date or a time cannot be read. A course reads its start and
+ * end dates and sets `endDate` only when that is after the start.
  */
 export function taskFieldsFromRecord(record) {
   const values = record.values ?? {};
+  if (record.kind === "development") return courseFields(record, values);
   const date = parseMppDate(values.date_work) ?? parseMppDate(record.dateText);
   const timeStart = hhmm(values.time_b);
   const timeEnd = hhmm(values.time_e);
   if (!date || !timeStart || !timeEnd) return null;
   return { date, timeStart, timeEnd, slot: slotForTimes(timeStart, timeEnd), project: record.title };
+}
+
+function courseFields(record, values) {
+  const date = parseMppDate(values.start_date) ?? parseMppDate(record.dateText);
+  const timeStart = hhmm(values.time_b);
+  const timeEnd = hhmm(values.time_e);
+  if (!date || !timeStart || !timeEnd) return null;
+  const fields = { date, timeStart, timeEnd, slot: slotForTimes(timeStart, timeEnd), project: values.dev_name || record.title };
+  const endDate = parseMppDate(values.end_date);
+  if (endDate && endDate > date) fields.endDate = endDate;
+  return fields;
 }
 
 function isMissionTask(task) {
@@ -46,19 +59,28 @@ function isMissionTask(task) {
 
 const matchKey = (title, date, type) => JSON.stringify([title, date, Number(type)]);
 
+const isCourse = (record) => record.kind === "development";
+const isCourseTask = (task) => task.mpp?.kind === "development";
+// A mission and a course are different MPP tables, so their ids are separate id spaces.
+const boundKey = (kind, mppId) => `${kind ?? "mission"}:${mppId}`;
+
 // The mpp a task bound to `record` carries: MPP's values and files, sent unless a field the
 // planner requires is empty there (spec risk 4). Other keys of the stored mpp (sentAt, ...) stay.
 function importedMpp(record, fields, stored, now) {
   const kept = { ...stored };
   delete kept.message;
-  const { missing } = assembleMission({ type: record.type, task: fields, values: record.values, keepMppTable: true });
+  const course = isCourse(record);
+  const { missing } = course
+    ? assembleDevelopment({ task: fields, values: record.values })
+    : assembleMission({ type: record.type, task: fields, values: record.values, keepMppTable: true });
   const mpp = {
     ...kept,
-    kind: "mission",
-    type: record.type,
+    ...(course ? { kind: "development" } : { kind: "mission", type: record.type }),
     mppId: record.mppId,
     values: record.values,
-    attachments: attachmentsFrom(record.type, record.attachments ?? []),
+    attachments: course
+      ? developmentAttachmentsFrom(record.attachments ?? [])
+      : attachmentsFrom(record.type, record.attachments ?? []),
     status: missing.length > 0 ? "needs_check" : "sent",
     lastImportedAt: now,
   };
@@ -92,8 +114,9 @@ export function planImport({ tasks, records, beYear, now }) {
 
   const missionTasks = tasks.filter(isMissionTask);
   const boundTasks = new Map();
-  for (const task of missionTasks.filter((candidate) => candidate.mpp.mppId)) {
-    boundTasks.set(task.mpp.mppId, [...(boundTasks.get(task.mpp.mppId) ?? []), task]);
+  for (const task of [...missionTasks, ...tasks.filter(isCourseTask)].filter((candidate) => candidate.mpp.mppId)) {
+    const key = boundKey(task.mpp.kind, task.mpp.mppId);
+    boundTasks.set(key, [...(boundTasks.get(key) ?? []), task]);
   }
   const roundOne = missionTasks.filter(
     (task) => !task.mpp.mppId && MAYBE_SENT.has(effectiveMpp(task.mpp).status) && inYear(task)
@@ -112,7 +135,8 @@ export function planImport({ tasks, records, beYear, now }) {
     const key = matchKey(task.project, task.date, task.mpp.type);
     tasksByKey.set(key, [...(tasksByKey.get(key) ?? []), task]);
   }
-  const unbound = readable.filter(({ record }) => !boundTasks.has(record.mppId));
+  // Courses never had a round 1, so only missions are matched by title; unbound courses are new.
+  const unbound = readable.filter(({ record }) => !isCourse(record) && !boundTasks.has(boundKey(record.kind, record.mppId)));
   const recordsByKey = new Map();
   for (const entry of unbound) {
     const key = matchKey(entry.fields.project, entry.fields.date, entry.record.type);
@@ -121,9 +145,16 @@ export function planImport({ tasks, records, beYear, now }) {
 
   const boundNow = new Set();
   for (const { record, fields } of readable) {
-    for (const task of boundTasks.get(record.mppId) ?? []) {
-      write(task.id, mergeTask(task, { ...fields, mpp: importedMpp(record, fields, task.mpp, now) }));
+    for (const task of boundTasks.get(boundKey(record.kind, record.mppId)) ?? []) {
+      const data = mergeTask(task, { ...fields, mpp: importedMpp(record, fields, task.mpp, now) });
+      // A course MPP now holds for one day is no band: the old end date goes.
+      if (isCourse(record) && !fields.endDate) delete data.endDate;
+      write(task.id, data);
       summary.updated += 1;
+    }
+    if (isCourse(record) && !boundTasks.has(boundKey(record.kind, record.mppId))) {
+      write(null, { ...fields, mpp: importedMpp(record, fields, null, now) });
+      summary.created += 1;
     }
   }
   for (const [key, entries] of recordsByKey) {
@@ -145,9 +176,9 @@ export function planImport({ tasks, records, beYear, now }) {
     write(task.id, mergeTask(task, { mpp: { ...task.mpp, status: "needs_check", message: MAYBE_AT_MPP } }));
   }
 
-  const listed = new Set(records.map((record) => record.mppId));
-  for (const [mppId, bound] of boundTasks) {
-    if (listed.has(mppId)) continue;
+  const listed = new Set(records.map((record) => boundKey(record.kind, record.mppId)));
+  for (const [key, bound] of boundTasks) {
+    if (listed.has(key)) continue;
     for (const task of bound.filter((candidate) => inYear(candidate) && candidate.mpp.status !== "missing")) {
       write(task.id, mergeTask(task, { mpp: { ...task.mpp, status: "missing" } }));
       summary.missing += 1;
@@ -162,12 +193,12 @@ const MAX_PAGES = 100;
 
 // Every row of one type's list for the CE year `yr`. A list that ends short of MPP's own count,
 // or a row without an id, fails: a partial list would mark the unlisted tasks missing.
-async function listAll(relay, type, yr) {
+async function listAll(list, type, yr) {
   const rows = [];
   const seen = new Set();
   let count = null;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const answer = await relay.listMissions({ type, yr, page });
+    const answer = await list({ yr, page });
     count = answer.count;
     for (const row of answer.rows) {
       if (!row.id) throw new Error(`MPP list of type ${type} has a row without an id`);
@@ -186,15 +217,15 @@ async function listAll(relay, type, yr) {
 
 /**
  * Reads every mission of a Buddhist-era fiscal year from MPP through the relay: types 1 to 6,
- * every list page, then each mission's edit-page values and files. A mission deleted between
- * its list row and its detail is left out. Any relay failure rejects the whole read, so the
- * caller writes nothing. `onProgress({type, done, total})` follows each detail.
+ * then the self-development courses, every list page, then each record's edit-page values and
+ * files. A record deleted between its list row and its detail is left out. Any relay failure
+ * rejects the whole read, so the caller writes nothing. `onProgress({type, done, total})` follows each detail.
  */
 export async function collectMppRecords({ relay, beYear, onProgress = () => {} }) {
   const yr = beYear - 543;
   const records = [];
   for (const type of MISSION_TYPES) {
-    const rows = await listAll(relay, type, yr);
+    const rows = await listAll((query) => relay.listMissions({ type, ...query }), type, yr);
     for (const [index, row] of rows.entries()) {
       const detail = await relay.missionDetail({ type, id: row.id });
       if (detail.status !== "not_found") {
@@ -210,6 +241,21 @@ export async function collectMppRecords({ relay, beYear, onProgress = () => {} }
       }
       onProgress({ type, done: index + 1, total: rows.length });
     }
+  }
+  const courses = await listAll((query) => relay.listDevelopment(query), "development", yr);
+  for (const [index, row] of courses.entries()) {
+    const detail = await relay.developmentForm({ id: row.id });
+    if (detail.status !== "not_found") {
+      records.push({
+        kind: "development",
+        mppId: row.id,
+        title: row.title,
+        dateText: row.dateText,
+        values: detail.values,
+        attachments: detail.attachments,
+      });
+    }
+    onProgress({ type: "development", done: index + 1, total: courses.length });
   }
   return records;
 }
