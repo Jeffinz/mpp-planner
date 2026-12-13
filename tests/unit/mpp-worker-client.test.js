@@ -777,6 +777,13 @@ test("listHolidays reads MPP's own capture, and fails when that page is all it g
   await assert.rejects(() => mpp.listHolidays({ yr: "2026" }), /of 47/);
 });
 
+// MPP's empty holiday list was never captured; the empty mission list stands in, on the guess that
+// both lists share one empty row. Live acceptance settles it.
+test("a year without holidays is an empty list, not a failure", async () => {
+  const { mpp } = signedIn(textResponse(fixture("mission4-list-empty.html")));
+  assert.deepEqual(await mpp.listHolidays({ yr: "2027" }), []);
+});
+
 test("a holiday list that ends short of MPP's count, or is not a list, is a failure", async () => {
   const short = signedIn(textResponse(holidayTable(3, [["10/11/2569", "a="]])), textResponse(holidayTable(3, [])));
   await assert.rejects(() => short.mpp.listHolidays({ yr: "2026" }), /1 of 3/);

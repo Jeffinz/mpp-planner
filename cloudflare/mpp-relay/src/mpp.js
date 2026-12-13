@@ -561,9 +561,11 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
       });
       const html = await response.text();
       if (hasPasswordInput(html)) throw new Error("MPP holiday list failed: MPP returned its login page");
-      count = parseRowCount(html);
-      if (count === null) throw new Error("MPP holiday list failed: the answer is not a holiday list");
       const pageRows = parseHolidayRows(html);
+      count = parseRowCount(html);
+      // A year without holidays has no count label, as an empty mission list has none.
+      if (count === null && pageRows.length === 0 && html.includes(EMPTY_LIST_NOTICE) && /<th\b/i.test(html)) count = 0;
+      if (count === null) throw new Error("MPP holiday list failed: the answer is not a holiday list");
       for (const row of pageRows) {
         if (!row.id) throw new Error("MPP holiday list has a row without an id");
         if (seen.has(row.id)) continue;
