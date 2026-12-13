@@ -111,6 +111,53 @@ test("repeater items are numbered from 0 in page order", () => {
   });
 });
 
+test("a multiple select submits every selected option, whatever its name", () => {
+  const form = parseEditForm(`<form><input name="id" value="x">
+<select name="cmm_id[]" multiple><option value="C1" selected>a</option><option value="C2">b</option>
+<option value="C3" selected>c</option></select>
+<select name="tags" multiple><option value="T1" selected>a</option><option value="T2" selected>b</option></select>
+<select name="none[]" multiple><option value="N1">a</option></select></form>`);
+  assert.deepEqual(form.values["cmm_id[]"], ["C1", "C3"]);
+  assert.deepEqual(form.values.tags, ["T1", "T2"]);
+  assert.deepEqual(form.values["none[]"], []);
+  assert.ok(form.fieldNames.has("none[]"));
+});
+
+test("a single select with no selected option submits its first enabled option", () => {
+  const form = parseEditForm(`<form><input name="id" value="x">
+<select name="a"><option value="A1">a</option><option value="A2">b</option></select>
+<select name="b"><option value="B1" disabled>a</option><option value="B2">b</option></select>
+<select name="c"><option value="">--</option><option value="C2">b</option></select></form>`);
+  assert.equal(form.values.a, "A1");
+  assert.equal(form.values.b, "B2");
+  assert.equal(form.values.c, "");
+});
+
+test("a single select with several selected options submits the last", () => {
+  const form = parseEditForm(`<form><input name="id" value="x"><select name="a">
+<option value="A1" selected>a</option><option value="A2" selected>b</option></select></form>`);
+  assert.equal(form.values.a, "A2");
+});
+
+test("an option without a value attribute submits its text", () => {
+  const form = parseEditForm(`<form><input name="id" value="x"><select name="a">
+<option>  ไม่มี   value  </option><option selected>เลือก &amp; ส่ง</select></form>`);
+  assert.equal(form.values.a, "เลือก & ส่ง");
+});
+
+test("disabled controls and disabled options are not submitted", () => {
+  const form = parseEditForm(`<form><input name="id" value="x">
+<input name="locked" value="L" disabled><textarea name="note" disabled>n</textarea>
+<select name="pick" disabled><option value="P" selected>p</option></select>
+<input type="checkbox" name="box[]" value="B" checked disabled>
+<select name="opt"><option value="O1" selected disabled>a</option><option value="O2">b</option></select>
+<select name="many[]" multiple><option value="M1" selected disabled>a</option><option value="M2" selected>b</option></select>
+<input name="kept" value="K"></form>`);
+  // A selected disabled option stays the selection, so the browser posts nothing for opt.
+  assert.deepEqual(form.values, { "many[]": ["M2"], kept: "K" });
+  assert.deepEqual([...form.fieldNames].sort(), ["kept", "many[]", "opt"]);
+});
+
 test("MPP's unknown-id page reads as not found", () => {
   assert.equal(parseEditForm(fixture("mission-edit-unknown-id.html")).id, null);
 });

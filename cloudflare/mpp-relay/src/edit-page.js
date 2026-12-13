@@ -57,12 +57,31 @@ function submittedName(name, at, items) {
   return `${item.list}[${item.index}][${base}]${name.endsWith("[]") ? "[]" : ""}`;
 }
 
-function selectedValue(optionsHtml) {
-  for (const match of optionsHtml.matchAll(OPTION_TAG_RE)) {
+// An option's end tag is optional, so its text runs to the next option tag or the end.
+function optionsOf(optionsHtml) {
+  return [...optionsHtml.matchAll(OPTION_TAG_RE)].map((match) => {
     const attrs = attributes(match[1]);
-    if (Object.hasOwn(attrs, "selected")) return attrs.value ?? "";
-  }
-  return "";
+    const rest = optionsHtml.slice(match.index + match[0].length);
+    const textEnd = rest.search(/<\/?option\b|<\/?optgroup\b/i);
+    return {
+      // An option without a value attribute submits its text, whitespace collapsed.
+      value: attrs.value ?? textOf(textEnd < 0 ? rest : rest.slice(0, textEnd)),
+      selected: Object.hasOwn(attrs, "selected"),
+      disabled: Object.hasOwn(attrs, "disabled"),
+    };
+  });
+}
+
+/**
+ * The values a browser submits for a select: every selected enabled option of a multiple
+ * select; for a single select, the last selected option, or else the first enabled one.
+ * A selected disabled option stays the selection but submits nothing.
+ */
+function selectedValues(optionsHtml, multiple) {
+  const options = optionsOf(optionsHtml);
+  if (multiple) return options.filter((option) => option.selected && !option.disabled).map((option) => option.value);
+  const chosen = options.findLast((option) => option.selected) ?? options.find((option) => !option.disabled);
+  return chosen && !chosen.disabled ? [chosen.value] : [];
 }
 
 function textareaValue(body) {
@@ -73,8 +92,10 @@ function textareaValue(body) {
  * Reads an MPP mission edit page.
  * `id` is the hidden id's value, or null when the page has none (MPP's not-found page has no form).
  * `fieldNames` is every control MPP would submit except id, token and file inputs; it is the
- * allowlist for an edit. `values` holds what MPP would submit now: checked boxes only, the
- * selected option, textarea text; a `[]` name is always an array.
+ * allowlist for an edit. Disabled controls are left out of both, as a browser never posts them.
+ * `values` holds what MPP would submit now: checked boxes only, the selected options, textarea
+ * text; a `[]` name or a multiple select is always an array, and a select that would post
+ * nothing has no entry.
  */
 export function parseEditForm(html) {
   const source = formSection(String(html ?? ""));
@@ -91,18 +112,25 @@ export function parseEditForm(html) {
       id = attrs.value ? attrs.value : null;
       continue;
     }
-    if (RESERVED_NAMES.has(attrs.name)) continue;
+    if (RESERVED_NAMES.has(attrs.name) || Object.hasOwn(attrs, "disabled")) continue;
     const type = (attrs.type ?? "text").toLowerCase();
     if (inputAttrs !== undefined && SKIPPED_INPUT_TYPES.has(type)) continue;
 
     const name = submittedName(attrs.name, match.index, items);
-    const isArray = name.endsWith("[]");
+    const multiple = selectAttrs !== undefined && Object.hasOwn(attrs, "multiple");
+    const isArray = name.endsWith("[]") || multiple;
     fieldNames.add(name);
     if (isArray && !Object.hasOwn(values, name)) values[name] = [];
 
+    if (selectAttrs !== undefined) {
+      const selected = selectedValues(optionsHtml, multiple);
+      if (isArray) values[name].push(...selected);
+      else if (selected.length > 0) values[name] = selected[0];
+      continue;
+    }
+
     let value;
-    if (selectAttrs !== undefined) value = selectedValue(optionsHtml);
-    else if (textareaAttrs !== undefined) value = textareaValue(textareaBody);
+    if (textareaAttrs !== undefined) value = textareaValue(textareaBody);
     else if (type === "checkbox" || type === "radio") {
       if (!Object.hasOwn(attrs, "checked")) continue;
       value = attrs.value ?? "on";
