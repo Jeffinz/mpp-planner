@@ -4,6 +4,7 @@ import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseAttachmentUrls, parseEditForm, textOf } from "./edit-page.js";
 import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
+import { fixedLengthBody, spliceMultipart } from "./multipart.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -215,7 +216,7 @@ function dateCandidates(dateWork) {
  * Creates a client bound to one MPP account.
  * Each public call signs in once; a failed sign-in throws before any other work.
  */
-export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
+export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedLength = fixedLengthBody }) {
   const root = String(baseUrl ?? "").replace(/\/+$/, "");
 
   async function request(stage, path, init) {
@@ -310,26 +311,46 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     return undefined;
   }
 
+  // A post body holding `pairs`. With an upload, the planner's file parts follow the pairs byte
+  // for byte, streamed and never buffered; without one, a plain FormData is posted.
+  function formBody(pairs, upload) {
+    if (!upload) {
+      const form = new FormData();
+      for (const [name, value] of pairs) form.append(name, String(value ?? ""));
+      return { body: form, headers: {} };
+    }
+    const spliced = spliceMultipart({ ...upload, prefix: pairs });
+    return { body: fixedLength(spliced.body, spliced.length), headers: { "content-type": spliced.contentType } };
+  }
+
+  // The files MPP shows for a mission after a write. Best-effort: the write already succeeded,
+  // so a failed read leaves the answer without attachments instead of failing it.
+  async function filesAfterWrite(mission, id, cookie) {
+    try {
+      const page = await fetchEditPage(mission, id, cookie);
+      return page ? await existingFiles(mission, id, cookie, page.html) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function formOptions(type) {
     const mission = missionType(type);
     const cookie = await signIn();
     return parseFormOptions(await fetchAddPage(mission, cookie));
   }
 
-  async function createMission({ type, entries = [] }) {
+  async function createMission({ type, entries = [], upload = null }) {
     const mission = missionType(type);
     const cookie = await signIn();
     const token = parseHiddenToken(await fetchAddPage(mission, cookie));
     if (!token) throw new Error("MPP add form failed: no token on the page");
 
-    const form = new FormData();
-    form.append("token", token);
-    for (const [name, value] of entries) form.append(name, String(value ?? ""));
-
+    const { body, headers } = formBody([["token", token], ...entries], upload);
     const response = await request("add post", `/api/mission/mission${mission}_add`, {
       method: "POST",
-      headers: { cookie, "x-requested-with": "XMLHttpRequest" },
-      body: form,
+      headers: { cookie, "x-requested-with": "XMLHttpRequest", ...headers },
+      body,
     });
     const result = readMppStatus(await response.text(), "add post");
     if (result.status !== "success") return result;
@@ -339,6 +360,10 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       if (mppId) result.mppId = mppId;
     } catch {
       // Lookup is best-effort; the mission itself was already created.
+    }
+    if (upload && result.mppId) {
+      const attachments = await filesAfterWrite(mission, result.mppId, cookie);
+      if (attachments) result.attachments = attachments;
     }
     return result;
   }
@@ -380,11 +405,10 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
 
   // Edit entries come first in the caller's order; every other field on the edit page follows
   // with its current value, so a field the planner does not know is never blanked.
-  function editBody(type, form, id, entries) {
+  function editPairs(type, form, id, entries) {
     const schemaNames = allowedFieldNames(type);
     const sent = new Set();
-    const body = new FormData();
-    body.append("id", id);
+    const pairs = [["id", id]];
     // parseEditForm names the page's stakeholder rows as the repeater submits them,
     // stkhldr[<row>][<column>]. Cells the planner sends replace the whole table, so no page row
     // is posted beside them; with no cell sent, the page's rows are posted as they are.
@@ -394,7 +418,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     for (const [name, value] of entries) {
       if (isTableCell(name)) {
         sent.add(name);
-        body.append(name, String(value ?? ""));
+        pairs.push([name, String(value ?? "")]);
         continue;
       }
       if (!form.fieldNames.has(name)) {
@@ -403,29 +427,40 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
         throw new MppInputError("field_not_allowed", `field ${name} is not on the MPP edit form`, { field: name });
       }
       sent.add(name);
-      body.append(name, String(value ?? ""));
+      pairs.push([name, String(value ?? "")]);
     }
     for (const name of form.fieldNames) {
       if (sent.has(name) || !Object.hasOwn(form.values, name)) continue;
       if (sendsTable && isPageTableCell(name)) continue;
       const current = form.values[name];
-      for (const value of Array.isArray(current) ? current : [current]) body.append(name, value);
+      for (const value of Array.isArray(current) ? current : [current]) pairs.push([name, value]);
     }
-    return body;
+    return pairs;
   }
 
-  async function editMission({ type, id, entries = [] }) {
+  // MPP loses images when an edit uploads to a mission that already has files (gotcha
+  // 2026-12-05), so an upload is refused before any post when MPP shows a file.
+  async function editMission({ type, id, entries = [], upload = null }) {
     const mission = missionType(type);
     const cookie = await signIn();
     const page = await fetchEditPage(mission, id, cookie);
     if (!page) return { status: "not_found" };
-    const body = editBody(mission, page.form, id, entries);
+    const pairs = editPairs(mission, page.form, id, entries);
+    if (upload && (await existingFiles(mission, id, cookie, page.html)).length > 0) {
+      throw new MppInputError("attachment_exists", "attachment_exists");
+    }
+    const { body, headers } = formBody(pairs, upload);
     const response = await request("edit post", `/api/mission/mission${mission}_edit`, {
       method: "POST",
-      headers: { cookie, "x-requested-with": "XMLHttpRequest" },
+      headers: { cookie, "x-requested-with": "XMLHttpRequest", ...headers },
       body,
     });
-    return readMppStatus(await response.text(), "edit post");
+    const result = readMppStatus(await response.text(), "edit post");
+    if (upload && result.status === "success") {
+      const attachments = await filesAfterWrite(mission, id, cookie);
+      if (attachments) result.attachments = attachments;
+    }
+    return result;
   }
 
   // MPP's delete takes only the id, with no token. The edit page read first proves the id

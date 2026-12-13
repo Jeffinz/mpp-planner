@@ -3,6 +3,8 @@
 import { MppInputError, createMppClient } from "./mpp.js";
 import { createVerifier } from "./auth.js";
 import { MPP_FIELD_SCHEMA, allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
+import { EDIT_FILE_TYPES, fileProblem, missionFileRule } from "../../../js/domain/mpp-files.js";
+import { MultipartError, readLeadingFields } from "./multipart.js";
 
 const ALLOWED_ORIGINS = new Set(["https://jeffinz.github.io", "http://localhost:4173"]);
 const ALLOWED_METHODS = "GET, POST, OPTIONS";
@@ -10,6 +12,8 @@ const ALLOWED_HEADERS = "authorization, content-type";
 const FORM_ROUTE = /^\/form\/([^/]+)$/;
 const REFERENCE_ROUTE = /^\/reference\/([^/]+)$/;
 const MAX_ID_LENGTH = 128;
+// Room for the multipart headers and delimiters around the declared file bytes.
+const UPLOAD_OVERHEAD = 64 * 1024;
 
 function json(body, status, cors) {
   return new Response(JSON.stringify(body), {
@@ -80,6 +84,51 @@ function entryPairs(entries) {
   return pairs;
 }
 
+function parsedEntries(text) {
+  try {
+    return JSON.parse(text ?? "");
+  } catch {
+    return undefined;
+  }
+}
+
+function isManifestItem(item) {
+  return item !== null && typeof item === "object" && typeof item.field === "string"
+    && typeof item.name === "string" && typeof item.type === "string"
+    && Number.isSafeInteger(item.size) && item.size >= 0;
+}
+
+/**
+ * Checks the files a request carries against MPP's rule for the type, from the browser's manifest
+ * ({field, name, type, size} per file): a streamed body cannot be measured before it is forwarded,
+ * so the request's own length is held to the declared sizes instead.
+ * Returns {upload} (null when there are no files) or {status, error}.
+ */
+function uploadOf(type, read, { edit }) {
+  const text = read.fields.get("manifest");
+  const manifest = text === undefined ? [] : parsedEntries(text);
+  if (!Array.isArray(manifest) || !manifest.every(isManifestItem)) {
+    return { status: 400, error: "manifest must be a JSON array of {field, name, type, size}" };
+  }
+  if (manifest.length === 0) {
+    if (read.fileField !== null) return { status: 400, error: "files must be listed in the manifest" };
+    return { upload: null };
+  }
+  if (read.fileField === null) return { status: 400, error: "the manifest lists files the body does not carry" };
+  if (edit && !EDIT_FILE_TYPES.has(type)) {
+    return { status: 400, error: "files can only be added when the mission is created for this type" };
+  }
+  const rule = missionFileRule(type);
+  if (read.fileField !== rule.field || manifest.some((item) => item.field !== rule.field)) {
+    return { status: 400, error: `files must be sent as ${rule.field}` };
+  }
+  const problem = fileProblem(rule, manifest);
+  if (problem) return { status: 400, error: problem };
+  const declared = manifest.reduce((sum, item) => sum + item.size, 0);
+  if (read.restLength > declared + UPLOAD_OVERHEAD) return { status: 413, error: "upload larger than declared" };
+  return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength } };
+}
+
 function missionIdError(id) {
   if (typeof id !== "string" || id === "") return "id is required";
   if (id.length > MAX_ID_LENGTH) return "id is too long";
@@ -125,8 +174,16 @@ export function createApp({ verifyToken, mpp }) {
     if (!(await verifyToken(token))) return json({ error: "invalid token" }, 401, cors);
 
     try {
-      if (route.name === "missions") return await handleMission(request, cors);
-      if (route.name === "edit") return await handleEdit(request, cors);
+      if (route.name === "missions" || route.name === "edit") {
+        let read;
+        try {
+          read = await readLeadingFields(request);
+        } catch (error) {
+          if (error instanceof MultipartError) return json({ error: error.message }, error.status, cors);
+          throw error;
+        }
+        return route.name === "missions" ? await handleMission(read, cors) : await handleEdit(read, cors);
+      }
       if (route.name === "delete") return await handleDelete(request, cors);
       if (route.name === "form") return await handleForm(route.type, cors);
       return await handleReference(route.kind, url, cors);
@@ -135,61 +192,48 @@ export function createApp({ verifyToken, mpp }) {
     }
   }
 
-  async function handleMission(request, cors) {
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return json({ error: "body must be JSON" }, 400, cors);
-    }
-    if (body === null || typeof body !== "object" || Array.isArray(body)) {
-      return json({ error: "body must be a JSON object" }, 400, cors);
-    }
-    if (body.type === undefined || body.type === null || body.type === "") {
-      return json({ error: "type is required" }, 400, cors);
-    }
-    if (body.entries === undefined || body.entries === null) {
-      return json({ error: "entries is required" }, 400, cors);
-    }
+  // The body is multipart: leading text parts type, entries (JSON) and manifest, then pic[] files.
+  async function handleMission(read, cors) {
+    const fields = read.fields;
+    if (!fields.get("type")) return json({ error: "type is required" }, 400, cors);
+    if (!fields.has("entries")) return json({ error: "entries is required" }, 400, cors);
 
-    const type = missionType(body.type);
-    if (type === null) return json({ error: `unsupported mission type ${body.type}` }, 400, cors);
+    const type = missionType(fields.get("type"));
+    if (type === null) return json({ error: `unsupported mission type ${fields.get("type")}` }, 400, cors);
 
-    const checked = validateEntries(type, body.entries);
+    const entries = parsedEntries(fields.get("entries"));
+    if (entries === undefined) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
+    const checked = validateEntries(type, entries);
     if (checked.error) return json({ error: checked.error }, 400, cors);
 
-    const result = await mpp.createMission({ type, entries: checked.entries });
+    const files = uploadOf(type, read, { edit: false });
+    if (files.error) return json({ error: files.error }, files.status, cors);
+
+    const result = await mpp.createMission({ type, entries: checked.entries, upload: files.upload });
     return json(result, 200, cors);
   }
 
-  async function handleEdit(request, cors) {
-    let form;
-    try {
-      form = await request.formData();
-    } catch {
-      return json({ error: "body must be multipart form data" }, 400, cors);
-    }
-    for (const value of form.values()) {
-      if (typeof value !== "string") {
-        return json({ error: "files are not accepted on this route yet" }, 400, cors);
-      }
-    }
-    const type = missionType(form.get("type"));
-    if (type === null) return json({ error: `unsupported mission type ${form.get("type")}` }, 400, cors);
-    const id = form.get("id");
+  // Same body as a create plus a leading id part. Entries are checked against MPP's edit page by
+  // the MPP client; files only for types whose edit upload is proven (EDIT_FILE_TYPES).
+  async function handleEdit(read, cors) {
+    const fields = read.fields;
+    const type = missionType(fields.get("type"));
+    if (type === null) return json({ error: `unsupported mission type ${fields.get("type")}` }, 400, cors);
+    const id = fields.get("id");
     const idError = missionIdError(id);
     if (idError) return json({ error: idError }, 400, cors);
-    let entries;
-    try {
-      entries = entryPairs(JSON.parse(form.get("entries") ?? ""));
-    } catch {
-      entries = null;
-    }
+    const entries = entryPairs(parsedEntries(fields.get("entries")));
     if (!entries) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
 
+    const files = uploadOf(type, read, { edit: true });
+    if (files.error) return json({ error: files.error }, files.status, cors);
+
     try {
-      return json(await mpp.editMission({ type, id, entries }), 200, cors);
+      return json(await mpp.editMission({ type, id, entries, upload: files.upload }), 200, cors);
     } catch (error) {
+      if (error instanceof MppInputError && error.code === "attachment_exists") {
+        return json({ error: "attachment_exists" }, 409, cors);
+      }
       if (error instanceof MppInputError) return json({ error: error.message }, 400, cors);
       throw error;
     }

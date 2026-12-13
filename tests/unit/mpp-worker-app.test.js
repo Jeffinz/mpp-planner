@@ -38,15 +38,27 @@ function buildApp({ verifyToken = async (token) => token === GOOD_TOKEN, overrid
   return { app: createApp({ verifyToken, mpp }), calls };
 }
 
-function postRequest({ body, token = GOOD_TOKEN, origin = ALLOWED_ORIGIN, raw } = {}) {
-  const headers = { "content-type": "application/json" };
+// A request the planner would send: multipart with type, entries (JSON), the manifest and the
+// pic[] parts, and the Content-Length a browser sets. `raw` replaces the body with a plain string.
+async function postRequest({ body = {}, token = GOOD_TOKEN, origin = ALLOWED_ORIGIN, raw, path = "/missions", manifest, files = [], length } = {}) {
+  const form = new FormData();
+  if (body.type !== undefined) form.append("type", String(body.type));
+  if (body.id !== undefined) form.append("id", body.id);
+  if (body.entries !== undefined) {
+    form.append("entries", typeof body.entries === "string" ? body.entries : JSON.stringify(body.entries));
+  }
+  const listed = manifest ?? files.map((file) => ({ field: "pic[]", name: file.name, type: file.type, size: file.size }));
+  if (listed.length > 0) form.append("manifest", JSON.stringify(listed));
+  for (const file of files) form.append("pic[]", file);
+  const encoded = new Response(form);
+  const bytes = raw ?? new Uint8Array(await encoded.arrayBuffer());
+  const headers = {
+    "content-type": raw === undefined ? encoded.headers.get("content-type") : "application/json",
+    "content-length": String(length ?? (typeof bytes === "string" ? bytes.length : bytes.byteLength)),
+  };
   if (token) headers.authorization = `Bearer ${token}`;
   if (origin) headers.origin = origin;
-  return new Request(`${URL_ROOT}/missions`, {
-    method: "POST",
-    headers,
-    body: raw ?? JSON.stringify(body),
-  });
+  return new Request(`${URL_ROOT}${path}`, { method: "POST", headers, body: bytes });
 }
 
 function getRequest(path, { token = GOOD_TOKEN, origin = ALLOWED_ORIGIN } = {}) {
@@ -78,7 +90,7 @@ const VALID_BODY = {
 test("a POST without a token is 401 and never touches MPP", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: VALID_BODY, token: null }));
+  const response = await app(await postRequest({ body: VALID_BODY, token: null }));
 
   assert.equal(response.status, 401);
   assert.match((await response.json()).error, /token/i);
@@ -89,7 +101,7 @@ test("a POST without a token is 401 and never touches MPP", async () => {
 test("a POST with a rejected token is 401 and never touches MPP", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: VALID_BODY, token: "bad-token" }));
+  const response = await app(await postRequest({ body: VALID_BODY, token: "bad-token" }));
 
   assert.equal(response.status, 401);
   assert.equal(calls.length, 0);
@@ -99,7 +111,7 @@ test("auth runs before body validation, so a bad token beats a malformed body", 
   const { app, calls } = buildApp();
 
   const response = await app(
-    postRequest({ body: undefined, raw: "{not json", token: "bad-token" })
+    await postRequest({ raw: "{not json", token: "bad-token" })
   );
 
   assert.equal(response.status, 401);
@@ -119,7 +131,7 @@ test("a disallowed origin is 403 on preflight without any MPP call", async () =>
 test("a disallowed origin is 403 on the actual request without any MPP call", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: VALID_BODY, origin: DISALLOWED_ORIGIN }));
+  const response = await app(await postRequest({ body: VALID_BODY, origin: DISALLOWED_ORIGIN }));
 
   assert.equal(response.status, 403);
   assert.equal(response.headers.get("access-control-allow-origin"), null);
@@ -144,18 +156,18 @@ test("an allowed preflight is 204 with the auth and content-type headers", async
 test("an allowed POST reaches MPP and echoes the origin", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: VALID_BODY }));
+  const response = await app(await postRequest({ body: VALID_BODY }));
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), ALLOWED_ORIGIN);
   assert.deepEqual(await response.json(), { status: "success", mppId: "mpp-1" });
-  assert.deepEqual(calls, [{ name: "createMission", args: [VALID_BODY] }]);
+  assert.deepEqual(calls, [{ name: "createMission", args: [{ ...VALID_BODY, upload: null }] }]);
 });
 
 test("a response without an Origin header never sends a wildcard origin", async () => {
   const { app } = buildApp();
 
-  const response = await app(postRequest({ body: VALID_BODY, origin: null }));
+  const response = await app(await postRequest({ body: VALID_BODY, origin: null }));
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), null);
@@ -164,7 +176,7 @@ test("a response without an Origin header never sends a wildcard origin", async 
 test("an unsupported mission type is 400 before any MPP call", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: { type: 9, entries: [] } }));
+  const response = await app(await postRequest({ body: { type: 9, entries: [] } }));
 
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /mission type 9/i);
@@ -174,7 +186,7 @@ test("an unsupported mission type is 400 before any MPP call", async () => {
 test("a non-numeric mission type is 400 before any MPP call", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: { type: true, entries: [] } }));
+  const response = await app(await postRequest({ body: { type: true, entries: [] } }));
 
   assert.equal(response.status, 400);
   assert.equal(calls.length, 0);
@@ -184,7 +196,7 @@ test("entries naming a field outside the type's whitelist are 400", async () => 
   const { app, calls } = buildApp();
 
   const response = await app(
-    postRequest({
+    await postRequest({
       body: { type: 4, entries: [["prjct_name", "x"], ["bogus_field", "1"]] },
     })
   );
@@ -208,29 +220,39 @@ test("every configured type accepts its own fields, repeated checkbox names incl
   for (const [type, entries] of Object.entries(TYPE_ENTRIES)) {
     const { app, calls } = buildApp();
 
-    const response = await app(postRequest({ body: { type: Number(type), entries } }));
+    const response = await app(await postRequest({ body: { type: Number(type), entries } }));
 
     assert.equal(response.status, 200, `type ${type}`);
-    assert.deepEqual(calls[0].args[0], { type: Number(type), entries }, `type ${type}`);
+    assert.deepEqual(calls[0].args[0], { type: Number(type), entries, upload: null }, `type ${type}`);
   }
 });
 
 test("type 1 accepts stakeholder cells; other types and unknown columns are 400", async () => {
   const cell = [["stkhldr[0][level_pblc_id]", "P4"]];
   const ok = buildApp();
-  assert.equal((await ok.app(postRequest({ body: { type: 1, entries: cell } }))).status, 200);
+  assert.equal((await ok.app(await postRequest({ body: { type: 1, entries: cell } }))).status, 200);
   for (const [type, entries] of [[4, cell], [1, [["stkhldr[0][evil]", "x"]]], [1, [["stkhldr", "x"]]]]) {
     const { app, calls } = buildApp();
-    const response = await app(postRequest({ body: { type, entries } }));
+    const response = await app(await postRequest({ body: { type, entries } }));
     assert.equal(response.status, 400, `type ${type} ${entries[0][0]}`);
     assert.equal(calls.length, 0);
   }
 });
 
-test("a non-JSON body is 400, never 500", async () => {
+test("a non-multipart body is 400, never 500", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: undefined, raw: "{not json" }));
+  const response = await app(await postRequest({ raw: "{not json" }));
+
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /multipart/i);
+  assert.equal(calls.length, 0);
+});
+
+test("entries that are not JSON are 400, never 500", async () => {
+  const { app, calls } = buildApp();
+
+  const response = await app(await postRequest({ body: { type: 4, entries: "{not json" } }));
 
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /json/i);
@@ -240,7 +262,7 @@ test("a non-JSON body is 400, never 500", async () => {
 test("a body without type is 400", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: { entries: [] } }));
+  const response = await app(await postRequest({ body: { entries: [] } }));
 
   assert.equal(response.status, 400);
   assert.equal(calls.length, 0);
@@ -249,7 +271,7 @@ test("a body without type is 400", async () => {
 test("a body without entries is 400", async () => {
   const { app, calls } = buildApp();
 
-  const response = await app(postRequest({ body: { type: 4 } }));
+  const response = await app(await postRequest({ body: { type: 4 } }));
 
   assert.equal(response.status, 400);
   assert.equal(calls.length, 0);
@@ -259,7 +281,7 @@ test("a malformed entry pair is 400", async () => {
   const { app, calls } = buildApp();
 
   const response = await app(
-    postRequest({ body: { type: 4, entries: [{ name: "prjct_name", value: "x" }] } })
+    await postRequest({ body: { type: 4, entries: [{ name: "prjct_name", value: "x" }] } })
   );
 
   assert.equal(response.status, 400);
@@ -345,7 +367,7 @@ test("an MPP failure is a 502 with a short error and no MPP detail leak of crede
     },
   });
 
-  const response = await app(postRequest({ body: VALID_BODY }));
+  const response = await app(await postRequest({ body: VALID_BODY }));
   const body = await response.json();
 
   assert.equal(response.status, 502);
@@ -362,12 +384,11 @@ test("a preflight is answered before auth, with no token required", async () => 
   assert.equal(calls.length, 0);
 });
 
-function editForm({ type = "4", id = "mpp-1", entries = JSON.stringify([["prjct_name", "ใหม่"]]), file } = {}) {
+function editForm({ type = "4", id = "mpp-1", entries = JSON.stringify([["prjct_name", "ใหม่"]]) } = {}) {
   const form = new FormData();
   if (type !== undefined) form.append("type", type);
   if (id !== undefined) form.append("id", id);
   if (entries !== undefined) form.append("entries", entries);
-  if (file) form.append("files[]", new File(["x"], file, { type: "image/jpeg" }));
   return form;
 }
 
@@ -417,7 +438,7 @@ test("an edit passes type, id and entries to MPP and answers its result", async 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     status: "success",
-    args: { type: 4, id: "mpp-1", entries: [["prjct_name", "ใหม่"]] },
+    args: { type: 4, id: "mpp-1", entries: [["prjct_name", "ใหม่"]], upload: null },
   });
 });
 
@@ -430,7 +451,6 @@ test("malformed edits are 400 before any MPP call", async () => {
     [editForm({ id: "x".repeat(129) }), /id is too long/],
     [editForm({ entries: JSON.stringify({ a: 1 }) }), /entries must be/],
     [editForm({ entries: "{not json" }), /entries must be/],
-    [editForm({ file: "a.jpg" }), /files are not accepted on this route yet/],
   ];
   for (const [form, error] of cases) {
     const response = await app(editRequest({ form }));
@@ -482,4 +502,132 @@ test("an MPP failure on delete is a 502", async () => {
     overrides: editFakes({ async deleteMission() { throw new Error("MPP edit page failed: MPP returned its login page"); } }),
   });
   assert.equal((await app(deleteRequest())).status, 502);
+});
+
+const image = (name = "a.png", size = 3) => new File([new Uint8Array(size)], name, { type: "image/png" });
+const EDIT_BODY = { type: 4, id: "mpp-1", entries: [["prjct_name", "ใหม่"]] };
+
+async function restText(upload) {
+  return new TextDecoder().decode(await new Response(upload.rest).arrayBuffer());
+}
+
+test("a create with an image hands MPP the untouched pic[] parts", async () => {
+  let received;
+  const { app } = buildApp({
+    overrides: {
+      async createMission(args) {
+        received = { ...args, rest: await restText(args.upload) };
+        return { status: "success", mppId: "mpp-1", attachments: ["https://mpp.example.test/files/mission4/a.png"] };
+      },
+    },
+  });
+
+  const response = await app(await postRequest({ body: VALID_BODY, files: [image("รูป.png")] }));
+
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).attachments, ["https://mpp.example.test/files/mission4/a.png"]);
+  assert.deepEqual(received.entries, VALID_BODY.entries);
+  assert.match(received.rest, /name="pic\[\]"; filename="รูป.png"/);
+  assert.match(received.rest, /--\r\n$/);
+  assert.equal(received.rest.length > 0, true);
+  assert.equal(typeof received.upload.boundary, "string");
+  assert.equal(received.upload.restLength, new TextEncoder().encode(received.rest).byteLength);
+});
+
+test("file checks refuse a bad manifest with 400 before any MPP call", async () => {
+  const cases = [
+    [{ files: [image("1.png"), image("2.png"), image("3.png")] }, /แนบได้ไม่เกิน 2 ไฟล์/],
+    [{ files: [new File(["%PDF"], "a.pdf", { type: "application/pdf" })] }, /ไม่ใช่ชนิดที่ MPP รับ/],
+    [{ files: [image()], manifest: [{ field: "pic[]", name: "a.png", type: "image/png", size: 10 * 1024 * 1024 + 1 }] }, /ใหญ่เกิน 10MB/],
+    [{ files: [image()], manifest: [{ field: "file_attch", name: "a.png", type: "image/png", size: 3 }] }, /pic\[\]/],
+    [{ files: [image()], manifest: [] }, /manifest/],
+    [{ manifest: [{ field: "pic[]", name: "a.png", type: "image/png", size: 3 }] }, /manifest/],
+    [{ files: [image()], manifest: "not a list" }, /manifest/],
+  ];
+  for (const [options, error] of cases) {
+    const { app, calls } = buildApp();
+    const request = await postRequest({ body: VALID_BODY, ...options });
+    const response = await app(request);
+    assert.equal(response.status, 400, String(error));
+    assert.match((await response.json()).error, error);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("a body larger than its manifest declares is 413", async () => {
+  const { app, calls } = buildApp();
+  const response = await app(await postRequest({
+    body: VALID_BODY,
+    files: [image("a.png", 100 * 1024)],
+    manifest: [{ field: "pic[]", name: "a.png", type: "image/png", size: 3 }],
+  }));
+  assert.equal(response.status, 413);
+  assert.match((await response.json()).error, /larger than declared/);
+  assert.equal(calls.length, 0);
+});
+
+test("an edit with an image passes the upload to MPP", async () => {
+  let received;
+  const { app } = buildApp({
+    overrides: editFakes({
+      async editMission(args) {
+        received = { ...args, rest: await restText(args.upload) };
+        return { status: "success" };
+      },
+    }),
+  });
+  const response = await app(await postRequest({ path: "/missions/edit", body: EDIT_BODY, files: [image()] }));
+  assert.equal(response.status, 200);
+  assert.equal(received.id, "mpp-1");
+  assert.deepEqual(received.entries, EDIT_BODY.entries);
+  assert.match(received.rest, /name="pic\[\]"; filename="a.png"/);
+});
+
+test("an edit without files passes no upload", async () => {
+  let received;
+  const { app } = buildApp({ overrides: editFakes({ async editMission(args) { received = args; return { status: "success" }; } }) });
+  assert.equal((await app(await postRequest({ path: "/missions/edit", body: EDIT_BODY }))).status, 200);
+  assert.equal(received.upload, null);
+});
+
+test("an edit onto a mission that has files is 409 attachment_exists", async () => {
+  const { app } = buildApp({
+    overrides: editFakes({
+      async editMission() {
+        throw new MppInputError("attachment_exists", "attachment_exists");
+      },
+    }),
+  });
+  const response = await app(await postRequest({ path: "/missions/edit", body: EDIT_BODY, files: [image()] }));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "attachment_exists" });
+});
+
+test("an edit with files for a create-only type is 400 before any MPP call", async () => {
+  let reached = false;
+  const { app } = buildApp({ overrides: editFakes({ async editMission() { reached = true; } }) });
+  for (const [type, file] of [[1, new File(["%PDF"], "a.pdf", { type: "application/pdf" })], [6, new File(["v"], "a.mp4", { type: "video/mp4" })]]) {
+    const response = await app(await postRequest({ path: "/missions/edit", body: { ...EDIT_BODY, type }, files: [file] }));
+    assert.equal(response.status, 400, `type ${type}`);
+    assert.match((await response.json()).error, /only be added when the mission is created/);
+  }
+  assert.equal(reached, false);
+});
+
+test("a create with a PDF for type 1 is accepted", async () => {
+  const { app, calls } = buildApp({
+    overrides: {
+      async createMission(args) {
+        calls.push(args);
+        await args.upload.rest.cancel();
+        return { status: "success" };
+      },
+    },
+  });
+  const response = await app(await postRequest({
+    body: { type: 1, entries: [["topic", "x"]] },
+    files: [new File(["%PDF"], "a.pdf", { type: "application/pdf" })],
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 1);
 });
