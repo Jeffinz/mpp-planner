@@ -32,7 +32,7 @@ import {
 } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
-import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
+import { MPP_TYPES } from "./domain/mpp.js";
 import { bangkokToday, bangkokYearMonth, fiscalYearBE, thaiStamp } from "./domain/bangkok-time.js";
 import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
 import { collectMppHolidays, collectMppRecords, lastImportedAt, planImport } from "./domain/mpp-import.js";
@@ -92,7 +92,6 @@ const state = {
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
-  mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
 
@@ -225,9 +224,6 @@ function renderGrid() {
     const morning = bySlot("MORNING");
     const afternoon = bySlot("AFTERNOON");
     const dayHasFullDay = full.length > 0;
-    const mppHolidays = state.mpp.holidays.get(iso) ?? [];
-    const mppMissions = state.mpp.missions.get(iso) ?? [];
-    const mppDevelopment = state.mpp.development.get(iso) ?? [];
 
     grid.append(
       el(
@@ -249,9 +245,6 @@ function renderGrid() {
         el(
           "div",
           { class: "items" },
-          ...mppHolidays.map(mppHolidayNode),
-          ...mppMissions.map(mppMissionNode),
-          ...mppDevelopment.map(mppDevelopmentNode),
           ...full.map(badge),
           ...slotBlock(
             iso,
@@ -278,35 +271,6 @@ function dayToggleLabel(iso) {
   if (isWeekend(iso))
     return state.workdays.has(iso) ? "ตั้งเป็นวันหยุด" : "ตั้งเป็นวันทำงาน";
   return "ตั้งเป็นวันหยุด";
-}
-
-// Read-only rows from MPP: no click target, no slot, never written back.
-function mppMissionNode(entry) {
-  return el(
-    "div",
-    {
-      class: "mpp-item",
-      title: `${MPP_TYPES[entry.type] ?? "ภารกิจ"} · ${entry.status}`,
-    },
-    `MPP · ${entry.topic}`,
-  );
-}
-
-function mppHolidayNode(entry) {
-  return el(
-    "div",
-    { class: "mpp-item holiday", title: "วันหยุดจาก MPP" },
-    `MPP · ${entry.detail}`,
-  );
-}
-
-// Self-development ("การพัฒนาตนเอง") is a separate MPP section, not one of the six missions.
-function mppDevelopmentNode(entry) {
-  return el(
-    "div",
-    { class: "mpp-item development", title: entry.category },
-    `MPP · ${entry.title}`,
-  );
 }
 
 // Why the day rules would refuse this task today: an import may land a task on a holiday. A
@@ -359,23 +323,6 @@ function renderList() {
   for (let d = 1; d <= days; d++) {
     const iso = ymd(state.year, state.month, d);
     const items = tasksOn(iso);
-
-    for (const entry of state.mpp.holidays.get(iso) ?? []) {
-      list.append(mppListRow(iso, "MPP · วันหยุด", entry.detail));
-    }
-    for (const entry of state.mpp.missions.get(iso) ?? []) {
-      list.append(
-        mppListRow(
-          iso,
-          `MPP · ${MPP_TYPES[entry.type] ?? "ภารกิจ"} · ${entry.status}`,
-          entry.topic,
-        ),
-      );
-    }
-
-    for (const entry of state.mpp.development.get(iso) ?? []) {
-      list.append(mppListRow(iso, `MPP · พัฒนาตนเอง · ${entry.category}`, entry.title));
-    }
 
     if (items.length > 0) {
       items.forEach((task) => list.append(listRow(iso, task)));
@@ -443,19 +390,6 @@ function listRow(iso, task) {
   );
 }
 
-// Read-only row for an MPP entry; static, so it never opens the task modal.
-function mppListRow(iso, meta, title) {
-  return el(
-    "div",
-    { class: "row mpp" },
-    el(
-      "div",
-      {},
-      el("small", {}, `${thaiDate(iso)} · ${meta}`),
-      el("strong", {}, title),
-    ),
-  );
-}
 
 function populateYears() {
   const select = $("select-year");
@@ -2075,21 +2009,6 @@ function startRealtimeSync() {
   return () => stops.forEach((stop) => stop());
 }
 
-// ---------- MPP data ----------
-
-// `npm run mpp:sync` writes mpp-data.json next to the app. It holds real names, so the
-// file stays local and gitignored. A missing file simply means no MPP rows are shown.
-async function loadMppData() {
-  try {
-    const res = await fetch("mpp-data.json", { cache: "no-store" });
-    if (!res.ok) return;
-    state.mpp = mppDayMap(await res.json());
-    render();
-  } catch (err) {
-    console.warn("MPP data not loaded", err);
-  }
-}
-
 // ---------- sign-in ----------
 
 // Firestore rules admit only the owner, so data loads only after sign-in.
@@ -2125,7 +2044,6 @@ async function signIn() {
 
 syncMonthControls();
 bindEvents();
-loadMppData();
 $("btn-signin").addEventListener("click", signIn);
 $("btn-signout").addEventListener("click", () => signOut(auth));
 onAuthStateChanged(auth, onAuthChange);

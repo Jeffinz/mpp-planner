@@ -247,23 +247,6 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
   padding: 0.2rem;
 }
 
-/* Read-only entries synced from MPP — accent rule, never a click target. */
-.mpp-item {
-  font-size: 0.72rem;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius-sm);
-  padding: 0.2rem 0.4rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mpp-item.holiday { border-left-style: double; }
-.mpp-item.development { border-left-style: dashed; }
-.row.mpp { background: transparent; color: var(--accent); }
-.row.mpp strong { color: var(--accent); }
-
 /* MPP send status on task nodes: a small dot with its meaning in `title`. */
 .mpp-dot {
   width: 0.5rem;

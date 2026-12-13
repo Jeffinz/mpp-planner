@@ -33,3 +33,27 @@ test("after an import the panel shows the import time in Thai", async ({ page })
   await expect(page.locator("#sync-last")).toHaveText(/^นำเข้าล่าสุด /);
   await expect(page.locator("#sync-last")).not.toContainText("Invalid");
 });
+
+test("the planner never asks for mpp-data.json", async ({ page }) => {
+  const requested = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("mpp-data.json")) requested.push(request.url());
+  });
+  await page.reload();
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.locator("#grid .cell").first()).toBeVisible();
+  expect(requested).toEqual([]);
+});
+
+test("an MPP holiday from the import is a rest day without an MPP row", async ({ page }) => {
+  const { routes } = importRoutes({
+    missions: [],
+    holidayRows: [{ id: "h-26", holidayDate: "26/11/2569", detail: "วันหยุดจาก MPP" }],
+  });
+  await stubRelay(page, routes);
+  await openSyncPanel(page);
+  await runImport(page);
+  await expect(page.locator("#sync-summary")).toContainText("วันหยุดใหม่ 1");
+  await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^26$/ }) })).toHaveCount(1);
+  await expect(page.locator(".mpp-item")).toHaveCount(0);
+});
