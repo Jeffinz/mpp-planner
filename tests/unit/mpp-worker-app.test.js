@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../../cloudflare/mpp-relay/src/index.js";
+import { MppInputError } from "../../cloudflare/mpp-relay/src/mpp.js";
 
 const ALLOWED_ORIGIN = "https://jeffinz.github.io";
 const LOCAL_ORIGIN = "http://localhost:4173";
@@ -347,4 +348,126 @@ test("a preflight is answered before auth, with no token required", async () => 
 
   assert.equal(response.status, 204);
   assert.equal(calls.length, 0);
+});
+
+function editForm({ type = "4", id = "mpp-1", entries = JSON.stringify([["prjct_name", "ใหม่"]]), file } = {}) {
+  const form = new FormData();
+  if (type !== undefined) form.append("type", type);
+  if (id !== undefined) form.append("id", id);
+  if (entries !== undefined) form.append("entries", entries);
+  if (file) form.append("files[]", new File(["x"], file, { type: "image/jpeg" }));
+  return form;
+}
+
+function editRequest({ form = editForm(), token = GOOD_TOKEN, raw } = {}) {
+  const headers = { origin: ALLOWED_ORIGIN };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (raw !== undefined) headers["content-type"] = "multipart/form-data; boundary=zzz";
+  return new Request(`${URL_ROOT}/missions/edit`, { method: "POST", headers, body: raw ?? form });
+}
+
+function deleteRequest({ body = { type: 4, id: "mpp-1" }, token = GOOD_TOKEN } = {}) {
+  const headers = { origin: ALLOWED_ORIGIN, "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`${URL_ROOT}/missions/delete`, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+function editFakes(extra = {}) {
+  return {
+    async editMission(args) {
+      return { status: "success", args };
+    },
+    async deleteMission(args) {
+      return { status: "success", args };
+    },
+    ...extra,
+  };
+}
+
+test("edit and delete without a token are 401 and never touch MPP", async () => {
+  const { app, calls } = buildApp({ overrides: editFakes() });
+  assert.equal((await app(editRequest({ token: null }))).status, 401);
+  assert.equal((await app(deleteRequest({ token: null }))).status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test("a bad token beats a malformed edit body", async () => {
+  let reached = false;
+  const { app } = buildApp({ overrides: editFakes({ async editMission() { reached = true; } }) });
+  const response = await app(editRequest({ token: "bad-token", raw: "not multipart" }));
+  assert.equal(response.status, 401);
+  assert.equal(reached, false);
+});
+
+test("an edit passes type, id and entries to MPP and answers its result", async () => {
+  const { app } = buildApp({ overrides: editFakes() });
+  const response = await app(editRequest());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "success",
+    args: { type: 4, id: "mpp-1", entries: [["prjct_name", "ใหม่"]] },
+  });
+});
+
+test("malformed edits are 400 before any MPP call", async () => {
+  let reached = false;
+  const { app } = buildApp({ overrides: editFakes({ async editMission() { reached = true; } }) });
+  const cases = [
+    [editForm({ type: "9" }), /unsupported mission type/],
+    [editForm({ id: "" }), /id is required/],
+    [editForm({ id: "x".repeat(129) }), /id is too long/],
+    [editForm({ entries: JSON.stringify({ a: 1 }) }), /entries must be/],
+    [editForm({ entries: "{not json" }), /entries must be/],
+    [editForm({ file: "a.jpg" }), /files are not accepted on this route yet/],
+  ];
+  for (const [form, error] of cases) {
+    const response = await app(editRequest({ form }));
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, error);
+  }
+  assert.equal((await app(editRequest({ raw: "not multipart" }))).status, 400);
+  assert.equal(reached, false);
+});
+
+test("a field the MPP edit form lacks is a 400 naming the field", async () => {
+  const { app } = buildApp({
+    overrides: editFakes({
+      async editMission() {
+        throw new MppInputError("field_not_allowed", "field spvr_secret is not on the MPP edit form", { field: "spvr_secret" });
+      },
+    }),
+  });
+  const response = await app(editRequest());
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "field spvr_secret is not on the MPP edit form" });
+});
+
+test("not_found passes through as a 200 answer", async () => {
+  const { app } = buildApp({ overrides: editFakes({ async editMission() { return { status: "not_found" }; } }) });
+  const response = await app(editRequest());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "not_found" });
+});
+
+test("a delete passes type and id to MPP and answers its result", async () => {
+  const { app } = buildApp({ overrides: editFakes() });
+  const response = await app(deleteRequest());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "success", args: { type: 4, id: "mpp-1" } });
+});
+
+test("malformed deletes are 400 before any MPP call", async () => {
+  let reached = false;
+  const { app } = buildApp({ overrides: editFakes({ async deleteMission() { reached = true; } }) });
+  for (const body of [{ type: 9, id: "x" }, { type: 4 }, { type: 4, id: "" }, { type: 4, id: 7 }]) {
+    assert.equal((await app(deleteRequest({ body }))).status, 400, JSON.stringify(body));
+  }
+  assert.equal(reached, false);
+});
+
+test("an MPP failure on delete is a 502", async () => {
+  const { app } = buildApp({
+    overrides: editFakes({ async deleteMission() { throw new Error("MPP edit page failed: MPP returned its login page"); } }),
+  });
+  assert.equal((await app(deleteRequest())).status, 502);
 });

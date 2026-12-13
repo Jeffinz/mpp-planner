@@ -191,3 +191,28 @@ test("the token is fetched after pending request work and before fetch", async (
 
   assert.deepEqual(events, ["token", "fetch"]);
 });
+
+test("editMission posts multipart type, id and JSON entries with a bearer token", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  const entries = [["prjct_name", "ใหม่"], ["frwd_dt", ""]];
+  const result = await relay.editMission({ type: 4, id: "mpp-1", entries });
+  assert.deepEqual(result, { status: "success" });
+  assert.equal(calls[0].url, `${BASE}/missions/edit`);
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(calls[0].init.headers["content-type"], undefined);
+  const body = calls[0].init.body;
+  assert.ok(body instanceof FormData);
+  assert.equal(body.get("type"), "4");
+  assert.equal(body.get("id"), "mpp-1");
+  assert.equal(body.get("entries"), JSON.stringify(entries));
+});
+
+test("deleteMission posts type and id as JSON", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "not_found" })]);
+  assert.deepEqual(await relay.deleteMission({ type: 4, id: "mpp-1" }), { status: "not_found" });
+  assert.equal(calls[0].url, `${BASE}/missions/delete`);
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers["content-type"], "application/json");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { type: 4, id: "mpp-1" });
+});

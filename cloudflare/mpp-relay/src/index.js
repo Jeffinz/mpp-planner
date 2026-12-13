@@ -1,6 +1,6 @@
 // ABOUTME: MPP relay Worker: CORS gate, Firebase token auth, and routes onto the MPP client.
 // ABOUTME: Never logs tokens, credentials or request bodies; errors carry a short code and message.
-import { createMppClient } from "./mpp.js";
+import { MppInputError, createMppClient } from "./mpp.js";
 import { createVerifier } from "./auth.js";
 import { MPP_FIELD_SCHEMA, allowedFieldNames } from "../../../js/domain/mpp-form.js";
 
@@ -9,6 +9,7 @@ const ALLOWED_METHODS = "GET, POST, OPTIONS";
 const ALLOWED_HEADERS = "authorization, content-type";
 const FORM_ROUTE = /^\/form\/([^/]+)$/;
 const REFERENCE_ROUTE = /^\/reference\/([^/]+)$/;
+const MAX_ID_LENGTH = 128;
 
 function json(body, status, cors) {
   return new Response(JSON.stringify(body), {
@@ -33,6 +34,8 @@ function decodeSegment(segment) {
 
 function routeOf(method, pathname) {
   if (method === "POST" && pathname === "/missions") return { name: "missions" };
+  if (method === "POST" && pathname === "/missions/edit") return { name: "edit" };
+  if (method === "POST" && pathname === "/missions/delete") return { name: "delete" };
   const form = FORM_ROUTE.exec(pathname);
   if (method === "GET" && form) return { name: "form", type: form[1] };
   const reference = REFERENCE_ROUTE.exec(pathname);
@@ -64,6 +67,23 @@ function validateEntries(type, entries) {
     normalized.push([name, String(value ?? "")]);
   }
   return { entries: normalized };
+}
+
+// Edit entries are checked against MPP's edit page by the MPP client; here only their shape.
+function entryPairs(entries) {
+  if (!Array.isArray(entries)) return null;
+  const pairs = [];
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string") return null;
+    pairs.push([entry[0], String(entry[1] ?? "")]);
+  }
+  return pairs;
+}
+
+function missionIdError(id) {
+  if (typeof id !== "string" || id === "") return "id is required";
+  if (id.length > MAX_ID_LENGTH) return "id is too long";
+  return null;
 }
 
 function errorMessage(error) {
@@ -106,6 +126,8 @@ export function createApp({ verifyToken, mpp }) {
 
     try {
       if (route.name === "missions") return await handleMission(request, cors);
+      if (route.name === "edit") return await handleEdit(request, cors);
+      if (route.name === "delete") return await handleDelete(request, cors);
       if (route.name === "form") return await handleForm(route.type, cors);
       return await handleReference(route.kind, url, cors);
     } catch (error) {
@@ -138,6 +160,53 @@ export function createApp({ verifyToken, mpp }) {
 
     const result = await mpp.createMission({ type, entries: checked.entries });
     return json(result, 200, cors);
+  }
+
+  async function handleEdit(request, cors) {
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return json({ error: "body must be multipart form data" }, 400, cors);
+    }
+    for (const value of form.values()) {
+      if (typeof value !== "string") {
+        return json({ error: "files are not accepted on this route yet" }, 400, cors);
+      }
+    }
+    const type = missionType(form.get("type"));
+    if (type === null) return json({ error: `unsupported mission type ${form.get("type")}` }, 400, cors);
+    const id = form.get("id");
+    const idError = missionIdError(id);
+    if (idError) return json({ error: idError }, 400, cors);
+    let entries;
+    try {
+      entries = entryPairs(JSON.parse(form.get("entries") ?? ""));
+    } catch {
+      entries = null;
+    }
+    if (!entries) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
+
+    try {
+      return json(await mpp.editMission({ type, id, entries }), 200, cors);
+    } catch (error) {
+      if (error instanceof MppInputError) return json({ error: error.message }, 400, cors);
+      throw error;
+    }
+  }
+
+  async function handleDelete(request, cors) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "body must be JSON" }, 400, cors);
+    }
+    const type = missionType(body?.type);
+    if (type === null) return json({ error: `unsupported mission type ${body?.type}` }, 400, cors);
+    const idError = missionIdError(body.id);
+    if (idError) return json({ error: idError }, 400, cors);
+    return json(await mpp.deleteMission({ type, id: body.id }), 200, cors);
   }
 
   async function handleForm(typeValue, cors) {
