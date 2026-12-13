@@ -13,6 +13,8 @@ import {
   fillTaskAndMission,
   REFERENCE_ROWS,
   FORM_OPTIONS,
+  fillStakeholderRow,
+  STAKEHOLDER_CELLS,
 } from "./helpers.js";
 import { MPP_TYPES } from "../../js/domain/mpp.js";
 
@@ -233,6 +235,7 @@ test("a type 1 mission sends every checked conflict plane", async ({ page }) => 
   const planes = page.locator('#task-mpp-fields [data-field="cnflct_axs[]"]');
   await planes.locator('input[value="TX-000001"]').check();
   await planes.locator('input[value="TX-000003"]').check();
+  await fillStakeholderRow(page, 0, STAKEHOLDER_CELLS);
 
   await page.getByRole("button", { name: "บันทึก" }).click();
 

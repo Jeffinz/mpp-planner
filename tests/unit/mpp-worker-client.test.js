@@ -291,6 +291,22 @@ test("reference maps kinds to api_core endpoints and returns the array", async (
   assert.equal(calls.filter((call) => call.url.endsWith("/login/check_login")).length, 1);
 });
 
+test("reference psn posts the group id and ends with MPP's own other-person option", async () => {
+  const { mpp, calls } = client([
+    jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }),
+    jsonResponse([{ group_psn_lst_id: "PL-1", group_psn_lst_name: "กำนัน" }]),
+  ]);
+
+  const rows = await mpp.reference("psn", { id: "GP-000001" });
+
+  assert.equal(calls[1].url, `${BASE}/api/api_core/get_type_psn`);
+  assert.equal(new URLSearchParams(calls[1].init.body).get("id"), "GP-000001");
+  assert.deepEqual(rows, [
+    { group_psn_lst_id: "PL-1", group_psn_lst_name: "กำนัน" },
+    { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" },
+  ]);
+});
+
 test("reference rejects an unknown kind before any fetch", async () => {
   const { mpp, calls } = client([]);
   await assert.rejects(() => mpp.reference("constructor", {}), /unknown kind/i);
@@ -317,6 +333,41 @@ test("parseFormOptions groups selects and checkboxes by name", () => {
   assert.deepEqual(fields.type_manage_id, [{ value: "TM-1", label: "ตัวเลือก ก" }]);
   assert.deepEqual(fields.flag, [{ value: "Y", label: "Y" }]);
   assert.equal(fields.token, undefined);
+});
+
+const RADIO_PAGE = `
+<div class="col"><label class="radio"><input type="radio" name="type_cnflct_lv_id" value="TL-000001"/><span></span></label></div><div><div>ระดับต่ำ</div></div>
+<div class="col"><label class="radio"><input type="radio" name="type_cnflct_lv_id" value="TL-000002"/><span></span></label></div><div><div>ระดับสูง</div></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000001"/><span></span></label></div><div><div></div></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000002"/><span></span></label></div>
+<div class="col"><label class="checkbox"><input type="checkbox" name="cnflct_axs[]" value="TX-000003"/><span></span></label></div><div><div>ระนาบผู้นำ</div></div>`;
+
+test("radio and checkbox labels come from the div after the label", () => {
+  const { fields } = parseFormOptions(RADIO_PAGE);
+  assert.deepEqual(fields.type_cnflct_lv_id, [
+    { value: "TL-000001", label: "ระดับต่ำ" },
+    { value: "TL-000002", label: "ระดับสูง" },
+  ]);
+});
+
+test("an empty adjacent div and a missing one fall back to the code, never the neighbour", () => {
+  const { fields } = parseFormOptions(RADIO_PAGE);
+  assert.deepEqual(
+    fields["cnflct_axs[]"].map((option) => option.label),
+    ["TX-000001", "TX-000002", "ระนาบผู้นำ"],
+  );
+});
+
+test("every radio and checkbox on the real type 1 add page has Thai text, not a code", () => {
+  const html = readFileSync(new URL("../fixtures/mpp/mission1-add.html", import.meta.url), "utf8");
+  const { fields } = parseFormOptions(html);
+  const code = /^(T[A-Z]|GP)-\d+$|^(H|L|C|N|R|P[1-4])$/;
+  const choices = ["type_cnflct_lv_id", "cnflct_axs[]", "type_manage_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id"];
+  for (const name of choices) {
+    assert.ok(fields[name]?.length > 0, `${name} has options`);
+    for (const option of fields[name]) assert.doesNotMatch(option.label, code, `${name} ${option.value}`);
+  }
+  assert.equal(fields.stkhldr_attd_id.find((option) => option.value === "C").label.length > 0, true);
 });
 
 const EDIT_PAGE = `<form><input type="hidden" name="id" value="TEST-1=">
@@ -357,6 +408,58 @@ test("editMission fetches the edit page, posts id and entries, and fills the fie
   assert.equal(body.get("token"), null);
   assert.equal(body.get("file_attch"), null);
   assert.deepEqual([...body.keys()].slice(0, 3), ["id", "topic", "frwd_dt"]);
+});
+
+test("editMission sends stakeholder cells under MPP's names and drops the page's bare template cells", async () => {
+  const page = readFileSync(new URL("../fixtures/mpp/mission1-edit.html", import.meta.url), "utf8");
+  const { mpp, calls } = signedIn(textResponse(page), jsonResponse({ status: "success" }));
+  const result = await mpp.editMission({
+    type: 1,
+    id: "TEST-1=",
+    entries: [["topic", "ใหม่"], ["stkhldr[0][group_psn_id]", "GP-000001"], ["stkhldr[1][level_pblc_id]", "P2"]],
+  });
+  assert.deepEqual(result, { status: "success" });
+  const body = calls[2].init.body;
+  assert.equal(body.get("stkhldr[0][group_psn_id]"), "GP-000001");
+  assert.equal(body.get("stkhldr[1][level_pblc_id]"), "P2");
+  for (const bare of ["group_psn_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id"]) {
+    assert.equal(body.get(bare), null, bare);
+  }
+  assert.ok(body.get("type_cnflct_id"), "other page fields are still filled in");
+});
+
+// Two MPP rows; the repeater numbers them from 0 on submit, and row 0 has a note the planner lacks.
+const TABLE_EDIT_PAGE = `<form><input type="hidden" name="id" value="TEST-1=">
+<input type="text" name="topic" value="เดิม">
+<div data-repeater-list="stkhldr">
+<div data-repeater-item><select name="group_psn_id"><option value="GP-000001" selected>a</option></select><textarea name="level_pblc_decs">โน้ต</textarea></div>
+<div data-repeater-item><select name="group_psn_id"><option value="GP-000002" selected>b</option></select></div>
+<a data-repeater-create></a></div></form>`;
+
+test("editMission with no stakeholder cell re-posts MPP's own rows under the submitted names", async () => {
+  const { mpp, calls } = signedIn(textResponse(TABLE_EDIT_PAGE), jsonResponse({ status: "success" }));
+  await mpp.editMission({ type: 1, id: "TEST-1=", entries: [["topic", "ใหม่"]] });
+  const body = calls[2].init.body;
+  assert.equal(body.get("stkhldr[0][group_psn_id]"), "GP-000001");
+  assert.equal(body.get("stkhldr[0][level_pblc_decs]"), "โน้ต");
+  assert.equal(body.get("stkhldr[1][group_psn_id]"), "GP-000002");
+});
+
+test("editMission stakeholder cells replace every row of MPP's table", async () => {
+  const { mpp, calls } = signedIn(textResponse(TABLE_EDIT_PAGE), jsonResponse({ status: "success" }));
+  await mpp.editMission({ type: 1, id: "TEST-1=", entries: [["stkhldr[0][group_psn_id]", "GP-000009"]] });
+  const body = calls[2].init.body;
+  assert.deepEqual(body.getAll("stkhldr[0][group_psn_id]"), ["GP-000009"]);
+  assert.deepEqual([...body.keys()].filter((name) => name.startsWith("stkhldr")), ["stkhldr[0][group_psn_id]"]);
+  assert.equal(body.get("topic"), "เดิม", "fields outside the table are still filled in");
+});
+
+test("editMission refuses a stakeholder cell on a type without the table", async () => {
+  const { mpp } = signedIn(textResponse(EDIT_PAGE));
+  await assert.rejects(
+    () => mpp.editMission({ type: 4, id: "TEST-1=", entries: [["stkhldr[0][group_psn_id]", "x"]] }),
+    { code: "field_not_allowed" },
+  );
 });
 
 test("editMission answers not_found without posting when the page has no id", async () => {

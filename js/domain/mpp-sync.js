@@ -1,6 +1,7 @@
 // ABOUTME: Decides how a planner save or delete reaches MPP: create, edit, or planner only.
 // ABOUTME: Pure domain code; the app wires the answers to Firestore and the relay.
-import { allowedFieldNames } from "./mpp-form.js";
+import { allowedFieldNames, isAllowedFieldName } from "./mpp-form.js";
+import { isStakeholderName, stakeholderRows } from "./stakeholders.js";
 
 // A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
 // and the task is never resent on save.
@@ -23,7 +24,9 @@ function hasValue(raw) {
  */
 export function editValues(type, storedValues = {}, formValues = {}, shownNames = new Set()) {
   const schema = allowedFieldNames(type);
-  const kept = Object.entries(storedValues).filter(([name]) => !schema.has(name));
+  // The form shows the whole stakeholder table, so its stored cells never carry over.
+  const ownedByForm = (name) => isStakeholderName(name) && isAllowedFieldName(type, name);
+  const kept = Object.entries(storedValues).filter(([name]) => !schema.has(name) && !ownedByForm(name));
   const cleared = Object.entries(storedValues)
     .filter(([name, raw]) => schema.has(name) && shownNames.has(name) && hasValue(raw) && !hasValue(formValues[name]))
     .map(([name, raw]) => [name, Array.isArray(raw) ? [] : ""]);
@@ -39,6 +42,15 @@ export function mppSaveAction(mpp) {
   if (!mpp || mpp.status === "error") return "create";
   if (AT_MPP.has(mpp.status) && mpp.mppId) return "edit";
   return "local";
+}
+
+/**
+ * Says whether a save leaves MPP's stakeholder table to MPP: an edit of a mission whose table
+ * the planner never stored (sent before the planner had it, or imported). An edit sends no
+ * cell then, and the relay posts the edit page's own rows; rows the user types replace them.
+ */
+export function keepsMppTable(action, storedValues = {}) {
+  return action === "edit" && stakeholderRows(storedValues).length === 0;
 }
 
 /**

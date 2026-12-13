@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { signIn } from "./lib/mpp-session.mjs";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
-const PAGE_PREFIXES = ["/mission/", "/iframe/mission/", "/devlp/"];
+const PAGE_PREFIXES = ["/mission/", "/iframe/mission/", "/devlp/", "/js_script/mission/"];
 // The one list endpoint allowed; MPP serves it only as a POST.
 const HOLIDAY_LIST = "/api/mission/holiday_list";
 // Write actions MPP exposes; a path naming one is refused even under a page prefix.
@@ -18,7 +18,7 @@ Fetches MPP pages read-only and saves each response body as one HTML file, so
 parser tests can use real markup. PATH is a site path such as
   /mission/mission4_edit?id=<id>   /mission/mission1_add   /devlp/devslf_add
   ${HOLIDAY_LIST}   (POSTed with page=1)
-Any path outside /mission/, /iframe/mission/, /devlp/ and ${HOLIDAY_LIST},
+Any path outside /mission/, /iframe/mission/, /devlp/, /js_script/mission/ and ${HOLIDAY_LIST},
 or naming _del, updt_st or another /api/ endpoint, is refused.
 
 Requires MPP_USER and MPP_PASS in the environment. Signs in once; a refused

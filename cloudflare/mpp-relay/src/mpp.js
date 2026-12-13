@@ -2,7 +2,8 @@
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
 import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseEditForm, textOf } from "./edit-page.js";
-import { allowedFieldNames } from "../../../js/domain/mpp-form.js";
+import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
+import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -11,8 +12,14 @@ const REFERENCE_PATHS = {
   tambon: "get_tambon",
   moo: "get_moo",
   orgs: "get_org_list",
+  psn: "get_type_psn",
 };
+// MPP's own JS (js_script/mission/mission1_add.js, loadPsn) appends this option to every
+// person list, so no MPP page carries its text. Copied verbatim from that script.
+const OTHER_PERSON_OPTION = { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
+// Any cell of the edit page's stakeholder table, columns the planner lacks included.
+const PAGE_TABLE_CELL_RE = /^stkhldr\[\d+\]\[/;
 // MPP's own answers to an add, edit or delete post. Anything else (or an unreadable body) is
 // ambiguous: the mission may exist, so the caller must check MPP before sending again.
 const MPP_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
@@ -62,6 +69,22 @@ function selectControls(html) {
   return controls;
 }
 
+// MPP writes a radio's or checkbox's Thai text in the <div> after its <label>, not inside it:
+// <label><input .../><span></span></label></div><div><div>TEXT</div>. The search stops at the
+// next <input>, so an option with no text of its own never borrows its neighbour's.
+const ADJACENT_TEXT_RE =
+  /^(?:\s|<span\b[^>]*>\s*<\/span>)*<\/label>\s*<\/div>\s*<div\b[^>]*>\s*<div\b[^>]*>([\s\S]*?)<\/div>/i;
+const ADJACENT_TEXT_REACH = 800;
+
+/** Returns the text MPP shows beside the input that ends at `inputEnd`, or "" when there is none. */
+export function adjacentOptionText(html, inputEnd) {
+  const reach = html.slice(inputEnd, inputEnd + ADJACENT_TEXT_REACH);
+  const nextInput = reach.search(/<input\b/i);
+  const window = nextInput < 0 ? reach : reach.slice(0, nextInput);
+  const match = ADJACENT_TEXT_RE.exec(window);
+  return match ? textOf(match[1]) : "";
+}
+
 function inputControls(html, labels) {
   const controls = [];
   for (const match of html.matchAll(INPUT_RE)) {
@@ -76,6 +99,7 @@ function inputControls(html, labels) {
     );
     const byFor = attrs.id ? labels.find((label) => label.forId === attrs.id) : undefined;
     const label =
+      adjacentOptionText(html, at + match[0].length) ||
       (wrapping && wrapping.text) ||
       (byFor && byFor.text) ||
       attrs["data-label"] ||
@@ -345,7 +369,18 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     const sent = new Set();
     const body = new FormData();
     body.append("id", id);
+    // parseEditForm names the page's stakeholder rows as the repeater submits them,
+    // stkhldr[<row>][<column>]. Cells the planner sends replace the whole table, so no page row
+    // is posted beside them; with no cell sent, the page's rows are posted as they are.
+    const isTableCell = (name) => isStakeholderName(name) && isAllowedFieldName(type, name);
+    const sendsTable = entries.some(([name]) => isTableCell(name));
+    const isPageTableCell = (name) => PAGE_TABLE_CELL_RE.test(name);
     for (const [name, value] of entries) {
+      if (isTableCell(name)) {
+        sent.add(name);
+        body.append(name, String(value ?? ""));
+        continue;
+      }
       if (!form.fieldNames.has(name)) {
         // A schema field MPP's edit page lacks cannot be stored; anything else is refused.
         if (schemaNames.has(name)) continue;
@@ -356,6 +391,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     }
     for (const name of form.fieldNames) {
       if (sent.has(name) || !Object.hasOwn(form.values, name)) continue;
+      if (sendsTable && isPageTableCell(name)) continue;
       const current = form.values[name];
       for (const value of Array.isArray(current) ? current : [current]) body.append(name, value);
     }
@@ -419,7 +455,8 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     } catch {
       throw new Error(`MPP reference ${kind} failed: response was not JSON`);
     }
-    return Array.isArray(payload) ? payload : [];
+    const rows = Array.isArray(payload) ? payload : [];
+    return kind === "psn" ? [...rows, OTHER_PERSON_OPTION] : rows;
   }
 
   return { formOptions, createMission, editMission, deleteMission, reference };

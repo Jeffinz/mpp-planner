@@ -11,7 +11,14 @@ import {
   titleField,
   allowedFieldNames,
   autoFieldNames,
+  isAllowedFieldName,
 } from "../../js/domain/mpp-form.js";
+import { STAKEHOLDER_COLUMNS, stakeholderName, stakeholderValues } from "../../js/domain/stakeholders.js";
+
+const STAKEHOLDER_ROW = {
+  group_psn_id: "GP-000001", group_psn_lst_id: "PL-1", pwr_inflnc_id: "H",
+  type_impct_id: "L", stkhldr_attd_id: "C", level_pblc_id: "P4",
+};
 
 // Fields the task itself supplies: its date, times and the fiscal year computed from the date.
 const SCHEDULE = ["yr_bg", "date_work", "time_b", "time_e"];
@@ -29,7 +36,7 @@ const COOPERATION_FIELDS = [
 // captured /mission/mission<N>_add pages.
 const SCHEMA_ORDER = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
-    "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
+    "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", "stkhldr", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
     "type_org_id", "type_org_list_id", "othr_org", "frwd_dt", "rslt_act", ...SIGNOFF],
   3: [...SCHEDULE, ...LOCATION, "topic", "type_cprtn_id", ...COOPERATION_FIELDS,
@@ -44,7 +51,7 @@ const SCHEMA_ORDER = {
 // Required fields per type, as the add form's validator config marks them.
 const REQUIRED = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
-    "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
+    "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", "stkhldr[0][group_psn_id]", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "rslt_act", ...SIGNOFF],
   3: [...SCHEDULE, ...LOCATION, "topic", "type_cprtn_id", "rslt_act", ...SIGNOFF],
   4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "prjct_name", "obj_prjct", "msn_vlntr",
@@ -195,6 +202,7 @@ test("assembleMission emits one entry per checkbox value, in order", () => {
       type_cnflct_lv_id: "TL-000001",
       type_cnflct_lv_decs: "ระดับที่พบ",
       type_manage_id: "TL-000002",
+      ...stakeholderValues([STAKEHOLDER_ROW]),
     },
   });
   assert.deepEqual(missing, []);
@@ -204,7 +212,9 @@ test("assembleMission emits one entry per checkbox value, in order", () => {
   ]);
   assert.deepEqual(entries.map(([name]) => name), [
     ...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
-    "cnflct_axs[]", "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF,
+    "cnflct_axs[]", "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id",
+    ...STAKEHOLDER_COLUMNS.filter((column) => column !== "group_psn_othr").map((column) => stakeholderName(0, column)),
+    ...SIGNOFF,
   ]);
 });
 
@@ -414,4 +424,56 @@ test("assembleEdit reports missing required fields like assembleMission", () => 
   const { missing } = assembleEdit({ type: 2, task: TASK, values: {} });
   assert.ok(missing.some((field) => field.name === "rslt_act"));
   assert.ok(!missing.some((field) => field.name === "topic"));
+});
+
+test("a type 1 mission sends each stakeholder cell under MPP's name and reports missing cells", () => {
+  const rows = [STAKEHOLDER_ROW, { ...STAKEHOLDER_ROW, group_psn_lst_id: "OTHR", group_psn_othr: "ครู", level_pblc_id: "P1" }];
+  const { entries, missing } = assembleMission({ type: 1, values: stakeholderValues(rows) });
+  assert.ok(entries.some(([name, value]) => name === "stkhldr[0][stkhldr_attd_id]" && value === "C"));
+  assert.ok(entries.some(([name, value]) => name === "stkhldr[1][group_psn_othr]" && value === "ครู"));
+  assert.ok(!entries.some(([name]) => name === "stkhldr[0][group_psn_othr]"));
+  assert.ok(!missing.some((field) => field.name.startsWith("stkhldr")));
+
+  const incomplete = assembleMission({ type: 1, values: stakeholderValues([{ ...STAKEHOLDER_ROW, level_pblc_id: "" }]) });
+  const gap = incomplete.missing.find((field) => field.name === "stkhldr[0][level_pblc_id]");
+  assert.match(gap.label, /แถวที่ 1/);
+  assert.match(gap.label, /ระดับการมีส่วนร่วม/);
+});
+
+test("a type 1 mission needs no person for a group whose person list holds no one", () => {
+  const values = stakeholderValues([{ ...STAKEHOLDER_ROW, group_psn_lst_id: "" }]);
+  const { entries, missing } = assembleMission({ type: 1, values, emptyGroups: new Set(["GP-000001"]) });
+  assert.ok(!missing.some((field) => field.name.startsWith("stkhldr")));
+  assert.ok(!entries.some(([name]) => name === "stkhldr[0][group_psn_lst_id]"));
+});
+
+test("a save that keeps MPP's table neither requires nor sends an untouched table", () => {
+  const { entries, missing } = assembleMission({ type: 1, values: {}, keepMppTable: true });
+  assert.ok(!missing.some((field) => field.name.startsWith("stkhldr")));
+  assert.ok(!entries.some(([name]) => name.startsWith("stkhldr")));
+});
+
+test("rows typed over MPP's table must still be complete", () => {
+  const values = stakeholderValues([{ group_psn_id: "GP-000001" }]);
+  const { missing } = assembleMission({ type: 1, values, keepMppTable: true });
+  assert.ok(missing.some((field) => field.name === "stkhldr[0][level_pblc_id]"));
+});
+
+test("assembleEdit sends the stakeholder rows once, with no stale row", () => {
+  const { entries } = assembleEdit({
+    type: 1,
+    task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "x" },
+    values: stakeholderValues([STAKEHOLDER_ROW]),
+  });
+  assert.equal(entries.filter(([name]) => name === "stkhldr[0][group_psn_id]").length, 1);
+  assert.ok(!entries.some(([name]) => name === "stkhldr"));
+});
+
+test("isAllowedFieldName lets only type 1 submit stakeholder cells", () => {
+  assert.ok(isAllowedFieldName(1, "stkhldr[0][level_pblc_id]"));
+  assert.ok(isAllowedFieldName(1, "topic"));
+  assert.ok(!isAllowedFieldName(4, "stkhldr[0][level_pblc_id]"));
+  assert.ok(!isAllowedFieldName(1, "stkhldr[0][evil]"));
+  assert.ok(!isAllowedFieldName(1, "stkhldr"));
+  assert.ok(isAllowedFieldName(1, "stkhldr[100][level_pblc_id]"));
 });

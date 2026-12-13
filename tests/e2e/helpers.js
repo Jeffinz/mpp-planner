@@ -78,6 +78,24 @@ export const FORM_OPTIONS = {
       { value: "TX-000001", label: "ระนาบแนวตั้ง" },
       { value: "TX-000003", label: "ระนาบผู้นำ" },
     ],
+    // The type 1 stakeholder table: MPP's add page names these bare and writes Thai text beside each.
+    group_psn_id: [
+      { value: "GP-000001", label: "ผู้นำท้องที่" },
+      { value: "GP-000002", label: "ผู้นำท้องถิ่น" },
+    ],
+    pwr_inflnc_id: [{ value: "H", label: "สูง" }, { value: "L", label: "ต่ำ" }],
+    type_impct_id: [{ value: "H", label: "สูง" }, { value: "L", label: "ต่ำ" }],
+    stkhldr_attd_id: [
+      { value: "C", label: "สนับสนุนเต็มที่" },
+      { value: "N", label: "เป็นกลาง" },
+      { value: "R", label: "ต่อต้าน" },
+    ],
+    level_pblc_id: [
+      { value: "P1", label: "ให้ข้อมูล" },
+      { value: "P2", label: "ปรึกษาหารือ" },
+      { value: "P3", label: "มีส่วนร่วม" },
+      { value: "P4", label: "ร่วมตัดสินใจ" },
+    ],
   },
 };
 
@@ -92,6 +110,11 @@ export const REFERENCE_ROWS = {
     { mcode: "94010101", mno: "1", mname: "บ้านสะบารัง", tcode: "940101", tname: "ตำบลสะบารัง" },
   ],
   orgs: [{ type_org_list_id: "11", type_org_list_name: "ศูนย์ทดสอบ" }],
+  // get_type_psn rows, with the "other" option the Worker appends.
+  psn: [
+    { group_psn_lst_id: "PL-1", group_psn_lst_name: "กำนัน" },
+    { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" },
+  ],
 };
 
 // Relay routes that answer the mission form and record every mission post. `answer()` gets
@@ -131,6 +154,21 @@ export async function fillMissionFields(page, { agency = true } = {}) {
   await pickMissionOption(page, "type_org_list_id", "11");
 }
 
+// Fills stakeholder row `index` of the type 1 table. Each cell is a text stand-in until the
+// stubbed form options arrive, so selectOption waits for the select that replaces it.
+export async function fillStakeholderRow(page, index, cells) {
+  const cell = (column) => page.locator(`#task-mpp-fields [data-field="stkhldr[${index}][${column}]"]`);
+  for (const [column, value] of Object.entries(cells)) {
+    if (column === "group_psn_othr") await cell(column).fill(value);
+    else await cell(column).selectOption(value);
+  }
+}
+
+export const STAKEHOLDER_CELLS = {
+  group_psn_id: "GP-000001", group_psn_lst_id: "PL-1", pwr_inflnc_id: "H",
+  type_impct_id: "L", stkhldr_attd_id: "C", level_pblc_id: "P4",
+};
+
 // Reads the task documents the planner wrote, straight from the Firestore emulator.
 export async function taskDocs() {
   const res = await fetch(
@@ -139,6 +177,18 @@ export async function taskDocs() {
   );
   if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
   return (await res.json()).documents ?? [];
+}
+
+// Deletes fields of one stored document (its full `name` from taskDocs), as an older app
+// version or an import would have left it. A path segment outside [A-Za-z0-9_] is backtick-quoted.
+export async function deleteDocFields(name, fieldPaths) {
+  const query = new URLSearchParams();
+  for (const path of fieldPaths) query.append("updateMask.fieldPaths", path);
+  await call(`${FIRESTORE}/v1/${name}?${query}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+    body: JSON.stringify({ fields: {} }),
+  });
 }
 
 export async function openTaskModal(page) {

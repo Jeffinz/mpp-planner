@@ -2,6 +2,14 @@
 // ABOUTME: Pure domain code for the browser app and the Worker; no DOM, no network.
 
 import { formatThaiInput } from "./calendar.js";
+import {
+  STAKEHOLDER_COLUMNS,
+  STAKEHOLDER_COLUMN_LABELS,
+  isStakeholderName,
+  stakeholderMissing,
+  stakeholderName,
+  stakeholderRows,
+} from "./stakeholders.js";
 
 // Every add form opens with one schedule block, filled from the task's date and times.
 // The task modal never asks for these; the labels are the ones type 4 declares.
@@ -59,6 +67,8 @@ export const MPP_FIELD_SCHEMA = {
     { name: "type_cnflct_lv_id", label: "ระดับความรุนแรงและความขัดแย้ง", kind: "select", required: true, options: "form" },
     { name: "type_cnflct_lv_decs", label: "บรรยายลักษณะของปัญหาที่พบ/สังเกตเห็น", kind: "textarea", required: true },
     { name: "type_manage_id", label: "ศักยภาพและทางเลือกในการจัดการของบัณฑิตอาสาฯ", kind: "select", required: true, options: "form" },
+    // One field for the whole table: its cells travel as stkhldr[<row>][<column>] (see stakeholders.js).
+    { name: "stkhldr", label: "การวิเคราะห์ผู้มีส่วนได้ส่วนเสีย", kind: "stakeholders", required: true },
     ...SIGNOFF_FIELDS,
   ],
   2: [
@@ -194,14 +204,42 @@ function submittedValues(raw) {
   return raw.map(text).filter((value) => value !== "");
 }
 
+// The table's entries in MPP's column order, and its required cells reported by their real
+// names so the form can point at the cell. An empty "other" text is not sent. `emptyGroups`
+// is as in stakeholderMissing.
+function stakeholderEntries(field, values, emptyGroups) {
+  const rows = stakeholderRows(values);
+  const entries = [];
+  rows.forEach((row, index) => {
+    for (const column of STAKEHOLDER_COLUMNS) {
+      if (text(row[column]) !== "") entries.push([stakeholderName(index, column), text(row[column])]);
+    }
+  });
+  const missing = stakeholderMissing(rows, { emptyGroups }).map(({ row, column }) => ({
+    name: stakeholderName(row, column),
+    label: `${field.label} แถวที่ ${row + 1}: ${STAKEHOLDER_COLUMN_LABELS[column]}`,
+  }));
+  return { entries, missing };
+}
+
 /**
  * Assembles one mission's form entries from the planner task and the values typed into it.
  * Entries follow schema order and skip empty values; `missing` lists required fields left empty.
+ * `emptyGroups` holds the stakeholder groups whose loaded person list holds no one.
+ * `keepMppTable` marks a save that leaves MPP's stakeholder table alone unless rows are typed,
+ * so a table with no cell is not required.
  */
-export function assembleMission({ type, task = {}, values = {} }) {
+export function assembleMission({ type, task = {}, values = {}, emptyGroups = new Set(), keepMppTable = false }) {
   const entries = [];
   const missing = [];
   for (const field of fieldsOf(type)) {
+    if (field.kind === "stakeholders") {
+      if (keepMppTable && stakeholderRows(values).length === 0) continue;
+      const table = stakeholderEntries(field, values, emptyGroups);
+      entries.push(...table.entries);
+      missing.push(...table.missing);
+      continue;
+    }
     const submitted = submittedValues(fieldValue(field.name, { type, task, values }));
     if (submitted.length === 0) {
       if (field.required) missing.push({ name: field.name, label: field.label });
@@ -243,6 +281,12 @@ export function assembleEdit({ type, task = {}, values = {} }) {
     for (const value of submitted) entries.push([field.name, value]);
   }
   for (const field of fields.filter((candidate) => !auto.has(candidate.name))) {
+    if (field.kind === "stakeholders") {
+      const table = stakeholderEntries(field, values);
+      entries.push(...table.entries);
+      missing.push(...table.missing);
+      continue;
+    }
     const raw = values[field.name];
     if (field.required && submittedValues(raw ?? "").length === 0) {
       missing.push({ name: field.name, label: field.label });
@@ -250,7 +294,9 @@ export function assembleEdit({ type, task = {}, values = {} }) {
     if (Object.hasOwn(values, field.name)) add(field.name, raw, field.name.endsWith("[]"));
   }
   const schemaNames = new Set(fields.map((field) => field.name));
+  const hasTable = fields.some((field) => field.kind === "stakeholders");
   for (const [name, raw] of Object.entries(values)) {
+    if (hasTable && isStakeholderName(name)) continue;
     if (!schemaNames.has(name)) add(name, raw, name.endsWith("[]"));
   }
   return { entries, missing };
@@ -259,6 +305,16 @@ export function assembleEdit({ type, task = {}, values = {} }) {
 /** Field names a mission of this type may submit, for the relay's whitelist. */
 export function allowedFieldNames(type) {
   return new Set(fieldsOf(type).map((field) => field.name));
+}
+
+/**
+ * Says whether a mission of this type may submit a field name: a schema field, or a cell of
+ * the type 1 stakeholder table. The table's own schema name `stkhldr` is never sent.
+ */
+export function isAllowedFieldName(type, name) {
+  const field = fieldsOf(type).find((candidate) => candidate.name === name);
+  if (field) return field.kind !== "stakeholders";
+  return isStakeholderName(name) && fieldsOf(type).some((candidate) => candidate.kind === "stakeholders");
 }
 
 // Fields assembleMission fills from the task, so the task modal never asks for them.

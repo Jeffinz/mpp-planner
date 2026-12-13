@@ -2,7 +2,14 @@
 // ABOUTME: Pure domain tests for node --test; no DOM, no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { editValues, effectiveMpp, mppDeletePlan, mppEditStatus, mppSaveAction } from "../../js/domain/mpp-sync.js";
+import {
+  editValues,
+  effectiveMpp,
+  keepsMppTable,
+  mppDeletePlan,
+  mppEditStatus,
+  mppSaveAction,
+} from "../../js/domain/mpp-sync.js";
 
 test("effectiveMpp reads a stuck sending status as needs_check", () => {
   assert.deepEqual(effectiveMpp({ status: "sending", mppId: "x" }), { status: "needs_check", mppId: "x" });
@@ -19,6 +26,14 @@ test("mppSaveAction routes by status and mppId", () => {
   assert.equal(mppSaveAction({ status: "sent" }), "local");
   assert.equal(mppSaveAction({ status: "needs_check" }), "local");
   assert.equal(mppSaveAction({ status: "missing", mppId: "x" }), "local");
+});
+
+// Tasks sent before the planner had the table, or imported, hold none of its cells.
+test("keepsMppTable is true only for an edit of a mission whose table the planner never stored", () => {
+  assert.equal(keepsMppTable("edit", { topic: "x" }), true);
+  assert.equal(keepsMppTable("edit", { "stkhldr[0][group_psn_id]": "GP-000001" }), false);
+  assert.equal(keepsMppTable("create", {}), false);
+  assert.equal(keepsMppTable("local", {}), false);
 });
 
 test("mppEditStatus never answers error", () => {
@@ -74,6 +89,14 @@ test("editValues keeps fields only MPP's edit page has and takes schema fields f
   assert.deepEqual(editValues(4, stored, form, new Set(["obj_prjct"])), {
     latitude: "6.8", "stkhldr[0][group_psn_id]": "GP-1", obj_prjct: "ใหม่", frwd_dt: "เก่า",
   });
+});
+
+test("editValues lets the form own the type 1 stakeholder table, so a removed row stays removed", () => {
+  const stored = {
+    "stkhldr[0][level_pblc_id]": "P1", "stkhldr[1][level_pblc_id]": "P2", "stkhldr[2][level_pblc_id]": "P3", latitude: "6.8",
+  };
+  const form = { "stkhldr[0][level_pblc_id]": "P1", "stkhldr[1][level_pblc_id]": "P3" };
+  assert.deepEqual(editValues(1, stored, form, new Set()), { latitude: "6.8", ...form });
 });
 
 test("editValues marks a shown field the user emptied as cleared", () => {

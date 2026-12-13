@@ -87,6 +87,7 @@ GET  /mission/mission<N>_edit?id=<id> หน้าฟอร์มแก้ไข
 | `type_cnflct_lv_decs` | บรรยายระดับความรุนแรง |
 | `cnflct_axs[]` | ระนาบความขัดแย้ง ≥ 1 ค่า |
 | `type_manage_id` | ศักยภาพ/ทางเลือกในการจัดการ |
+| `stkhldr[<n>][group_psn_id]`, `[group_psn_lst_id]`, `[group_psn_othr]`, `[pwr_inflnc_id]`, `[type_impct_id]`, `[stkhldr_attd_id]`, `[level_pblc_id]` | ตารางผู้มีส่วนได้ส่วนเสีย `n` เริ่ม 0; ทุกคอลัมน์บังคับ ยกเว้น `group_psn_lst_id` (บังคับเมื่อ option กลุ่มมี `cnt>0`) และ `group_psn_othr` (บังคับเมื่อ `group_psn_lst_id` = `OTHR`); หน้า add/edit มี `level_pblc_decs` (หมายเหตุ ไม่มีเครื่องหมาย `*`; ยังไม่ได้ดู validator) ที่ planner ยังไม่มี; form ของ MPP เปิดมาพร้อม 1 แถวที่ลบไม่ได้ |
 | `file_attch` | PDF เท่านั้น ≤ 60 MB |
 | `spvr_name`, `spvr_pstn` | ผู้รับรอง + ตำแหน่ง |
 | `latitude`, `longitude` | เติมอัตโนมัติจากตำบล เลือกผ่านแผนที่ได้ |
@@ -150,8 +151,9 @@ Cloudflare Worker ชื่อ `mpp-relay` ที่ `https://mpp-relay.k-khemkh
 
 ```
 GET  /form/:type                    → ตัวเลือกของ select ในหน้า add ของประเภทนั้น
-GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs
-                                    → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list
+GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs | psn
+                                    → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list|get_type_psn
+                                    (psn: id = group_psn_id, ต่อท้ายด้วย OTHR "อื่น ๆ (ระบุ)" ที่ JS ของ MPP เติมเอง)
 POST /missions                      {type, entries: [[ชื่อฟิลด์, ค่า], ...]}
 POST /missions/edit                 multipart: type, id, entries (JSON) → {status, message?}
 POST /missions/delete               {type, id} → {status, message?}
@@ -170,7 +172,8 @@ POST /missions/delete               {type, id} → {status, message?}
     select ตัวที่ `selected`, textarea ข้อความข้างใน) เพื่อไม่ให้ฟิลด์ที่ planner ไม่รู้จักถูกล้าง;
     ชื่อใน `entries` ชนะเสมอ planner จึงส่ง `""` เพื่อล้างฟิลด์ได้
   - ตาราง stakeholder ของประเภท 1 อยู่ใน `data-repeater-list="stkhldr"`; jquery.repeater ของ MPP เปลี่ยนชื่อ
-    control เป็น `stkhldr[<ลำดับเริ่ม 0>][field]` ก่อนส่ง Worker จึงอ่านด้วยชื่อแบบนั้น
+    control เป็น `stkhldr[<ลำดับเริ่ม 0>][field]` ก่อนส่ง Worker จึงอ่านด้วยชื่อแบบนั้น. ถ้า `entries` มี cell ใดของตาราง
+    แถวใน `entries` แทนตารางทั้งหมด (ไม่เติมแถวจากหน้า edit รวม `level_pblc_decs`); ไม่มี cell เลย = เติมแถวเดิมทั้งหมด
 - delete post ไป `POST /api/mission/mission<N>_del` แบบ urlencoded `{id}` ไม่มี token
 - ไฟล์แนบยังไม่รับใน `/missions/edit` (part ที่มีชื่อไฟล์ตอบ 400)
 
