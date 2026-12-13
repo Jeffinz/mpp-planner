@@ -7,6 +7,8 @@ import {
   MB,
   attachmentsFrom,
   canAddFiles,
+  developmentAttachmentsFrom,
+  developmentFileRules,
   fileProblem,
   matchesAccept,
   missionFileRule,
@@ -118,4 +120,25 @@ test("attachmentsFrom names each URL by its decoded last segment", () => {
     [{ kind: "pdf", name: "a.pdf", url: "https://mpp.example.test/files/mission1/a.pdf" }],
   );
   assert.deepEqual(attachmentsFrom(6, []), []);
+});
+
+test("a course takes one certificate PDF and one picture under MPP's own part names", () => {
+  const rules = developmentFileRules();
+  assert.deepEqual(rules.map((rule) => [rule.field, rule.kind, rule.max]),
+    [["file_cert", "cert", 1], ["file_pic", "image", 1]]);
+  assert.equal(rules[0].accept, "application/pdf");
+  assert.equal(rules[0].maxBytes, 60 * MB);
+  // MPP's validator takes jpeg, jpg and png only.
+  assert.equal(rules[1].accept, "image/jpeg,image/png");
+  assert.equal(rules[1].maxBytes, 10 * MB);
+});
+
+test("developmentAttachmentsFrom files a PDF as the certificate and anything else as the picture", () => {
+  assert.deepEqual(developmentAttachmentsFrom([
+    "https://mpp.example/files/devslf_pic/DS-1.jpg?tm=20:03",
+    "https://mpp.example/files/devslf_cert/DS-1.pdf",
+  ]), [
+    { kind: "image", name: "DS-1.jpg", url: "https://mpp.example/files/devslf_pic/DS-1.jpg?tm=20:03" },
+    { kind: "cert", name: "DS-1.pdf", url: "https://mpp.example/files/devslf_cert/DS-1.pdf" },
+  ]);
 });

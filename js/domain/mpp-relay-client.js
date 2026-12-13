@@ -1,4 +1,4 @@
-// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete/list/detail, holidays, reference lookups.
+// ABOUTME: Browser client for the MPP relay Worker: form options, mission and course create/edit/delete/list/detail, holidays, reference lookups.
 // ABOUTME: Token source and fetch are injected, so nothing here stores credentials or retries.
 import { RELAY_URL } from "../mpp-relay-config.js";
 
@@ -14,6 +14,20 @@ function missionBody({ type, id, entries, files }) {
     const manifest = files.map((file) => ({ field: "pic[]", name: file.name, type: file.type, size: file.size }));
     body.append("manifest", JSON.stringify(manifest));
     for (const file of files) body.append("pic[]", file);
+  }
+  return body;
+}
+
+// The relay's course body: leading text parts, then each file under MPP's own part name
+// (file_cert, file_pic). `files` items are { field, file }.
+function developmentBody({ id, entries, files }) {
+  const body = new FormData();
+  if (id !== undefined) body.append("id", id);
+  body.append("entries", JSON.stringify(entries));
+  if (files.length > 0) {
+    const manifest = files.map(({ field, file }) => ({ field, name: file.name, type: file.type, size: file.size }));
+    body.append("manifest", JSON.stringify(manifest));
+    for (const { field, file } of files) body.append(field, file);
   }
   return body;
 }
@@ -100,6 +114,39 @@ export function createRelayClient({
       const query = new URLSearchParams({ type: String(type), id });
       try {
         return await request(`/missions/detail?${query}`);
+      } catch (error) {
+        if (error.status === 404 && error.message === "not_found") return { status: "not_found" };
+        throw error;
+      }
+    },
+
+    sendDevelopment({ entries, files = [] }) {
+      return request("/development", { method: "POST", body: developmentBody({ entries, files }) });
+    },
+
+    editDevelopment({ id, entries, files = [] }) {
+      return request("/development/edit", { method: "POST", body: developmentBody({ id, entries, files }) });
+    },
+
+    deleteDevelopment({ id }) {
+      return request("/development/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+    },
+
+    // `yr` is MPP's yr_bg, a CE year.
+    listDevelopment({ yr, page }) {
+      return request(`/development/list?${new URLSearchParams({ yr: String(yr), page: String(page) })}`);
+    },
+
+    // No id reads the add form's options; an id reads the saved course. A course MPP no longer
+    // holds answers {status: "not_found"}.
+    async developmentForm({ id } = {}) {
+      const query = id === undefined ? "" : `?${new URLSearchParams({ id })}`;
+      try {
+        return await request(`/development/form${query}`);
       } catch (error) {
         if (error.status === 404 && error.message === "not_found") return { status: "not_found" };
         throw error;

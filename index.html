@@ -52,6 +52,8 @@
 
         <p class="loading" id="loading" role="status" hidden>กำลังโหลดข้อมูล...</p>
 
+        <div id="course-bands" class="course-bands"></div>
+
         <div class="calendar">
             <div class="weekdays">
                 <div class="end">อาทิตย์</div>
@@ -85,6 +87,12 @@
                         <button type="button" class="icon" data-pick="task-date" aria-label="เลือกจากปฏิทิน">📅</button>
                     </span>
                 </label>
+                <label id="task-end-date-row" hidden>วันที่สิ้นสุด
+                    <span class="thai-date">
+                        <input type="text" id="task-end-date" inputmode="numeric" placeholder="วว/ดด/ปปปป (พ.ศ.)" autocomplete="off" />
+                        <button type="button" class="icon" data-pick="task-end-date" aria-label="เลือกจากปฏิทิน">📅</button>
+                    </span>
+                </label>
                 <label>ช่วงเวลา
                     <select id="task-slot">
                         <option value="MORNING">เช้า</option>
@@ -112,6 +120,12 @@
                     <legend>ไฟล์แนบ</legend>
                     <div id="task-attachments" class="attachments"></div>
                     <input type="file" id="task-files" />
+                    <label id="task-file-cert-row" hidden>ใบประกาศนียบัตร (PDF)
+                        <input type="file" id="task-file-cert" />
+                    </label>
+                    <label id="task-file-pic-row" hidden>รูปภาพ (JPG หรือ PNG)
+                        <input type="file" id="task-file-pic" />
+                    </label>
                     <label id="task-files-skip-box" class="mpp-check" hidden><input type="checkbox" id="task-files-skip" /> ส่งโดยไม่แนบไฟล์</label>
                     <p id="task-files-note" class="muted"></p>
                 </fieldset>

@@ -12,6 +12,12 @@ import {
   allowedFieldNames,
   autoFieldNames,
   isAllowedFieldName,
+  DEVELOPMENT_FIELD_SCHEMA,
+  DEVELOPMENT_AUTO_FIELDS,
+  assembleDevelopment,
+  assembleDevelopmentEdit,
+  isAllowedDevelopmentField,
+  fieldsOf,
 } from "../../js/domain/mpp-form.js";
 import { STAKEHOLDER_COLUMNS, stakeholderName, stakeholderValues } from "../../js/domain/stakeholders.js";
 
@@ -476,4 +482,95 @@ test("isAllowedFieldName lets only type 1 submit stakeholder cells", () => {
   assert.ok(!isAllowedFieldName(1, "stkhldr[0][evil]"));
   assert.ok(!isAllowedFieldName(1, "stkhldr"));
   assert.ok(isAllowedFieldName(1, "stkhldr[100][level_pblc_id]"));
+});
+
+// Self-development: its own add form (captured /devlp/devslf_add), not mission type 7.
+const DEVELOPMENT_ORDER = [
+  "yr_bg", "dev_name", "time_b", "time_e", "agncy", "dev_type_id", "start_date", "end_date",
+  "location", "benefit", "spvr_name", "spvr_pstn",
+];
+const COURSE_VALUES = {
+  agncy: "สำนักงานทดสอบ", dev_type_id: "DT-000001", location: "ห้องทดสอบ", benefit: "ได้ความรู้",
+  spvr_name: "นายทดสอบ", spvr_pstn: "หัวหน้า",
+};
+
+test("the development schema follows the add form with its own labels", () => {
+  assert.deepEqual(DEVELOPMENT_FIELD_SCHEMA.map((field) => field.name), DEVELOPMENT_ORDER);
+  const byName = Object.fromEntries(DEVELOPMENT_FIELD_SCHEMA.map((field) => [field.name, field]));
+  assert.equal(byName.dev_name.label, "ชื่อหลักสูตร/กิจกรรม");
+  assert.equal(byName.agncy.label, "หน่วยงานที่จัด");
+  assert.deepEqual(byName.dev_type_id, {
+    name: "dev_type_id", label: "ประเภทการพัฒนา", kind: "select", required: true, options: "form",
+  });
+  assert.equal(byName.benefit.kind, "textarea");
+  // MPP's validator requires every field, the supervisor's position included.
+  assert.ok(DEVELOPMENT_FIELD_SCHEMA.every((field) => field.required));
+});
+
+test("the planner fills the development schedule, title and dates from the task", () => {
+  assert.deepEqual([...DEVELOPMENT_AUTO_FIELDS].sort(),
+    ["dev_name", "end_date", "start_date", "time_b", "time_e", "yr_bg"]);
+});
+
+test("assembleDevelopment sends a one-day course with the same start and end date", () => {
+  const task = { date: "2026-11-10", timeStart: "08:30", timeEnd: "16:30", project: "อบรมทดสอบ" };
+  const { entries, missing } = assembleDevelopment({ task, values: COURSE_VALUES });
+  assert.deepEqual(missing, []);
+  assert.deepEqual(entries.map(([name]) => name), DEVELOPMENT_ORDER);
+  const sent = Object.fromEntries(entries);
+  assert.equal(sent.start_date, "10/11/2569");
+  assert.equal(sent.end_date, "10/11/2569");
+  assert.equal(sent.yr_bg, "2027");
+  assert.equal(sent.dev_name, "อบรมทดสอบ");
+  assert.equal(sent.time_b, "08:30");
+  assert.equal(sent.time_e, "16:30");
+});
+
+test("assembleDevelopment ends a course on the task's end date", () => {
+  const task = { date: "2026-11-10", endDate: "2026-11-12", timeStart: "08:30", timeEnd: "16:30", project: "อบรมทดสอบ" };
+  const sent = Object.fromEntries(assembleDevelopment({ task, values: COURSE_VALUES }).entries);
+  assert.equal(sent.start_date, "10/11/2569");
+  assert.equal(sent.end_date, "12/11/2569");
+});
+
+test("assembleDevelopment lists every empty field by its label", () => {
+  const task = { date: "2026-11-10", timeStart: "08:30", timeEnd: "16:30", project: "อบรมทดสอบ" };
+  const { missing } = assembleDevelopment({ task, values: { dev_type_id: "DT-000002" } });
+  assert.deepEqual(missing.map((field) => field.name), ["agncy", "location", "benefit", "spvr_name", "spvr_pstn"]);
+  assert.equal(missing[0].label, "หน่วยงานที่จัด");
+});
+
+test("assembleDevelopment reports a title the task lacks", () => {
+  const { missing } = assembleDevelopment({ task: { date: "2026-11-10" }, values: COURSE_VALUES });
+  assert.deepEqual(missing.map((field) => field.name), ["dev_name", "time_b", "time_e"]);
+});
+
+test("assembleDevelopmentEdit sends the task's fields, a cleared field as empty, and keeps unknown keys", () => {
+  const task = { date: "2026-11-10", endDate: "2026-11-12", timeStart: "08:30", timeEnd: "16:30", project: "อบรมทดสอบ" };
+  const { entries, missing } = assembleDevelopmentEdit({
+    task,
+    values: { benefit: "", agncy: "สำนักงานทดสอบ", id: "abc" },
+  });
+  assert.deepEqual(entries.map(([name]) => name), [
+    "yr_bg", "dev_name", "time_b", "time_e", "start_date", "end_date", "agncy", "benefit", "id",
+  ]);
+  assert.deepEqual(entries.find(([name]) => name === "benefit"), ["benefit", ""]);
+  assert.deepEqual(missing.map((field) => field.name),
+    ["dev_type_id", "location", "benefit", "spvr_name", "spvr_pstn"]);
+});
+
+test("isAllowedDevelopmentField accepts schema names only", () => {
+  assert.equal(isAllowedDevelopmentField("agncy"), true);
+  assert.equal(isAllowedDevelopmentField("topic"), false);
+  assert.equal(isAllowedDevelopmentField("id"), false);
+  assert.equal(isAllowedDevelopmentField("pic[]"), false);
+});
+
+test("the course kind answers the shared schema lookups the task form uses", () => {
+  assert.equal(fieldsOf("development"), DEVELOPMENT_FIELD_SCHEMA);
+  assert.deepEqual(autoFieldNames("development"), DEVELOPMENT_AUTO_FIELDS);
+  assert.ok(allowedFieldNames("development").has("agncy"));
+  assert.ok(!allowedFieldNames("development").has("obj_prjct"));
+  assert.equal(isAllowedFieldName("development", "benefit"), true);
+  assert.equal(isAllowedFieldName("development", "obj_prjct"), false);
 });

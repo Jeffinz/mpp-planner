@@ -1,8 +1,16 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
-import { parseHolidayRows, parseMissionRows, parseRowCount } from "../../../scripts/lib/mpp-parse.mjs";
+import { parseDevelopmentRows, parseHolidayRows, parseMissionRows, parseRowCount } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseAttachmentUrls, parseEditForm, textOf } from "./edit-page.js";
-import { allowedFieldNames, formatMppDate, isAllowedFieldName, titleField } from "../../../js/domain/mpp-form.js";
+import {
+  DEVELOPMENT_FIELD_SCHEMA,
+  allowedFieldNames,
+  formatMppDate,
+  isAllowedFieldName,
+  titleField,
+} from "../../../js/domain/mpp-form.js";
+import { listedCourseDate } from "../../../js/domain/development.js";
+import { developmentAttachmentsFrom, developmentFileRules } from "../../../js/domain/mpp-files.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 import { fixedLengthBody, spliceMultipart } from "./multipart.js";
 import { findHolidayId, holidayListYear } from "../../../js/domain/mpp-holidays.js";
@@ -20,6 +28,10 @@ const REFERENCE_PATHS = {
 // person list, so no MPP page carries its text. Copied verbatim from that script.
 const OTHER_PERSON_OPTION = { group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
+// A course's files sit in /files/devslf_pic/ (seen) and a certificate folder not yet seen, so
+// every folder that starts like this counts.
+const DEVELOPMENT_FILE_FOLDER = "/files/devslf_";
+const DEVELOPMENT_FIELD_NAMES = new Set(DEVELOPMENT_FIELD_SCHEMA.map((field) => field.name));
 // Any cell of the edit page's stakeholder table, columns the planner lacks included.
 const PAGE_TABLE_CELL_RE = /^stkhldr\[\d+\]\[/;
 // MPP's own answers to an add, edit or delete post. Anything else (or an unreadable body) is
@@ -387,12 +399,16 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
   // Reads the mission's edit page into its parsed form and its HTML. A page without an id is
   // not_found only when it carries MPP's not-found notice; any other page without an id (login,
   // outage) is a failure, so a lost session never makes the planner drop a mission that still exists.
-  async function fetchEditPage(mission, id, cookie) {
-    const html = await fetchPage("edit page", `/mission/mission${mission}_edit?id=${encodeURIComponent(id)}`, cookie);
+  async function fetchEditPageAt(path, id, cookie) {
+    const html = await fetchPage("edit page", `${path}?id=${encodeURIComponent(id)}`, cookie);
     const form = parseEditForm(html);
     if (form.id) return { form, html };
     if (html.includes(NOT_FOUND_NOTICE)) return null;
     throw new Error("MPP edit page failed: no mission id on the page");
+  }
+
+  function fetchEditPage(mission, id, cookie) {
+    return fetchEditPageAt(`/mission/mission${mission}_edit`, id, cookie);
   }
 
   // The mission's file URLs from its edit page or, when that page shows none, from its detail
@@ -412,13 +428,19 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
   // Edit entries come first in the caller's order; every other field on the edit page follows
   // with its current value, so a field the planner does not know is never blanked.
   function editPairs(type, form, id, entries) {
-    const schemaNames = allowedFieldNames(type);
+    return pairsForEdit({
+      schemaNames: allowedFieldNames(type),
+      isTableCell: (name) => isStakeholderName(name) && isAllowedFieldName(type, name),
+    }, form, id, entries);
+  }
+
+  // `schemaNames` are the fields the planner knows; `isTableCell` tells a stakeholder cell.
+  // parseEditForm names the page's stakeholder rows as the repeater submits them,
+  // stkhldr[<row>][<column>]. Cells the planner sends replace the whole table, so no page row
+  // is posted beside them; with no cell sent, the page's rows are posted as they are.
+  function pairsForEdit({ schemaNames, isTableCell }, form, id, entries) {
     const sent = new Set();
     const pairs = [["id", id]];
-    // parseEditForm names the page's stakeholder rows as the repeater submits them,
-    // stkhldr[<row>][<column>]. Cells the planner sends replace the whole table, so no page row
-    // is posted beside them; with no cell sent, the page's rows are posted as they are.
-    const isTableCell = (name) => isStakeholderName(name) && isAllowedFieldName(type, name);
     const sendsTable = entries.some(([name]) => isTableCell(name));
     const isPageTableCell = (name) => PAGE_TABLE_CELL_RE.test(name);
     for (const [name, value] of entries) {
@@ -619,6 +641,154 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
     return readMppStatus(await response.text(), "holiday delete");
   }
 
+  // The form a course takes: the add page's options, or the edit page's options, current values
+  // and files for a saved course. A null id reads the add page.
+  async function developmentForm({ id = null } = {}) {
+    const cookie = await signIn();
+    if (id === null) {
+      const html = await fetchPage("add form", "/devlp/devslf_add", cookie);
+      return { status: "success", ...parseFormOptions(html), values: {}, attachments: [] };
+    }
+    const page = await fetchEditPageAt("/devlp/devslf_edit", id, cookie);
+    if (!page) return { status: "not_found" };
+    return {
+      status: "success",
+      ...parseFormOptions(page.html),
+      values: page.form.values,
+      attachments: courseFiles(page.html),
+    };
+  }
+
+  function courseFiles(html) {
+    return parseAttachmentUrls(html, DEVELOPMENT_FILE_FOLDER, root);
+  }
+
+  // The files MPP shows for a course after a write; best-effort like filesAfterWrite.
+  async function courseFilesAfterWrite(id, cookie) {
+    try {
+      const page = await fetchEditPageAt("/devlp/devslf_edit", id, cookie);
+      return page ? courseFiles(page.html) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // MPP's add answers no id: it is the one listed course of that year with this title that
+  // starts on this date. Best-effort, like lookupId.
+  async function lookupCourseId(cookie, entries) {
+    const title = entries.get("dev_name")?.trim();
+    const listed = listedCourseDate(entries.get("start_date"));
+    if (!title || !listed) return undefined;
+    const html = await courseListHtml(cookie, { yr: entries.get("yr_bg") ?? "", title, page: 1 });
+    const rows = parseDevelopmentRows(html).filter((row) => row.title.trim() === title && listed(row.date));
+    return rows.length === 1 && rows[0].id ? rows[0].id : undefined;
+  }
+
+  async function courseListHtml(cookie, { yr, title = "", page }) {
+    const response = await request("course list", "/api/devlp/devslf_list", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({ dev_type_id: "", dev_name: title, yr_bg: String(yr), page: String(page) }),
+    });
+    const html = await response.text();
+    if (hasPasswordInput(html)) throw new Error("MPP course list failed: MPP returned its login page");
+    return html;
+  }
+
+  // The add form posts no token (js_script/devlp/devslf_add.js), so the add page is read only to
+  // prove the session.
+  async function createDevelopment({ entries = [], upload = null }) {
+    const cookie = await signIn();
+    await fetchPage("add form", "/devlp/devslf_add", cookie);
+    const { body, headers } = formBody(entries, upload);
+    const response = await request("add post", "/api/devlp/devslf_add", {
+      method: "POST",
+      headers: { cookie, "x-requested-with": "XMLHttpRequest", ...headers },
+      body,
+    });
+    const result = readMppStatus(await response.text(), "add post");
+    if (result.status !== "success") return result;
+
+    try {
+      const mppId = await lookupCourseId(cookie, entryMap(entries));
+      if (mppId) result.mppId = mppId;
+    } catch {
+      // Lookup is best-effort; the course itself was already created.
+    }
+    if (upload && result.mppId) {
+      const attachments = await courseFilesAfterWrite(result.mppId, cookie);
+      if (attachments) result.attachments = attachments;
+    }
+    return result;
+  }
+
+  // As editMission: an upload is refused before any post when MPP shows a file on the course.
+  async function editDevelopment({ id, entries = [], upload = null }) {
+    const cookie = await signIn();
+    const page = await fetchEditPageAt("/devlp/devslf_edit", id, cookie);
+    if (!page) return { status: "not_found" };
+    const pairs = pairsForEdit(
+      { schemaNames: DEVELOPMENT_FIELD_NAMES, isTableCell: () => false }, page.form, id, entries,
+    );
+    if (upload) {
+      // MPP's edit loses or swaps a file it already holds, so only a kind it lacks may be added.
+      const existing = courseFiles(page.html);
+      const held = new Set(developmentAttachmentsFrom(existing).map((file) => file.kind));
+      const uploaded = (upload.fields ?? developmentFileRules().map((rule) => rule.field))
+        .map((field) => developmentFileRules().find((rule) => rule.field === field)?.kind);
+      if (uploaded.some((kind) => held.has(kind))) {
+        throw new MppInputError("attachment_exists", "attachment_exists", { attachments: existing });
+      }
+    }
+    const { body, headers } = formBody(pairs, upload);
+    const response = await request("edit post", "/api/devlp/devslf_edit", {
+      method: "POST",
+      headers: { cookie, "x-requested-with": "XMLHttpRequest", ...headers },
+      body,
+    });
+    const result = readMppStatus(await response.text(), "edit post");
+    if (upload && result.status === "success") {
+      const attachments = await courseFilesAfterWrite(id, cookie);
+      if (attachments) result.attachments = attachments;
+    }
+    return result;
+  }
+
+  // The edit page read first proves the id exists, as in deleteMission.
+  async function deleteDevelopment({ id }) {
+    const cookie = await signIn();
+    const page = await fetchEditPageAt("/devlp/devslf_edit", id, cookie);
+    if (!page) return { status: "not_found" };
+    const response = await request("delete post", "/api/devlp/devslf_del", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({ id }),
+    });
+    return readMppStatus(await response.text(), "delete post");
+  }
+
+  // One page of a fiscal year's courses; `yr` is MPP's yr_bg, a CE year. As listMissions, a page
+  // that is neither a counted list nor MPP's empty list is a failure.
+  async function listDevelopment({ yr, page }) {
+    const cookie = await signIn();
+    const html = await courseListHtml(cookie, { yr, page });
+    const rows = parseDevelopmentRows(html).map((row) => ({
+      id: row.id, title: row.title, dateText: row.date, typeText: row.category,
+    }));
+    const count = parseRowCount(html);
+    if (count !== null) return { count, rows };
+    if (rows.length === 0 && html.includes(EMPTY_LIST_NOTICE) && /<th\b/i.test(html)) return { count: 0, rows };
+    throw new Error("MPP course list failed: the answer is not a course list");
+  }
+
   async function reference(kind, params = {}) {
     if (!Object.hasOwn(REFERENCE_PATHS, kind)) {
       throw new Error(`MPP reference: unknown kind ${kind}`);
@@ -649,6 +819,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
 
   return {
     formOptions, createMission, editMission, deleteMission, missionFiles, listMissions, missionDetail,
-    listHolidays, addHoliday, deleteHoliday, reference,
+    listHolidays, addHoliday, deleteHoliday, developmentForm, createDevelopment, editDevelopment,
+    deleteDevelopment, listDevelopment, reference,
   };
 }

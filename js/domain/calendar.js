@@ -104,9 +104,15 @@ export function isRest(iso, { holidays, workdays }) {
   return isWeekend(iso) && !workdays.has(iso);
 }
 
+// A self-development course of several days is a band above the calendar, not a day task:
+// it fills no slot and blocks no day.
+export function isCourseBand(task) {
+  return task.mpp?.kind === "development" && typeof task.endDate === "string" && task.endDate > task.date;
+}
+
 export function tasksOn(tasks, iso) {
   return tasks
-    .filter((t) => t.date === iso)
+    .filter((t) => t.date === iso && !isCourseBand(t))
     .sort((a, b) => a.timeStart.localeCompare(b.timeStart));
 }
 

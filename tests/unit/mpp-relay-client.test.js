@@ -301,3 +301,64 @@ test("deleteHoliday posts the id as JSON", async () => {
   assert.equal(calls[0].url, `${BASE}/holidays/delete`);
   assert.deepEqual(JSON.parse(calls[0].init.body), { id: "h-1=" });
 });
+
+const cert = () => ({ field: "file_cert", file: new File([new Uint8Array([37, 80])], "c.pdf", { type: "application/pdf" }) });
+const pic = () => ({ field: "file_pic", file: new File([new Uint8Array([1, 2, 3])], "p.png", { type: "image/png" }) });
+
+test("sendDevelopment posts entries, then a manifest and each file under its own part name", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  await relay.sendDevelopment({ entries: [["dev_name", "x"]], files: [cert(), pic()] });
+  assert.equal(calls[0].url, `${BASE}/development`);
+  assert.equal(calls[0].init.method, "POST");
+  const body = calls[0].init.body;
+  assert.deepEqual([...body.keys()], ["entries", "manifest", "file_cert", "file_pic"]);
+  assert.deepEqual(JSON.parse(body.get("entries")), [["dev_name", "x"]]);
+  assert.deepEqual(JSON.parse(body.get("manifest")), [
+    { field: "file_cert", name: "c.pdf", type: "application/pdf", size: 2 },
+    { field: "file_pic", name: "p.png", type: "image/png", size: 3 },
+  ]);
+  assert.equal(body.get("file_cert").name, "c.pdf");
+});
+
+test("sendDevelopment without files sends no manifest", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  await relay.sendDevelopment({ entries: [] });
+  assert.deepEqual([...calls[0].init.body.keys()], ["entries"]);
+});
+
+test("editDevelopment sends id first, and a 409 carries MPP's file URLs", async () => {
+  const urls = ["https://mpp.example/files/devslf_pic/a.jpg"];
+  const { relay, calls } = client([jsonResponse({ error: "attachment_exists", attachments: urls }, { status: 409 })]);
+  await assert.rejects(
+    () => relay.editDevelopment({ id: "TEST-DEV1=", entries: [], files: [pic()] }),
+    { status: 409, message: "attachment_exists", attachments: urls },
+  );
+  assert.equal(calls[0].url, `${BASE}/development/edit`);
+  assert.deepEqual([...calls[0].init.body.keys()], ["id", "entries", "manifest", "file_pic"]);
+});
+
+test("deleteDevelopment posts the id as JSON", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  await relay.deleteDevelopment({ id: "a=" });
+  assert.equal(calls[0].url, `${BASE}/development/delete`);
+  assert.equal(calls[0].init.headers["content-type"], "application/json");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { id: "a=" });
+});
+
+test("listDevelopment gets one page for a CE year", async () => {
+  const answer = { count: 0, rows: [] };
+  const { relay, calls } = client([jsonResponse(answer)]);
+  assert.deepEqual(await relay.listDevelopment({ yr: 2027, page: 3 }), answer);
+  assert.equal(calls[0].url, `${BASE}/development/list?yr=2027&page=3`);
+});
+
+test("developmentForm reads the add form without an id, a saved course with one, and 404 is not_found", async () => {
+  const { relay, calls } = client([
+    jsonResponse({ status: "success" }), jsonResponse({ status: "success" }), jsonResponse({ error: "not_found" }, { status: 404 }),
+  ]);
+  await relay.developmentForm({});
+  await relay.developmentForm({ id: "a+b=" });
+  assert.deepEqual(await relay.developmentForm({ id: "gone" }), { status: "not_found" });
+  assert.equal(calls[0].url, `${BASE}/development/form`);
+  assert.equal(calls[1].url, `${BASE}/development/form?id=a%2Bb%3D`);
+});

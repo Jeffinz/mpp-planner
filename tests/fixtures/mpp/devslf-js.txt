@@ -1,0 +1,39 @@
+Captured read-only from MPP on 2026-12-14 (/devlp/devslf_add, /devlp/devslf_edit?id=, POST /api/devlp/devslf_list
+and /js_script/devlp/devslf_add.js, which the add and the edit page both load).
+
+Add post
+  POST /api/devlp/devslf_add   multipart/form-data (jQuery FormData built from #formdata's inputs by id)
+  fields: yr_bg, dev_name, time_b, time_e, agncy, dev_type_id, start_date, end_date, location, benefit,
+          spvr_name, spvr_pstn
+  files: file_cert (PDF), file_pic (image); each is appended only when a file is chosen. Never pic[].
+  no token field, no hidden input on the add page
+  answers JSON text: {"status": "success" | "time_out" | "duplc" | other}; other = "ไม่สามารถเพิ่มข้อมูลได้". No id.
+
+Edit post
+  POST /api/devlp/devslf_edit  the same fields plus id (hidden input #id), same files, same statuses.
+  The edit page carries <input type="hidden" name="id" id="id">. No token either.
+
+Validator (client side only, but the form never posts without it)
+  Required, with the message MPP shows: agncy, dev_name, time_b, time_e, dev_type_id, start_date, yr_bg,
+  end_date, location, benefit, spvr_name AND spvr_pstn (the plan's "spvr_pstn optional" is wrong).
+  file_cert: extension pdf, type application/pdf, max 62914560 bytes (60 MB).
+  file_pic: extension jpeg,jpg,png, type image/jpeg,image/png, max 31457280 bytes (30 MB; the plan said 10 MB).
+  The picture input accepts image/*; the script refuses any non-image file.
+
+Form facts
+  yr_bg is a <select> of CE years (value 2027 shows 2570), preselected to the current fiscal year.
+  dev_type_id: DT-000001 อบรม, DT-000002 สัมมนา, DT-000003 ศึกษาดูงาน, DT-000004 ออนไลน์/e-Learning.
+  time_b / time_e are readonly timepicker inputs; the add page defaults them to 08:30 / 16:30 and the edit page
+  prints HH:mm:ss (08:30:00). Dates are readonly datepicker inputs, BE dd/mm/yyyy (24/11/2569).
+  start_date and end_date are linked by toggle_datepicker_range.
+
+List
+  POST /api/devlp/devslf_list   dev_type_id, dev_name, yr_bg, page; answers an HTML fragment, not JSON
+  label "จำนวน N รายการ"; columns: ลำดับ, ปีงบประมาณ (BE), ชื่อหลักสูตร/กิจกรรม, ประเภทการพัฒนา, วันที่, Action
+  the date column holds ONE date ("24 พ.ย. 2569") for a one-day course; a multi-day row was not captured
+  rows carry href-val="<id>" on the detail and delete links and /devlp/devslf_edit?id=<id> as the edit link
+
+Not shown by the capture
+  The certificate's file folder: the captured record had a picture (/files/devslf_pic/DS-<n>.jpg?tm=hh:mm) and no
+  certificate. How the list prints a multi-day course. Whether edit without files keeps the files.
+  Delete: POST /api/devlp/devslf_del with id (from docs/mpp-api.md, not captured here).

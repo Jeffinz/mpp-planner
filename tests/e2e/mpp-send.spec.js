@@ -258,14 +258,14 @@ test("a type 1 mission sends every checked conflict plane", async ({ page }) => 
   });
 });
 
-test("the type picker lists MPP's own mission categories", async ({ page }) => {
+test("the type picker lists MPP's own mission categories, then the self-development course", async ({ page }) => {
   await stubRelay(page, {});
   await openTaskModal(page);
 
   const options = page.locator("#task-mpp-type option");
-  await expect(options).toHaveCount(Object.keys(MPP_TYPES).length);
+  await expect(options).toHaveCount(Object.keys(MPP_TYPES).length + 1);
   expect(await options.evaluateAll((nodes) => nodes.map((node) => [node.value, node.textContent])))
-    .toEqual(Object.entries(MPP_TYPES));
+    .toEqual([...Object.entries(MPP_TYPES), ["development", "การพัฒนาตนเอง"]]);
 });
 
 test("mission text fields accept typing as soon as the form opens", async ({ page }) => {

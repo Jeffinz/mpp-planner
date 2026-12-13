@@ -124,7 +124,7 @@ Relay: `GET /holidays?yr=2026` (ค.ศ. 4 หลัก) ตอบ `{rows}`; `PO
 ```
 POST /api/devlp/devslf_list    dev_type_id, dev_name, yr_bg, page
 POST /api/devlp/devslf_add     multipart/form-data (ไม่ส่ง token; ยังไม่ได้ทดสอบเขียนจริง)
-POST /api/devlp/devslf_edit    multipart/form-data
+POST /api/devlp/devslf_edit    multipart/form-data (ไม่ส่ง token; มี hidden id)
 POST /api/devlp/devslf_del     id
 GET  /devlp/devslf_list        หน้าเว็บ (HTML เต็ม)
 GET  /devlp/devslf_edit?id=<id> หน้าฟอร์มแก้ไข
@@ -135,6 +135,36 @@ GET  /devlp/devslf_edit?id=<id> หน้าฟอร์มแก้ไข
 (DT-000001 อบรม, 0002 สัมมนา, 0003 ศึกษาดูงาน, 0004 ออนไลน์/e-Learning), `start_date`/`end_date`
 (`dd/mm/yyyy` พ.ศ.), `location`, `benefit`, `spvr_name`, `spvr_pstn`, ไฟล์ `file_cert` (PDF) + `file_pic` (รูป)
 `yr_bg` เป็น ค.ศ. เหมือน mission (2570 → 2027)
+
+ผลจากการอ่าน JS และหน้าจริง (2026-12-14, fixture ที่ `tests/fixtures/mpp/devslf-*`):
+- validator ของ MPP บังคับ**ทุกฟิลด์** รวม `spvr_pstn`; `file_pic` รับ jpeg/jpg/png (MPP จำกัด 30 MB,
+  planner จำกัด 10 MB), `file_cert` PDF ไม่เกิน 60 MB; ชื่อ part ไฟล์คือ `file_cert` และ `file_pic` (ไม่ใช่ `pic[]`)
+- ผลตอบเป็น `success`/`time_out`/`duplc`/อื่น ๆ และไม่คืน id; list พิมพ์วันที่เดียว ("24 พ.ย. 2569")
+- `devslf_edit?id=` ที่ไม่มี id จริง: HTTP 200 ไม่มี `<form>` และข้อความ "ไม่พบข้อมูลที่ต้องการดำเนินการ"
+- ยืนยันสดเมื่อ 2026-12-14 (สร้าง-แก้-ลบหลักสูตรทดสอบผ่าน `createMppClient` ตรงกับ MPP): add/edit รับเวลา `HH:mm`
+  (หน้า edit คืน `HH:mm:ss`); add พร้อม `file_cert` + `file_pic` สำเร็จ ไฟล์อยู่ที่ `/files/devslf_cert/DS-<เลข>.pdf` และ
+  `/files/devslf_pic/DS-<เลข>.png`; edit ที่ไม่ส่งไฟล์ไม่แตะไฟล์เดิม; edit ที่ส่ง `file_cert` ให้หลักสูตรที่มีแต่รูป
+  สำเร็จและรูปเดิมคงอยู่ (ต่างจากบั๊กรูปของ mission); หลักสูตร 3 วันแสดง start/end ตามที่ส่ง, แก้ end_date ได้,
+  lookup id หลังสร้างหาเจอด้วยชื่อ + วันเริ่มทั้งหลักสูตรวันเดียวและหลายวัน; ลบแล้วหน้า edit ตอบ not_found
+- id ของหลักสูตรถูกใช้ซ้ำหลังลบ (สามหลักสูตรทดสอบต่อเนื่องได้ id เดิมและเลขไฟล์ `DS-001284` เดิม)
+- ยังไม่ได้ทดสอบ: ผ่าน UI ของ planner (ต้องล็อกอิน Google ของเจ้าของ), ไฟล์ใกล้ขีดจำกัดขนาด
+
+relay (ดูรูปแบบเดียวกับ `/missions` ด้านล่าง; ไม่มี `type`, ฟิลด์ตรวจกับ `DEVELOPMENT_FIELD_SCHEMA`):
+
+```
+POST /development                   multipart: entries (JSON), file_cert?, file_pic?  → {status, message?, mppId?, attachments?}
+POST /development/edit              multipart: id, entries (JSON), file_cert?, file_pic?
+POST /development/delete            {id}
+GET  /development/list?yr=&page=    yr = ค.ศ. → {count, rows: [{id, title, dateText, typeText}]}
+GET  /development/form?id=          ไม่มี id = ตัวเลือกของหน้า add; มี id = ค่าและไฟล์ของหลักสูตร, ไม่พบ = 404 not_found
+```
+
+`/development/edit` ที่ส่งไฟล์ตอบ 409 `attachment_exists` เฉพาะเมื่อไฟล์ชนิดนั้น (cert หรือรูป) มีอยู่แล้วในหลักสูตร;
+ชนิดที่ยังไม่มีเพิ่มได้ (MPP รับ ยืนยันสดแล้ว)
+หลักสูตรที่ส่งแล้วแต่ไม่มี `mppId` (lookup หลังสร้างหาแถวเดียวไม่เจอ) ผูกกับ MPP ตอน import ด้วยชื่อ + วันเริ่มตรงทุกตัวอักษร
+
+planner เก็บหลักสูตรเป็นงานที่มี `mpp.kind: "development"`; หลักสูตรหลายวันแสดงเป็นแถบบนปฏิทิน
+นำเข้าตามปีงบประมาณด้วย `/development/list` + `/development/form` และผูกด้วย `mppId` อย่างเดียว
 
 ### ข้อมูลอ้างอิง
 

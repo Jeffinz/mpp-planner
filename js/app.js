@@ -23,12 +23,28 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
-import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
+import {
+  assembleDevelopment,
+  assembleDevelopmentEdit,
+  assembleEdit,
+  assembleMission,
+  autoFieldNames,
+  fieldsOf,
+} from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
+import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
 import { bangkokToday, bangkokYearMonth } from "./domain/bangkok-time.js";
 import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
-import { EDIT_FILE_TYPES, attachmentsFrom, canAddFiles, fileProblem, missionFileRule } from "./domain/mpp-files.js";
+import {
+  EDIT_FILE_TYPES,
+  attachmentsFrom,
+  canAddFiles,
+  developmentAttachmentsFrom,
+  developmentFileRules,
+  fileProblem,
+  missionFileRule,
+} from "./domain/mpp-files.js";
 import {
   OTHER_PERSON,
   STAKEHOLDER_COLUMNS,
@@ -164,10 +180,31 @@ function render() {
   $("loading").hidden = !loading;
   document.querySelector(".calendar").hidden = loading;
   $("list").hidden = loading;
+  $("course-bands").hidden = loading;
   if (loading) return;
+  renderCourseBands();
   renderGrid();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
+}
+
+// A course of several days has no slot, so it shows as one strip above the grid, in every month it touches.
+function renderCourseBands() {
+  $("course-bands").replaceChildren(...courseBandsIn(state.tasks, state.year, state.month).map(courseBand));
+}
+
+function courseBand(task) {
+  const marker = mppNodeClass(task);
+  const parts = ["หลักสูตร", task.project, courseRangeText(task.date, task.endDate), mppStatusText(effectiveMpp(task.mpp))];
+  return el(
+    "button",
+    {
+      type: "button",
+      class: `course-band${marker ? ` ${marker}` : ""}`,
+      onclick: () => openTaskModal(task.id),
+    },
+    parts.filter(Boolean).join(" · "),
+  );
 }
 
 function renderGrid() {
@@ -575,6 +612,7 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     $("modal-title").textContent = "แก้ไขข้อมูลงาน";
     $("task-id").value = task.id;
     writeThaiDate("task-date", task.date);
+    writeThaiDate("task-end-date", task.endDate);
     $("task-slot").value = task.slot;
     $("task-time-start").value = task.timeStart;
     $("task-time-end").value = task.timeEnd;
@@ -585,6 +623,7 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     // A hidden input's value survives form.reset(), so clear the previous task's id here.
     $("task-id").value = "";
     writeThaiDate("task-date", date ?? ymd(state.year, state.month, 1));
+    writeThaiDate("task-end-date", null);
     $("task-slot").value = slot;
     applySlotTimes();
   }
@@ -615,8 +654,23 @@ async function saveTask(event) {
   const slot = $("task-slot").value;
   const existing = state.tasks.find((t) => t.id === id);
 
-  // Day rules apply when the task is new, or its date or slot changes.
-  if (!existing || existing.date !== date || existing.slot !== slot) {
+  const kind = pickedType();
+  const isCourse = kind === DEVELOPMENT;
+  // A course runs from `date` to its end date; a one-day course keeps no end date of its own.
+  let endDate;
+  if (isCourse && $("task-end-date").value.trim() !== "") {
+    const end = readThaiDate("task-end-date");
+    if (!end) return;
+    if (end < date) {
+      blockMppSave("วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม");
+      return;
+    }
+    if (end > date) endDate = end;
+  }
+
+  // Day rules apply when the task is new, or its date or slot changes. A course of several
+  // days is a band over the calendar, so it takes no slot.
+  if (!endDate && (!existing || existing.date !== date || existing.slot !== slot)) {
     const reason = addBlockReason(date, slot, id);
     if (reason) {
       toast(reason, "error");
@@ -632,23 +686,24 @@ async function saveTask(event) {
   const previous = stored ? effectiveMpp(stored) : null;
   const action = mppSaveAction(previous);
 
-  // The form is the mission form, so the task always carries a mission.
-  const type = Number($("task-mpp-type").value);
+  // The form is a mission form or the course form, so the task always carries one of them.
   const values = readMppValues();
-  const { missing } = assembleMission({
-    type,
-    task: { date, timeStart, timeEnd, project },
-    values,
-    emptyGroups: emptyPersonGroups(),
-    keepMppTable: keepsMppTable(action, stored?.values),
-  });
+  const { missing } = isCourse
+    ? assembleDevelopment({ task: { date, endDate, timeStart, timeEnd, project }, values })
+    : assembleMission({
+      type: kind,
+      task: { date, timeStart, timeEnd, project },
+      values,
+      emptyGroups: emptyPersonGroups(),
+      keepMppTable: keepsMppTable(action, stored?.values),
+    });
   if (missing.length > 0) {
     blockMppSave(`กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`);
     return;
   }
   // Files go to MPP only, never to Firestore, so they are checked before anything is saved.
-  const files = $("task-files").hidden ? [] : [...$("task-files").files];
-  const fileError = fileProblem(missionFileRule(type), files);
+  const files = pickedFiles(kind);
+  const fileError = pickedFileProblem(kind, files);
   if (fileError) {
     blockMppSave(fileError);
     return;
@@ -661,12 +716,17 @@ async function saveTask(event) {
     return;
   }
 
-  let mpp = { type, values, status: "sending" };
+  // A course is stored by `kind` alone and a mission by `type` alone, never both.
+  const kindFields = isCourse ? { kind: DEVELOPMENT } : { type: kind };
+  let mpp = { ...kindFields, values, status: "sending" };
   if (action === "edit") {
     const shown = new Set(mppFieldControls.keys());
-    mpp = { ...stored, values: editValues(stored.type, stored.values, values, shown), status: "sending" };
+    mpp = { ...stored, values: editValues(mppTypeOf(stored), stored.values, values, shown), status: "sending" };
   } else if (action === "local") {
-    mpp = { ...stored, type, values, status: previous.status };
+    mpp = { ...stored, values, status: previous.status };
+    delete mpp.type;
+    delete mpp.kind;
+    Object.assign(mpp, kindFields);
   }
   const sending = action !== "local";
 
@@ -679,6 +739,8 @@ async function saveTask(event) {
     project,
     mpp,
   });
+  if (endDate) data.endDate = endDate;
+  else delete data.endDate;
   // The type stays put while MPP works; writeTaskMpp sets the lock again from the answer.
   if (sending) {
     $("task-save").disabled = true;
@@ -712,12 +774,17 @@ async function deleteTask() {
   const task = state.tasks.find((t) => t.id === id);
   const stored = task?.mpp ?? null;
   const typeLabel = MPP_TYPES[stored?.type ?? $("task-mpp-type").value];
-  const plan = mppDeletePlan({ project: task?.project ?? $("task-project").value.trim(), mpp: stored }, typeLabel);
+  const plan = mppDeletePlan(
+    { project: task?.project ?? $("task-project").value.trim(), date: task?.date, endDate: task?.endDate, mpp: stored },
+    typeLabel,
+  );
   if (!await confirmDialog(plan.confirmText)) return;
   if (plan.mode === "mpp") {
     $("btn-delete").disabled = true;
     try {
-      const answer = await relay.deleteMission({ type: stored.type, id: stored.mppId });
+      const answer = stored.kind === DEVELOPMENT
+        ? await relay.deleteDevelopment({ id: stored.mppId })
+        : await relay.deleteMission({ type: stored.type, id: stored.mppId });
       if (answer?.status !== "success" && answer?.status !== "not_found") {
         const reason = answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`;
         toast(`ลบใน MPP ไม่สำเร็จ งานยังอยู่ใน planner: ${reason}`, "error");
@@ -924,6 +991,9 @@ function openSettings() {
 // ---------- MPP send ----------
 
 const MPP_DEFAULT_TYPE = 4;
+// The task modal's type picker value for a self-development course; missions use their number.
+const DEVELOPMENT = "development";
+const COURSE_FILE_INPUT = { file_cert: "task-file-cert", file_pic: "task-file-pic" };
 const MPP_STATUS_TEXT = {
   sent: "ส่งเข้า MPP แล้ว",
   needs_check: "ส่งแล้ว แต่ต้องตรวจสอบใน MPP",
@@ -980,7 +1050,50 @@ function populateMppTypes() {
   for (const [value, label] of Object.entries(MPP_TYPES)) {
     select.append(el("option", { value }, label));
   }
+  select.append(el("option", { value: DEVELOPMENT }, "การพัฒนาตนเอง"));
   select.value = String(MPP_DEFAULT_TYPE);
+}
+
+// What the picker says: a mission type number, or DEVELOPMENT.
+function pickedType() {
+  const value = $("task-mpp-type").value;
+  return value === DEVELOPMENT ? DEVELOPMENT : Number(value);
+}
+
+// What a stored task's `mpp` is: a course carries `kind`, a mission its `type`.
+function mppTypeOf(mpp) {
+  return mpp.kind === DEVELOPMENT ? DEVELOPMENT : Number(mpp.type);
+}
+
+// Only a course has an end date.
+function syncCourseFields() {
+  $("task-end-date-row").hidden = pickedType() !== DEVELOPMENT;
+}
+
+function clearFileInputs() {
+  for (const id of ["task-files", ...Object.values(COURSE_FILE_INPUT)]) $(id).value = "";
+}
+
+// The files picked in the open modal as { field, file }. A hidden input offers none.
+function pickedFiles(kind) {
+  if (kind !== DEVELOPMENT) {
+    return $("task-files").hidden ? [] : [...$("task-files").files].map((file) => ({ field: "pic[]", file }));
+  }
+  return developmentFileRules().flatMap(({ field }) => {
+    const input = $(COURSE_FILE_INPUT[field]);
+    return input.closest("label").hidden ? [] : [...input.files].map((file) => ({ field, file }));
+  });
+}
+
+// The first reason MPP's rules refuse the picked files, or null.
+function pickedFileProblem(kind, picked) {
+  const rules = kind === DEVELOPMENT ? developmentFileRules() : [missionFileRule(kind)];
+  for (const rule of rules) {
+    const files = picked.filter(({ field }) => field === rule.field).map(({ file }) => file);
+    const problem = fileProblem(rule, files);
+    if (problem) return problem;
+  }
+  return null;
 }
 
 function mppFieldValue(value) {
@@ -1215,7 +1328,7 @@ function optionsOf(rows, preferredValueKey) {
 }
 
 function mppSchema(type) {
-  return Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
+  return fieldsOf(type);
 }
 
 // Puts a loaded control where the field's text stand-in stood.
@@ -1249,7 +1362,7 @@ function carryChoice(value, options) {
 async function loadFormFieldOptions(type, fields, values, seq) {
   let answer;
   try {
-    answer = await relay.formOptions(type);
+    answer = type === DEVELOPMENT ? await relay.developmentForm() : await relay.formOptions(type);
   } catch (err) {
     if (seq !== mppFieldsSeq) return;
     console.error(err);
@@ -1520,7 +1633,7 @@ function onMppParentChange(event) {
     return;
   }
   if (!isSelectControl(node) || !node.dataset.field) return;
-  const type = Number($("task-mpp-type").value);
+  const type = pickedType();
   const fields = mppSchema(type);
   const seq = mppFieldsSeq;
   for (const child of fields.filter((field) => field.parent === node.dataset.field)) {
@@ -1586,11 +1699,12 @@ function lockMppType(bound) {
 function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
-  $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
+  $("task-mpp-type").value = String(stored ? mppTypeOf(stored) : MPP_DEFAULT_TYPE);
   lockMppType(Boolean(stored?.mppId));
-  renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
-  $("task-files").value = "";
-  renderAttachments(stored, Number($("task-mpp-type").value));
+  syncCourseFields();
+  renderMppFields(pickedType(), stored?.values ?? {});
+  clearFileInputs();
+  renderAttachments(stored, pickedType());
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
 
@@ -1608,22 +1722,45 @@ function attachmentNode({ kind, name, url }) {
 function renderAttachments(mpp, type) {
   const attachments = mpp?.attachments ?? [];
   $("task-attachments").replaceChildren(...attachments.map(attachmentNode));
-  const rule = missionFileRule(type);
-  const input = $("task-files");
-  input.accept = rule.accept;
-  input.multiple = rule.max > 1;
   const action = mppSaveAction(mpp ? effectiveMpp(mpp) : null);
-  input.hidden = action === "local" || !canAddFiles(mpp, type);
-  const unsent = action === "create" && !input.hidden ? (mpp?.unsentFiles ?? []) : [];
+  const isCourse = type === DEVELOPMENT;
+  const offered = isCourse ? showCourseFileInputs(mpp, attachments, action) : showMissionFileInput(mpp, type, action);
+  const unsent = action === "create" && offered ? (mpp?.unsentFiles ?? []) : [];
   $("task-files-skip-box").hidden = unsent.length === 0;
   if (unsent.length === 0) $("task-files-skip").checked = false;
   let note = "";
   if (unsent.length > 0) note = unsentFilesNote(unsent);
-  else if (mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
-  else if (mpp?.mppId && !EDIT_FILE_TYPES.has(type)) note = FILES_CREATE_ONLY_NOTE;
+  else if (!isCourse && mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
+  else if (!isCourse && mpp?.mppId && !EDIT_FILE_TYPES.has(type)) note = FILES_CREATE_ONLY_NOTE;
   $("task-files-note").textContent = note;
   // A box with nothing to show or pick would be an empty frame.
-  $("task-files-box").hidden = input.hidden && attachments.length === 0 && note === "";
+  $("task-files-box").hidden = !offered && attachments.length === 0 && note === "";
+}
+
+// The mission's one file input; true when it is offered.
+function showMissionFileInput(mpp, type, action) {
+  for (const id of Object.values(COURSE_FILE_INPUT)) $(id).closest("label").hidden = true;
+  const rule = missionFileRule(type);
+  const input = $("task-files");
+  input.accept = rule.accept;
+  input.multiple = rule.max > 1;
+  input.hidden = action === "local" || !canAddFiles(mpp, type);
+  return !input.hidden;
+}
+
+// A course's certificate and picture inputs; each is offered until MPP holds a file of its kind
+// for the bound course. True when either is offered.
+function showCourseFileInputs(mpp, attachments, action) {
+  $("task-files").hidden = true;
+  let offered = false;
+  for (const rule of developmentFileRules()) {
+    const held = Boolean(mpp?.mppId) && attachments.some(({ kind }) => kind === rule.kind);
+    const input = $(COURSE_FILE_INPUT[rule.field]);
+    input.accept = rule.accept;
+    input.closest("label").hidden = action === "local" || held;
+    offered ||= !input.closest("label").hidden;
+  }
+  return offered;
 }
 
 // A task node wears its effective status, so a send that never answered reads as needs_check.
@@ -1661,8 +1798,8 @@ async function writeTaskMpp(taskId, mpp) {
     // A create that bound an id locks the type for the next save from this still-open modal.
     lockMppType(Boolean(mpp.mppId));
     // Picked files stay for a save that sends again; once MPP holds them they are done.
-    if (mpp.status === "sent") $("task-files").value = "";
-    renderAttachments(mpp, Number(mpp.type));
+    if (mpp.status === "sent") clearFileInputs();
+    renderAttachments(mpp, mppTypeOf(mpp));
   }
 }
 
@@ -1673,13 +1810,11 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
   if (!task?.mpp) return;
   const current = task.mpp;
   // A failed create remembers the names of the files it carried, so its retry cannot drop them unseen.
-  const unsent = files.length > 0 ? { unsentFiles: files.map((file) => file.name) } : {};
-  const { entries, missing } = assembleMission({
-    type: current.type,
-    task,
-    values: current.values ?? {},
-    emptyGroups: emptyPersonGroups(),
-  });
+  const unsent = files.length > 0 ? { unsentFiles: files.map(({ file }) => file.name) } : {};
+  const kind = mppTypeOf(current);
+  const { entries, missing } = kind === DEVELOPMENT
+    ? assembleDevelopment({ task, values: current.values ?? {} })
+    : assembleMission({ type: kind, task, values: current.values ?? {}, emptyGroups: emptyPersonGroups() });
   if (missing.length > 0) {
     await writeTaskMpp(taskId, {
       ...current,
@@ -1691,7 +1826,9 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
   }
   let answer;
   try {
-    answer = await relay.sendMission({ type: current.type, entries, files });
+    answer = kind === DEVELOPMENT
+      ? await relay.sendDevelopment({ entries, files })
+      : await relay.sendMission({ type: kind, entries, files: files.map(({ file }) => file) });
   } catch (err) {
     console.error(err);
     await writeTaskMpp(taskId, { ...current, status: "error", message: err.message, ...unsent });
@@ -1703,7 +1840,7 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
       status: "sent",
       sentAt: new Date().toISOString(),
       ...(answer.mppId ? { mppId: answer.mppId } : {}),
-      ...attachmentsOf(current.type, answer),
+      ...attachmentsOf(kind, answer),
     });
     return;
   }
@@ -1732,7 +1869,9 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
 // The relay lists a mission's files only after a write that sent some, or in the 409 that
 // refuses an upload; any other answer keeps the attachments the task already holds.
 function attachmentsOf(type, answer) {
-  return Array.isArray(answer?.attachments) ? { attachments: attachmentsFrom(type, answer.attachments) } : {};
+  if (!Array.isArray(answer?.attachments)) return {};
+  const urls = answer.attachments;
+  return { attachments: type === DEVELOPMENT ? developmentAttachmentsFrom(urls) : attachmentsFrom(type, urls) };
 }
 
 // Sends a bound task's saved values as an edit of its MPP mission. Whatever fails, the mission
@@ -1740,26 +1879,31 @@ function attachmentsOf(type, answer) {
 // of a needs_check task tries the edit again.
 async function sendTaskEditToMpp(taskId, snapshot, files = []) {
   const current = snapshot.mpp;
-  const { entries } = assembleEdit({ type: current.type, task: snapshot, values: current.values ?? {} });
+  const kind = mppTypeOf(current);
+  const { entries } = kind === DEVELOPMENT
+    ? assembleDevelopmentEdit({ task: snapshot, values: current.values ?? {} })
+    : assembleEdit({ type: kind, task: snapshot, values: current.values ?? {} });
   let result;
   let answer;
   // The relay refuses files for a mission MPP already holds files for, before writing anything,
   // and names those files, so the task stores them and the form stops offering an upload.
   let refused = false;
   try {
-    answer = await relay.editMission({ type: current.type, id: current.mppId, entries, files });
+    answer = kind === DEVELOPMENT
+      ? await relay.editDevelopment({ id: current.mppId, entries, files })
+      : await relay.editMission({ type: kind, id: current.mppId, entries, files: files.map(({ file }) => file) });
     result = mppEditStatus(answer);
   } catch (err) {
     console.error(err);
     refused = err.status === 409 && err.message === "attachment_exists";
     result = refused
-      ? { status: "needs_check", message: FILES_ATTACHED_NOTE, ...attachmentsOf(current.type, err) }
+      ? { status: "needs_check", message: FILES_ATTACHED_NOTE, ...attachmentsOf(kind, err) }
       : mppEditStatus({ status: "network", message: err.message });
   }
   await writeTaskMpp(taskId, {
     ...current,
     ...result,
-    ...(result.status === "sent" ? { sentAt: new Date().toISOString(), ...attachmentsOf(current.type, answer) } : {}),
+    ...(result.status === "sent" ? { sentAt: new Date().toISOString(), ...attachmentsOf(kind, answer) } : {}),
   });
   if (refused && $("task-modal").open && $("task-id").value === taskId) blockMppSave(FILES_ATTACHED_NOTE);
 }
@@ -1783,9 +1927,10 @@ function bindEvents() {
   $("task-form").addEventListener("submit", saveTask);
   $("task-slot").addEventListener("change", applySlotTimes);
   $("task-mpp-type").addEventListener("change", () => {
-    const type = Number($("task-mpp-type").value);
+    const type = pickedType();
+    syncCourseFields();
     renderMppFields(type, readMppValues());
-    $("task-files").value = "";
+    clearFileInputs();
     renderAttachments(state.tasks.find((t) => t.id === $("task-id").value)?.mpp ?? null, type);
   });
   $("task-mpp-fields").addEventListener("change", onMppParentChange);

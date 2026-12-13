@@ -47,6 +47,44 @@ const task = (over = {}) => ({
   ...over,
 });
 
+// A saved course as MPP's edit page reads it: every required field, dates in BE dd/mm/yyyy.
+const COURSE_VALUES = {
+  yr_bg: "2027",
+  dev_name: "อบรมทดสอบ",
+  time_b: "08:30:00",
+  time_e: "16:30:00",
+  agncy: "หน่วยงานทดสอบ",
+  dev_type_id: "1",
+  start_date: "03/11/2569",
+  end_date: "05/11/2569",
+  location: "สถานที่ทดสอบ",
+  benefit: "ประโยชน์",
+  spvr_name: "ผู้รับรอง ทดสอบ",
+  spvr_pstn: "ตำแหน่งทดสอบ",
+};
+
+const course = (over = {}) => ({
+  kind: "development",
+  mppId: "c1",
+  title: "อบรมทดสอบ",
+  dateText: "3 พ.ย. 2569",
+  values: COURSE_VALUES,
+  attachments: [],
+  ...over,
+});
+
+const courseTask = (over = {}) => ({
+  id: "k1",
+  date: "2026-11-03",
+  endDate: "2026-11-05",
+  slot: "FULL_DAY",
+  timeStart: "08:30",
+  timeEnd: "16:30",
+  project: "อบรมทดสอบ",
+  mpp: { kind: "development", mppId: "c1", status: "sent", values: COURSE_VALUES },
+  ...over,
+});
+
 const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
 
 test("slotForTimes follows the standard ranges, then noon", () => {
@@ -276,10 +314,18 @@ test("planning twice gives the same writes apart from lastImportedAt", () => {
 
 // A relay whose lists answer `lists[type]` (an array of pages of rows, `count` = all rows) and
 // whose details answer from `details`; `failOn` makes the nth detail call throw.
-function fakeRelay({ lists = {}, details = {}, failOn = 0, counts = {} } = {}) {
-  const calls = { list: [], detail: [] };
+function fakeRelay({ lists = {}, details = {}, failOn = 0, counts = {}, courses = [], courseDetails = {} } = {}) {
+  const calls = { list: [], detail: [], courseList: [], courseForm: [] };
   return {
     calls,
+    async listDevelopment({ yr, page }) {
+      calls.courseList.push({ yr, page });
+      return { count: courses.flat().length, rows: courses[page - 1] ?? [] };
+    },
+    async developmentForm({ id }) {
+      calls.courseForm.push({ id });
+      return courseDetails[id] ?? { status: "success", values: COURSE_VALUES, attachments: [] };
+    },
     async listMissions({ type, yr, page }) {
       calls.list.push({ type, yr, page });
       const pages = lists[type] ?? [];
@@ -365,4 +411,133 @@ test("collectMppHolidays reads both CE years of the fiscal year and each row onc
 test("collectMppHolidays rejects when the relay fails, so nothing is planned", async () => {
   const relay = { async listHolidays() { throw new Error("relay request failed with status 502"); } };
   await assert.rejects(() => collectMppHolidays({ relay, beYear: 2570 }), /502/);
+});
+
+test("course task fields read MPP's start and end dates, times and name; an end date only when after the start", () => {
+  assert.deepEqual(taskFieldsFromRecord(course()), {
+    date: "2026-11-03", endDate: "2026-11-05", timeStart: "08:30", timeEnd: "16:30", slot: "FULL_DAY", project: "อบรมทดสอบ",
+  });
+  const oneDay = course({ values: { ...COURSE_VALUES, end_date: "03/11/2569" } });
+  assert.equal(Object.hasOwn(taskFieldsFromRecord(oneDay), "endDate"), false);
+  assert.equal(taskFieldsFromRecord(course({ values: { ...COURSE_VALUES, start_date: "" }, dateText: "" })), null);
+});
+
+test("a new MPP course becomes a sent band with an end date and no type", () => {
+  const { writes, summary } = planImport({ tasks: [], records: [course()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, null);
+  assert.equal(writes[0].data.endDate, "2026-11-05");
+  assert.deepEqual(writes[0].data.mpp, {
+    kind: "development", mppId: "c1", values: COURSE_VALUES, attachments: [], status: "sent", lastImportedAt: NOW,
+  });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+});
+
+test("a course's files become cert and image attachments", () => {
+  const urls = ["https://mpp.example.test/files/devslf_cert/a.pdf", "https://mpp.example.test/files/devslf_pic/b.jpg"];
+  const { writes } = planImport({ tasks: [], records: [course({ attachments: urls })], beYear: 2570, now: NOW });
+  assert.deepEqual(writes[0].data.mpp.attachments.map((file) => file.kind), ["cert", "image"]);
+});
+
+test("an incomplete course is imported as needs_check", () => {
+  const values = { ...COURSE_VALUES, benefit: "" };
+  const { writes, summary } = planImport({ tasks: [], records: [course({ values })], beYear: 2570, now: NOW });
+  assert.equal(writes[0].data.mpp.status, "needs_check");
+  assert.equal(writes[0].data.mpp.message, "ข้อมูลจาก MPP ไม่ครบ: ประโยชน์ที่ได้รับ");
+  assert.equal(summary.needsCheck, 1);
+});
+
+test("a bound course's dates follow MPP, and a course MPP now holds for one day loses its end date", () => {
+  const moved = course({ values: { ...COURSE_VALUES, start_date: "10/11/2569", end_date: "10/11/2569" } });
+  const { writes, summary } = planImport({ tasks: [courseTask()], records: [moved], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "k1");
+  assert.equal(writes[0].data.date, "2026-11-10");
+  assert.equal(Object.hasOwn(writes[0].data, "endDate"), false);
+  assert.equal(summary.updated, 1);
+});
+
+test("importing a course the planner already holds keeps it a band", () => {
+  const { writes } = planImport({ tasks: [courseTask()], records: [course()], beYear: 2570, now: NOW });
+  assert.equal(writes[0].data.endDate, "2026-11-05");
+  assert.equal(writes[0].data.mpp.kind, "development");
+});
+
+test("a bound course of the year that MPP lost becomes missing", () => {
+  const { writes, summary } = planImport({ tasks: [courseTask()], records: [], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].data.mpp.status, "missing");
+  assert.equal(writes[0].data.endDate, "2026-11-05");
+  assert.equal(summary.missing, 1);
+});
+
+test("a mission and a course with the same MPP id are different records", () => {
+  const sameId = course({ mppId: "m1" });
+  const { writes, summary } = planImport({ tasks: [task({ mpp: { kind: "mission", type: 4, mppId: "m1", status: "sent", values: {} } })], records: [rec(), sameId], beYear: 2570, now: NOW });
+  assert.equal(summary.updated, 1);
+  assert.equal(summary.created, 1);
+  assert.equal(writes.find((write) => write.id === null).data.mpp.kind, "development");
+});
+
+test("a course that looks like a round-1 task binds nothing", () => {
+  const roundOne = task({ project: "อบรมทดสอบ", date: "2026-11-03", mpp: { type: 4, status: "sent", values: {} } });
+  const { writes, summary } = planImport({ tasks: [roundOne], records: [course()], beYear: 2570, now: NOW });
+  assert.equal(summary.created, 1);
+  assert.equal(writes.find((write) => write.id === "t1").data.mpp.status, "needs_check");
+});
+
+test("collect reads the course list with the CE year and each course's form", async () => {
+  const relay = fakeRelay({ courses: [[row("c1"), row("c2")], [row("c3")]] });
+  const records = await collectMppRecords({ relay, beYear: 2570 });
+  assert.deepEqual(records.map((record) => [record.kind, record.mppId]), [["development", "c1"], ["development", "c2"], ["development", "c3"]]);
+  assert.deepEqual(relay.calls.courseList, [{ yr: 2027, page: 1 }, { yr: 2027, page: 2 }]);
+  assert.deepEqual(records[0], {
+    kind: "development", mppId: "c1", title: "แถว c1", dateText: "5 พ.ย. 2569", values: COURSE_VALUES, attachments: [],
+  });
+});
+
+test("collect skips a course deleted between the list and its form", async () => {
+  const relay = fakeRelay({ courses: [[row("c1"), row("gone")]], courseDetails: { gone: { status: "not_found" } } });
+  const records = await collectMppRecords({ relay, beYear: 2570 });
+  assert.deepEqual(records.map((record) => record.mppId), ["c1"]);
+});
+
+test("collect fails when MPP lists fewer courses than its count, so no course is marked missing", async () => {
+  const relay = fakeRelay({ courses: [[row("c1")]] });
+  relay.listDevelopment = async ({ page }) => ({ count: 3, rows: page === 1 ? [row("c1")] : [] });
+  await assert.rejects(() => collectMppRecords({ relay, beYear: 2570 }), /1 of 3/);
+});
+
+test("collect reports a course's progress under the type 'development'", async () => {
+  const relay = fakeRelay({ courses: [[row("c1")]] });
+  const progress = [];
+  await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
+  assert.deepEqual(progress, [{ type: "development", done: 1, total: 1 }]);
+});
+
+test("a sent course without an MPP id is bound by exact title and start date, not created twice", () => {
+  const unbound = courseTask({ id: "u1", mpp: { kind: "development", status: "sent", values: {} } });
+  const { writes, summary } = planImport({ tasks: [unbound], records: [course()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "u1");
+  assert.equal(writes[0].data.mpp.mppId, "c1");
+  assert.equal(writes[0].data.mpp.status, "sent");
+  assert.equal(writes[0].data.endDate, "2026-11-05");
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+});
+
+test("two look-alike MPP courses and one unbound course bind nothing and create nothing", () => {
+  const unbound = courseTask({ id: "u1", mpp: { kind: "development", status: "sent", values: {} } });
+  const { writes, summary } = planImport({
+    tasks: [unbound], records: [course(), course({ mppId: "c2" })], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(writes.map((write) => [write.id, write.data.mpp.status]), [["u1", "needs_check"]]);
+  assert.equal(summary.created, 0);
+});
+
+test("a failed course create is never bound to an MPP course", () => {
+  const failed = courseTask({ id: "f1", mpp: { kind: "development", status: "error", values: {} } });
+  const { writes, summary } = planImport({ tasks: [failed], records: [course()], beYear: 2570, now: NOW });
+  assert.deepEqual(writes.map((write) => write.id), [null]);
+  assert.equal(summary.created, 1);
 });

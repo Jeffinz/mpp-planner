@@ -851,3 +851,218 @@ test("deleteHoliday posts the id form-encoded", async () => {
   assert.equal(calls[1].init.headers["content-type"], "application/x-www-form-urlencoded");
   assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[1].init.body)), { id: "b=" });
 });
+
+// Self-development: its own add and edit pages under /devlp/, no token, files under MPP's own names.
+const COURSE_ADD = fixture("devslf-add.html");
+const COURSE_EDIT = fixture("devslf-edit.html");
+const COURSE_EDIT_WITH_CERT = COURSE_EDIT.replace(
+  "</form>",
+  '<a href="/files/devslf_cert/DS-TEST.pdf">ใบรับรอง</a></form>',
+);
+const COURSE_LIST = fixture("devslf-list-fragment.html");
+const COURSE_ENTRIES = [
+  ["yr_bg", "2027"], ["dev_name", "อบรมทดสอบ"], ["time_b", "08:30"], ["time_e", "16:30"],
+  ["agncy", "หน่วยงานทดสอบ"], ["dev_type_id", "DT-000001"], ["start_date", "24/11/2569"],
+  ["end_date", "24/11/2569"], ["location", "สถานที่ทดสอบ"], ["benefit", "ประโยชน์ทดสอบ"],
+  ["spvr_name", "นายทดสอบ"], ["spvr_pstn", "ตำแหน่งทดสอบ"],
+];
+
+// A course upload as the relay route hands it over: the file parts as the browser sent them.
+async function courseUploadOf(files) {
+  const form = new FormData();
+  form.append("manifest", JSON.stringify(files.map(({ field, file }) => ({ field, name: file.name, type: file.type, size: file.size }))));
+  for (const { field, file } of files) form.append(field, file);
+  const encoded = new Response(form);
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  const request = new Request("https://relay.example.test/development", {
+    method: "POST",
+    body: bytes,
+    headers: { "content-type": encoded.headers.get("content-type"), "content-length": String(bytes.byteLength) },
+  });
+  const { boundary, rest, restLength } = await readLeadingFields(request);
+  return { boundary, rest, restLength, fields: files.map(({ field }) => field) };
+}
+const CERT = () => ({ field: "file_cert", file: new File([new Uint8Array([37, 80, 68, 70])], "ใบรับรอง.pdf", { type: "application/pdf" }) });
+const PIC = () => ({ field: "file_pic", file: new File([new Uint8Array([137, 80, 78, 71])], "รูป.png", { type: "image/png" }) });
+
+test("developmentForm of a new course reads the add page's options and nothing else", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_ADD));
+  const form = await mpp.developmentForm({});
+  assert.equal(calls[1].url, `${BASE}/devlp/devslf_add`);
+  assert.equal(form.status, "success");
+  assert.deepEqual(form.fields.dev_type_id.map((option) => option.value),
+    ["", "DT-000001", "DT-000002", "DT-000003", "DT-000004"]);
+  assert.deepEqual(form.values, {});
+  assert.deepEqual(form.attachments, []);
+});
+
+test("developmentForm of a saved course returns the edit page's values and the files it shows", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT));
+  const form = await mpp.developmentForm({ id: "TEST-DEV1=" });
+  assert.equal(calls[1].url, `${BASE}/devlp/devslf_edit?id=TEST-DEV1%3D`);
+  assert.equal(form.values.dev_name, "อบรมทดสอบ");
+  assert.equal(form.values.dev_type_id, "DT-000001");
+  assert.equal(form.values.time_b, "08:30:00");
+  assert.deepEqual(form.attachments, [`${BASE}/files/devslf_pic/DS-TEST.jpg`]);
+});
+
+test("developmentForm of an id MPP does not have is not_found, and a page with no id and no notice fails", async () => {
+  const unknown = signedIn(textResponse(fixture("devslf-edit-unknown-id.html")));
+  assert.deepEqual(await unknown.mpp.developmentForm({ id: "zz" }), { status: "not_found" });
+  const broken = signedIn(textResponse("<html><body>maintenance</body></html>"));
+  await assert.rejects(() => broken.mpp.developmentForm({ id: "zz" }), /no mission id/);
+});
+
+test("createDevelopment posts the course without a token and returns the id found in the list", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_ADD), jsonResponse({ status: "success" }), textResponse(COURSE_LIST));
+  const result = await mpp.createDevelopment({ entries: COURSE_ENTRIES });
+  assert.deepEqual(result, { status: "success", mppId: "TEST-DEV1=" });
+  assert.equal(calls[1].url, `${BASE}/devlp/devslf_add`);
+  assert.equal(calls[2].url, `${BASE}/api/devlp/devslf_add`);
+  assert.equal(calls[2].init.method, "POST");
+  assert.equal(calls[2].init.headers.cookie, "MPP=sess123");
+  const form = calls[2].init.body;
+  assert.ok(form instanceof FormData);
+  assert.deepEqual([...form.keys()], COURSE_ENTRIES.map(([name]) => name));
+  assert.equal(form.get("start_date"), "24/11/2569");
+  assert.equal(calls[3].url, `${BASE}/api/devlp/devslf_list`);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[3].init.body)), {
+    dev_type_id: "", dev_name: "อบรมทดสอบ", yr_bg: "2027", page: "1",
+  });
+});
+
+test("createDevelopment streams file_cert and file_pic after the entries, never pic[]", async () => {
+  const { mpp, calls } = signedIn(
+    textResponse(COURSE_ADD), jsonResponse({ status: "success" }), textResponse(COURSE_LIST), textResponse(COURSE_EDIT),
+  );
+  const result = await mpp.createDevelopment({ entries: COURSE_ENTRIES, upload: await courseUploadOf([CERT(), PIC()]) });
+  assert.deepEqual(result, {
+    status: "success", mppId: "TEST-DEV1=", attachments: [`${BASE}/files/devslf_pic/DS-TEST.jpg`],
+  });
+  const form = await postedForm(calls[2]);
+  assert.deepEqual([...form.keys()], [...COURSE_ENTRIES.map(([name]) => name), "file_cert", "file_pic"]);
+  assert.equal(form.get("file_cert").name, "ใบรับรอง.pdf");
+  assert.equal(form.get("file_pic").name, "รูป.png");
+  assert.equal(calls[4].url, `${BASE}/devlp/devslf_edit?id=TEST-DEV1%3D`);
+});
+
+test("createDevelopment keeps success but no id when the list holds two courses with that title and date", async () => {
+  const twice = COURSE_LIST.replace("TEST-DEV2=", "TEST-DEV1=").replace("หลักสูตรทดสอบสอง", "อบรมทดสอบ")
+    .replace("18 ส.ค. 2569", "24 พ.ย. 2569");
+  const { mpp } = signedIn(textResponse(COURSE_ADD), jsonResponse({ status: "success" }), textResponse(twice));
+  assert.deepEqual(await mpp.createDevelopment({ entries: COURSE_ENTRIES }), { status: "success" });
+});
+
+test("createDevelopment keeps success when the list lookup fails, and passes MPP's other answers through", async () => {
+  const failed = signedIn(textResponse(COURSE_ADD), jsonResponse({ status: "success" }), textResponse(LOGIN_PAGE));
+  assert.deepEqual(await failed.mpp.createDevelopment({ entries: COURSE_ENTRIES }), { status: "success" });
+  const expired = signedIn(textResponse(COURSE_ADD), jsonResponse({ status: "time_out" }));
+  assert.deepEqual(await expired.mpp.createDevelopment({ entries: COURSE_ENTRIES }), { status: "time_out" });
+  assert.equal(expired.calls.length, 3);
+  const odd = signedIn(textResponse(COURSE_ADD), textResponse("<html>error</html>"));
+  assert.equal((await odd.mpp.createDevelopment({ entries: COURSE_ENTRIES })).status, "needs_check");
+});
+
+test("editDevelopment posts id, the entries and every other page field with its current value", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT), jsonResponse({ status: "success" }));
+  const result = await mpp.editDevelopment({ id: "TEST-DEV1=", entries: [["benefit", "ใหม่"], ["end_date", "26/11/2569"]] });
+  assert.deepEqual(result, { status: "success" });
+  assert.equal(calls[2].url, `${BASE}/api/devlp/devslf_edit`);
+  const form = calls[2].init.body;
+  assert.deepEqual([...form.keys()], [
+    "id", "benefit", "end_date", "yr_bg", "dev_name", "time_b", "time_e", "agncy", "dev_type_id",
+    "start_date", "location", "spvr_name", "spvr_pstn",
+  ]);
+  assert.equal(form.get("id"), "TEST-DEV1=");
+  assert.equal(form.get("benefit"), "ใหม่");
+  assert.equal(form.get("start_date"), "24/11/2569");
+  assert.equal(form.get("time_b"), "08:30:00");
+});
+
+test("editDevelopment refuses a field the edit page lacks, and answers not_found without posting", async () => {
+  const lacking = signedIn(textResponse(COURSE_EDIT));
+  await assert.rejects(
+    () => lacking.mpp.editDevelopment({ id: "TEST-DEV1=", entries: [["topic", "x"]] }),
+    (error) => error instanceof MppInputError && error.code === "field_not_allowed",
+  );
+  assert.equal(lacking.calls.length, 2);
+  const gone = signedIn(textResponse(fixture("devslf-edit-unknown-id.html")));
+  assert.deepEqual(await gone.mpp.editDevelopment({ id: "zz", entries: [] }), { status: "not_found" });
+  assert.equal(gone.calls.length, 2);
+});
+
+test("editDevelopment with files refuses a course that already shows a file, before any post", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT));
+  await assert.rejects(
+    async () => mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([PIC()]) }),
+    { code: "attachment_exists", attachments: [`${BASE}/files/devslf_pic/DS-TEST.jpg`] },
+  );
+  assert.equal(calls.length, 2);
+  const withCert = signedIn(textResponse(COURSE_EDIT_WITH_CERT));
+  await assert.rejects(
+    async () => withCert.mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([CERT()]) }),
+    (error) => error.attachments.includes(`${BASE}/files/devslf_cert/DS-TEST.pdf`),
+  );
+});
+
+test("editDevelopment adds a file of a kind the course lacks, and still refuses a kind it holds", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT_WITH_CERT.replace("/files/devslf_pic/DS-TEST.jpg?tm=20:03", "/imgs/no-img.png")),
+    jsonResponse({ status: "success" }), textResponse(COURSE_EDIT_WITH_CERT));
+  const result = await mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([PIC()]) });
+  assert.equal(result.status, "success");
+  assert.equal([...(await postedForm(calls[2])).keys()].at(-1), "file_pic");
+  const both = signedIn(textResponse(COURSE_EDIT_WITH_CERT));
+  await assert.rejects(
+    async () => both.mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([CERT(), PIC()]) }),
+    { code: "attachment_exists" },
+  );
+});
+
+test("editDevelopment with files on a course without files posts id, page fields and the parts", async () => {
+  const bare = COURSE_EDIT.replace("/files/devslf_pic/DS-TEST.jpg?tm=20:03", "/imgs/no-img.png");
+  const { mpp, calls } = signedIn(textResponse(bare), jsonResponse({ status: "success" }), textResponse(COURSE_EDIT));
+  const result = await mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([PIC()]) });
+  assert.deepEqual(result, { status: "success", attachments: [`${BASE}/files/devslf_pic/DS-TEST.jpg`] });
+  const form = await postedForm(calls[2]);
+  assert.deepEqual([...form.keys()].slice(0, 2), ["id", "yr_bg"]);
+  assert.equal([...form.keys()].at(-1), "file_pic");
+});
+
+test("deleteDevelopment checks the edit page, then posts the id form-encoded", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT), jsonResponse({ status: "success" }));
+  assert.deepEqual(await mpp.deleteDevelopment({ id: "TEST-DEV1=" }), { status: "success" });
+  assert.equal(calls[1].url, `${BASE}/devlp/devslf_edit?id=TEST-DEV1%3D`);
+  assert.equal(calls[2].url, `${BASE}/api/devlp/devslf_del`);
+  assert.equal(calls[2].init.headers["content-type"], "application/x-www-form-urlencoded");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[2].init.body)), { id: "TEST-DEV1=" });
+});
+
+test("deleteDevelopment of an id MPP no longer has is not_found with no delete post", async () => {
+  const { mpp, calls } = signedIn(textResponse(fixture("devslf-edit-unknown-id.html")));
+  assert.deepEqual(await mpp.deleteDevelopment({ id: "zz" }), { status: "not_found" });
+  assert.equal(calls.length, 2);
+});
+
+test("listDevelopment posts the CE year and page, and maps MPP's rows", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_LIST));
+  assert.deepEqual(await mpp.listDevelopment({ yr: 2027, page: 1 }), {
+    count: 2,
+    rows: [
+      { id: "TEST-DEV1=", title: "อบรมทดสอบ", dateText: "24 พ.ย. 2569", typeText: "อบรม" },
+      { id: "TEST-DEV2=", title: "หลักสูตรทดสอบสอง", dateText: "18 ส.ค. 2569", typeText: "อบรม" },
+    ],
+  });
+  assert.equal(calls[1].url, `${BASE}/api/devlp/devslf_list`);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[1].init.body)), {
+    dev_type_id: "", dev_name: "", yr_bg: "2027", page: "1",
+  });
+});
+
+test("an empty course list is count 0, and an answer that is not a list is a failure", async () => {
+  const empty = signedIn(textResponse(fixture("mission4-list-empty.html")));
+  assert.deepEqual(await empty.mpp.listDevelopment({ yr: 2027, page: 1 }), { count: 0, rows: [] });
+  const broken = signedIn(textResponse("<html>maintenance</html>"));
+  await assert.rejects(() => broken.mpp.listDevelopment({ yr: 2027, page: 1 }), /not a course list/);
+  const login = signedIn(textResponse(LOGIN_PAGE));
+  await assert.rejects(() => login.mpp.listDevelopment({ yr: 2027, page: 1 }), /login page/);
+});
