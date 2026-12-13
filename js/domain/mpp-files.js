@@ -61,3 +61,22 @@ export function attachmentsFrom(type, urls) {
   const { kind } = missionFileRule(type);
   return urls.map((url) => ({ kind, name: lastSegment(url), url }));
 }
+
+// A course's two files go under MPP's own part names (devslf_add.js), never pic[]. The picture
+// takes what MPP's validator takes: jpeg, jpg and png.
+const COURSE_FILE_RULES = [
+  { field: "file_cert", kind: "cert", accept: "application/pdf", max: 1, maxBytes: 60 * MB },
+  { field: "file_pic", kind: "image", accept: "image/jpeg,image/png", max: 1, maxBytes: 10 * MB },
+];
+
+export function developmentFileRules() {
+  return COURSE_FILE_RULES.map((rule) => ({ ...rule }));
+}
+
+/** Turns MPP's file URLs for a course into the task's stored attachments: a PDF is the certificate. */
+export function developmentAttachmentsFrom(urls) {
+  return urls.map((url) => {
+    const name = lastSegment(url);
+    return { kind: /\.pdf$/i.test(name) ? "cert" : "image", name, url };
+  });
+}

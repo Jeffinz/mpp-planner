@@ -263,8 +263,17 @@ export function titleField(type) {
  * (fields only MPP's edit page has) follow in their own order. `missing` is as in assembleMission.
  */
 export function assembleEdit({ type, task = {}, values = {} }) {
-  const fields = fieldsOf(type);
-  const auto = autoFieldNames(type);
+  return buildEdit({
+    fields: fieldsOf(type),
+    auto: autoFieldNames(type),
+    valueOf: (name) => fieldValue(name, { type, task, values }),
+    values,
+  });
+}
+
+// The edit rule both missions and courses follow: `auto` fields come from `valueOf`, the rest
+// from `values` as described at assembleEdit.
+function buildEdit({ fields, auto, valueOf, values }) {
   const entries = [];
   const missing = [];
   const add = (name, raw, isGroup) => {
@@ -276,7 +285,7 @@ export function assembleEdit({ type, task = {}, values = {} }) {
   };
 
   for (const field of fields.filter((candidate) => auto.has(candidate.name))) {
-    const submitted = submittedValues(fieldValue(field.name, { type, task, values }));
+    const submitted = submittedValues(valueOf(field.name));
     if (submitted.length === 0 && field.required) missing.push({ name: field.name, label: field.label });
     for (const value of submitted) entries.push([field.name, value]);
   }
@@ -325,4 +334,73 @@ export function autoFieldNames(type) {
   const names = new Set(AUTO_FIELDS);
   if (Object.hasOwn(TITLE_FIELD, type)) names.add(TITLE_FIELD[type]);
   return names;
+}
+
+// Self-development ("การพัฒนาตนเอง") is its own MPP section with its own add form, not a
+// mission type. Labels and order are the add page's (tests/fixtures/mpp/devslf-add.html); MPP's
+// validator requires every field, the supervisor's position included.
+export const DEVELOPMENT_FIELD_SCHEMA = [
+  { name: "yr_bg", label: "ปีงบประมาณ", kind: "number", required: true },
+  { name: "dev_name", label: "ชื่อหลักสูตร/กิจกรรม", kind: "text", required: true },
+  { name: "time_b", label: "เวลามา", kind: "text", required: true },
+  { name: "time_e", label: "เวลากลับ", kind: "text", required: true },
+  { name: "agncy", label: "หน่วยงานที่จัด", kind: "text", required: true },
+  { name: "dev_type_id", label: "ประเภทการพัฒนา", kind: "select", required: true, options: "form" },
+  { name: "start_date", label: "วันที่เริ่ม", kind: "text", required: true },
+  { name: "end_date", label: "วันสิ้นสุด", kind: "text", required: true },
+  { name: "location", label: "สถานที่", kind: "text", required: true },
+  { name: "benefit", label: "ประโยชน์ที่ได้รับ", kind: "textarea", required: true },
+  { name: "spvr_name", label: "ชื่อ-นามสกุลผู้รับรอง", kind: "text", required: true },
+  { name: "spvr_pstn", label: "ตำแหน่งผู้รับรอง", kind: "text", required: true },
+];
+
+/** Fields the task supplies for a course, so the task modal never asks for them. */
+export const DEVELOPMENT_AUTO_FIELDS = new Set(["yr_bg", "dev_name", "start_date", "end_date", "time_b", "time_e"]);
+
+function developmentValue(name, { task, values }) {
+  if (name === "yr_bg") {
+    const year = fiscalYear(task.date);
+    return year == null ? "" : String(year);
+  }
+  if (name === "dev_name") return text(task.project);
+  if (name === "start_date") return formatMppDate(task.date);
+  // A one-day course carries no end date of its own.
+  if (name === "end_date") return formatMppDate(text(task.endDate) || task.date);
+  if (name === "time_b") return text(task.timeStart);
+  if (name === "time_e") return text(task.timeEnd);
+  return values[name] ?? "";
+}
+
+/**
+ * Assembles a course's form entries from the planner task and the typed values, as
+ * assembleMission does for a mission: schema order, empty values skipped, `missing` lists
+ * the required fields left empty.
+ */
+export function assembleDevelopment({ task = {}, values = {} }) {
+  const entries = [];
+  const missing = [];
+  for (const field of DEVELOPMENT_FIELD_SCHEMA) {
+    const submitted = submittedValues(developmentValue(field.name, { task, values }));
+    if (submitted.length === 0) {
+      if (field.required) missing.push({ name: field.name, label: field.label });
+      continue;
+    }
+    for (const value of submitted) entries.push([field.name, value]);
+  }
+  return { entries, missing };
+}
+
+/** Assembles a course edit by the rule of assembleEdit. */
+export function assembleDevelopmentEdit({ task = {}, values = {} }) {
+  return buildEdit({
+    fields: DEVELOPMENT_FIELD_SCHEMA,
+    auto: DEVELOPMENT_AUTO_FIELDS,
+    valueOf: (name) => developmentValue(name, { task, values }),
+    values,
+  });
+}
+
+/** Says whether a course may submit a field name: the relay's whitelist. */
+export function isAllowedDevelopmentField(name) {
+  return DEVELOPMENT_FIELD_SCHEMA.some((field) => field.name === name);
 }
