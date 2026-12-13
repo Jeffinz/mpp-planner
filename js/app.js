@@ -633,7 +633,8 @@ async function saveTask(event) {
   const action = mppSaveAction(previous);
   let mpp = { type, values, status: "sending" };
   if (action === "edit") {
-    mpp = { ...stored, values: editValues(stored.type, stored.values, values), status: "sending" };
+    const shown = new Set(mppFieldControls.keys());
+    mpp = { ...stored, values: editValues(stored.type, stored.values, values, shown), status: "sending" };
   } else if (action === "local") {
     mpp = { ...stored, type, values, status: previous.status };
   }

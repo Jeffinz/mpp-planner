@@ -71,9 +71,26 @@ test("any other task is a plain local delete", () => {
 test("editValues keeps fields only MPP's edit page has and takes schema fields from the form", () => {
   const stored = { obj_prjct: "เก่า", frwd_dt: "เก่า", latitude: "6.8", "stkhldr[0][group_psn_id]": "GP-1" };
   const form = { obj_prjct: "ใหม่" };
-  assert.deepEqual(editValues(4, stored, form), {
+  assert.deepEqual(editValues(4, stored, form, new Set(["obj_prjct"])), {
     latitude: "6.8", "stkhldr[0][group_psn_id]": "GP-1", obj_prjct: "ใหม่", frwd_dt: "เก่า",
   });
+});
+
+test("editValues marks a shown field the user emptied as cleared", () => {
   // frwd_dt is not a type 4 field, so it is MPP-only there; for type 2 the form owns it.
-  assert.deepEqual(editValues(2, { frwd_dt: "เก่า", media_link: "x" }, {}), { media_link: "x" });
+  const shown = new Set(["frwd_dt", "cmm_id[]"]);
+  assert.deepEqual(
+    editValues(2, { frwd_dt: "เก่า", "cmm_id[]": ["C1"], media_link: "x" }, {}, shown),
+    { media_link: "x", frwd_dt: "", "cmm_id[]": [] },
+  );
+});
+
+test("editValues leaves out a shown empty field that had no stored value", () => {
+  // The user never saw a value there, so MPP's current value must stay.
+  assert.deepEqual(editValues(2, { frwd_dt: "" }, {}, new Set(["frwd_dt", "resolve_issue"])), {});
+});
+
+test("editValues leaves out a stored field the form no longer shows", () => {
+  // othr_org shows only for the outside agency type; hiding it is not clearing it.
+  assert.deepEqual(editValues(4, { othr_org: "เก่า" }, {}, new Set(["type_org_id"])), {});
 });

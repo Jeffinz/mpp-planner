@@ -220,8 +220,9 @@ export function titleField(type) {
 
 /**
  * Assembles the entries of an edit to an existing mission.
- * The task owns the schedule and title; every other schema field comes from values and is
- * always sent, an emptied one as "" so MPP clears it. Keys of values outside the schema
+ * The task owns the schedule and title; every other schema field is sent only when values
+ * holds it, a cleared one as "" so MPP clears it. A schema field absent from values is left
+ * out, so the relay posts the edit page's current value. Keys of values outside the schema
  * (fields only MPP's edit page has) follow in their own order. `missing` is as in assembleMission.
  */
 export function assembleEdit({ type, task = {}, values = {} }) {
@@ -247,7 +248,7 @@ export function assembleEdit({ type, task = {}, values = {} }) {
     if (field.required && submittedValues(raw ?? "").length === 0) {
       missing.push({ name: field.name, label: field.label });
     }
-    add(field.name, raw, field.name.endsWith("[]"));
+    if (Object.hasOwn(values, field.name)) add(field.name, raw, field.name.endsWith("[]"));
   }
   const schemaNames = new Set(fields.map((field) => field.name));
   for (const [name, raw] of Object.entries(values)) {

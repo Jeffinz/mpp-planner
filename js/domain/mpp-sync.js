@@ -10,15 +10,24 @@ export function effectiveMpp(mpp) {
 
 const AT_MPP = new Set(["sent", "needs_check", "sending"]);
 
+function hasValue(raw) {
+  return [raw ?? []].flat().some((value) => String(value ?? "").trim() !== "");
+}
+
 /**
- * The values a bound task keeps after its form is saved. The form owns every schema field,
- * so a field left empty there stays cleared; fields only MPP's edit page has (kept from an
- * import) carry over from the stored values.
+ * The values a bound task keeps after its form is saved. `formValues` holds the non-empty
+ * values of the fields in `shownNames`, the ones the form rendered. A shown field the user
+ * emptied (it had a stored value) is kept as "" or [], which the edit sends to clear it in
+ * MPP. Any other schema field without a form value is left out, so the edit leaves MPP's
+ * value alone. Fields only MPP's edit page has (kept from an import) carry over.
  */
-export function editValues(type, storedValues = {}, formValues = {}) {
+export function editValues(type, storedValues = {}, formValues = {}, shownNames = new Set()) {
   const schema = allowedFieldNames(type);
   const kept = Object.entries(storedValues).filter(([name]) => !schema.has(name));
-  return { ...Object.fromEntries(kept), ...formValues };
+  const cleared = Object.entries(storedValues)
+    .filter(([name, raw]) => schema.has(name) && shownNames.has(name) && hasValue(raw) && !hasValue(formValues[name]))
+    .map(([name, raw]) => [name, Array.isArray(raw) ? [] : ""]);
+  return { ...Object.fromEntries(kept), ...Object.fromEntries(cleared), ...formValues };
 }
 
 /**

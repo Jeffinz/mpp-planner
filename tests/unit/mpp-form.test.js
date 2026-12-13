@@ -389,9 +389,10 @@ test("assembleEdit sends an emptied optional schema field as an empty string", (
   assert.deepEqual(entries.find(([n]) => n === "frwd_dt"), ["frwd_dt", ""]);
 });
 
-test("assembleEdit sends a schema field absent from values as an empty string", () => {
+test("assembleEdit omits a schema field absent from values, so the relay keeps MPP's value", () => {
   const { entries } = assembleEdit({ type: 2, task: TASK, values: TYPE2_REQUIRED });
-  assert.deepEqual(entries.find(([n]) => n === "resolve_issue"), ["resolve_issue", ""]);
+  assert.equal(entries.some(([n]) => n === "resolve_issue"), false);
+  assert.equal(entries.some(([n]) => n === "type_org_list_id"), false);
 });
 
 test("assembleEdit sends each checked value and nothing for an empty group", () => {

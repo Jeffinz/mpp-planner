@@ -144,6 +144,29 @@ test("an edit is stored as sending until the relay answers, so a reload asks for
   expect(calls.creates).toHaveLength(1);
 });
 
+test("an edit clears only the fields the user emptied and leaves fields never filled to MPP", async ({ page }) => {
+  const { calls, routes } = relayRoutes();
+  await stubRelay(page, routes);
+  const field = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานหน่วยงานนอก");
+  // The outside agency shows othr_org; the agency list is left unpicked.
+  await page.locator('#task-mpp-fields select[data-field="type_org_id"]').selectOption("TO-000002");
+  await field("othr_org").fill("หน่วยงานนอก");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  await page.locator("#btn-close-task").click();
+
+  await reopen(page, "งานหน่วยงานนอก");
+  await expect(field("othr_org")).toHaveValue("หน่วยงานนอก");
+  await field("othr_org").fill("");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.edits.length).toBe(1);
+  const sent = calls.edits[0].entries;
+  expect(sent.filter(([name]) => name === "othr_org")).toEqual([["othr_org", ""]]);
+  expect(sent.some(([name]) => name === "type_org_list_id")).toBe(false);
+});
+
 // Adds a delete stub to relay routes; `answer` gives each delete call's answer.
 function withDelete(routes, answer) {
   const deletes = [];
