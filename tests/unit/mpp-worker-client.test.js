@@ -655,7 +655,7 @@ test("editMission with files refuses a mission whose detail page shows a file", 
   const { mpp, calls } = signedIn(textResponse(EDIT_PAGE_4), textResponse(DETAIL_WITH_IMAGE));
   await assert.rejects(
     async () => mpp.editMission({ type: 4, id: "mpp-abc", entries: [], upload: await uploadOf([PNG()]) }),
-    { code: "attachment_exists" },
+    { code: "attachment_exists", attachments: [`${BASE}/files/mission4/b.jpg`] },
   );
   assert.equal(calls.length, 3);
 });

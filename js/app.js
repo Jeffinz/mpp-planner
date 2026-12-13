@@ -1651,8 +1651,8 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
   });
 }
 
-// The relay lists a mission's files only after a write that sent some; any other answer keeps
-// the attachments the task already holds.
+// The relay lists a mission's files only after a write that sent some, or in the 409 that
+// refuses an upload; any other answer keeps the attachments the task already holds.
 function attachmentsOf(type, answer) {
   return Array.isArray(answer?.attachments) ? { attachments: attachmentsFrom(type, answer.attachments) } : {};
 }
@@ -1665,7 +1665,8 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
   const { entries } = assembleEdit({ type: current.type, task: snapshot, values: current.values ?? {} });
   let result;
   let answer;
-  // The relay refuses files for a mission MPP already holds files for, before writing anything.
+  // The relay refuses files for a mission MPP already holds files for, before writing anything,
+  // and names those files, so the task stores them and the form stops offering an upload.
   let refused = false;
   try {
     answer = await relay.editMission({ type: current.type, id: current.mppId, entries, files });
@@ -1674,7 +1675,7 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
     console.error(err);
     refused = err.status === 409 && err.message === "attachment_exists";
     result = refused
-      ? { status: "needs_check", message: FILES_ATTACHED_NOTE }
+      ? { status: "needs_check", message: FILES_ATTACHED_NOTE, ...attachmentsOf(current.type, err) }
       : mppEditStatus({ status: "network", message: err.message });
   }
   await writeTaskMpp(taskId, {

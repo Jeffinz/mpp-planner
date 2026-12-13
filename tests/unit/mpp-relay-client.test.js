@@ -100,11 +100,13 @@ test("editMission with files sends id before the entries, manifest and pic[] par
   assert.deepEqual([...calls[0].init.body.keys()], ["type", "id", "entries", "manifest", "pic[]"]);
 });
 
-test("a 409 from the relay rejects with attachment_exists and its status", async () => {
-  const { relay } = client([jsonResponse({ error: "attachment_exists" }, { status: 409 })]);
+test("a 409 from the relay rejects with attachment_exists, its status and MPP's file URLs", async () => {
+  const url = "https://mpp.sbpac.go.th/files/mission4/a.jpg";
+  const { relay } = client([jsonResponse({ error: "attachment_exists", attachments: [url] }, { status: 409 })]);
   await assert.rejects(
     () => relay.editMission({ type: 4, id: "mpp-1", entries: [], files: [photo("a.jpg")] }),
-    (error) => error.status === 409 && error.message === "attachment_exists",
+    (error) => error.status === 409 && error.message === "attachment_exists"
+      && JSON.stringify(error.attachments) === JSON.stringify([url]),
   );
 });
 

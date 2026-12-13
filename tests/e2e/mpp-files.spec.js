@@ -203,7 +203,9 @@ test("a bound type 1 task without files offers no input on edit", async ({ page 
 });
 
 test("a 409 keeps the edit and explains", async ({ page }) => {
-  const { calls, routes } = relayRoutes({ edit: () => ({ status: 409, body: { error: "attachment_exists" } }) });
+  const { calls, routes } = relayRoutes({
+    edit: () => ({ status: 409, body: { error: "attachment_exists", attachments: [MPP_FILE] } }),
+  });
   await stubRelay(page, routes);
   await openTaskModal(page);
   await fillTaskAndMission(page, "งานที่ MPP มีรูป");
@@ -221,6 +223,12 @@ test("a 409 keeps the edit and explains", async ({ page }) => {
   const doc = (await taskDocs())[0].fields;
   expect(doc.project.stringValue).toBe("งานที่ MPP มีรูป แก้ชื่อ");
   expect(doc.mpp.mapValue.fields.status.stringValue).toBe("needs_check");
+  // The refusal names MPP's files, so the form shows them and stops offering an upload.
+  await expect(page.locator("#task-attachments img")).toHaveAttribute("src", MPP_FILE);
+  await expect(page.locator("#task-files")).toBeHidden();
+  await expect(page.locator("#task-files-note")).toHaveText(HAS_FILES);
+  const stored = doc.mpp.mapValue.fields.attachments.arrayValue.values;
+  expect(stored.map((item) => item.mapValue.fields.url.stringValue)).toEqual([MPP_FILE]);
 });
 
 test("re-saving a task whose create failed still offers files", async ({ page }) => {

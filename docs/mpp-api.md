@@ -197,7 +197,8 @@ POST /missions/delete               {type, id} → {status, message?}
     `files can only be added when the mission is created for this type` จนกว่าจะทดสอบสด
   - edit พร้อมไฟล์: Worker หา URL ใต้ `/files/mission<N>/` ในหน้า edit (`#preview-img`; PDF อยู่ในลิงก์
     `/preview/pdf_vw?file=<path ที่ encode>`), ไม่เจอ = อ่านหน้า detail `GET /iframe/mission/mission<N>_dt?id=`.
-    เจอไฟล์ = **409 `{error: "attachment_exists"}` ก่อน post ใด ๆ**. หน้าที่ไม่มีรูปมี `<img src="/imgs/no-img.png">`
+    เจอไฟล์ = **409 `{error: "attachment_exists", attachments: [<URL>]}` ก่อน post ใด ๆ** (planner เก็บ URL
+    เป็น `mpp.attachments` แล้วซ่อนช่องเลือกไฟล์). หน้าที่ไม่มีรูปมี `<img src="/imgs/no-img.png">`
     ใน `#preview-img` เสมอ จึงใช้ "มี img ใน #preview-img" เป็นสัญญาณไม่ได้
   - หลัง `success` ที่ส่งไฟล์และรู้ id: Worker อ่าน URL ไฟล์จากหน้า edit/detail อีกครั้งแล้วตอบ `attachments`
     (dedupe; ตัด `?tm=` ที่ MPP ต่อท้ายทุกครั้งที่แสดงหน้า). อ่านไม่ได้ = ไม่มี `attachments` แต่ยังเป็น `success`

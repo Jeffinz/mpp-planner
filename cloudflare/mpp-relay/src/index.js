@@ -233,7 +233,8 @@ export function createApp({ verifyToken, mpp }) {
       return json(await mpp.editMission({ type, id, entries, upload: files.upload }), 200, cors);
     } catch (error) {
       if (error instanceof MppInputError && error.code === "attachment_exists") {
-        return json({ error: "attachment_exists" }, 409, cors);
+        // MPP's file URLs let the planner show the files and stop offering an upload.
+        return json({ error: "attachment_exists", attachments: error.attachments ?? [] }, 409, cors);
       }
       if (error instanceof MppInputError) return json({ error: error.message }, 400, cors);
       throw error;

@@ -29,11 +29,12 @@ const NOT_FOUND_NOTICE = "ไม่พบข้อมูลที่ต้อง
 
 /** A caller's request MPP must never receive; `code` says why, `field` names the culprit. */
 export class MppInputError extends Error {
-  constructor(code, message, { field } = {}) {
+  constructor(code, message, { field, attachments } = {}) {
     super(message);
     this.name = "MppInputError";
     this.code = code;
     if (field !== undefined) this.field = field;
+    if (attachments !== undefined) this.attachments = attachments;
   }
 }
 
@@ -446,8 +447,9 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
     const page = await fetchEditPage(mission, id, cookie);
     if (!page) return { status: "not_found" };
     const pairs = editPairs(mission, page.form, id, entries);
-    if (upload && (await existingFiles(mission, id, cookie, page.html)).length > 0) {
-      throw new MppInputError("attachment_exists", "attachment_exists");
+    if (upload) {
+      const existing = await existingFiles(mission, id, cookie, page.html);
+      if (existing.length > 0) throw new MppInputError("attachment_exists", "attachment_exists", { attachments: existing });
     }
     const { body, headers } = formBody(pairs, upload);
     const response = await request("edit post", `/api/mission/mission${mission}_edit`, {

@@ -506,6 +506,7 @@ test("an MPP failure on delete is a 502", async () => {
 });
 
 const image = (name = "a.png", size = 3) => new File([new Uint8Array(size)], name, { type: "image/png" });
+const MPP_IMAGE = "https://mpp.example.test/files/mission4/a.png";
 const EDIT_BODY = { type: 4, id: "mpp-1", entries: [["prjct_name", "ใหม่"]] };
 
 async function restText(upload) {
@@ -622,13 +623,13 @@ test("an edit onto a mission that has files is 409 attachment_exists", async () 
   const { app } = buildApp({
     overrides: editFakes({
       async editMission() {
-        throw new MppInputError("attachment_exists", "attachment_exists");
+        throw new MppInputError("attachment_exists", "attachment_exists", { attachments: [MPP_IMAGE] });
       },
     }),
   });
   const response = await app(await postRequest({ path: "/missions/edit", body: EDIT_BODY, files: [image()] }));
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "attachment_exists" });
+  assert.deepEqual(await response.json(), { error: "attachment_exists", attachments: [MPP_IMAGE] });
 });
 
 test("an edit with files for a create-only type is 400 before any MPP call", async () => {

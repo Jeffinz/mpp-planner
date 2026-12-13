@@ -36,14 +36,18 @@ export function createRelayClient({
   async function parsedJson(response) {
     if (!response.ok) {
       let message = `relay request failed with status ${response.status}`;
+      let attachments;
       try {
         const body = await response.json();
         if (body && typeof body.error === "string" && body.error !== "") message = body.error;
+        // A 409 attachment_exists lists the files MPP already holds for the mission.
+        if (Array.isArray(body?.attachments)) attachments = body.attachments;
       } catch {
         // A non-JSON failure body carries no relay message, so the status message stands.
       }
       const error = new Error(message);
       error.status = response.status;
+      if (attachments) error.attachments = attachments;
       throw error;
     }
     try {
