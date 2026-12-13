@@ -1,4 +1,4 @@
-// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete/list/detail, reference lookups.
+// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete/list/detail, holidays, reference lookups.
 // ABOUTME: Token source and fetch are injected, so nothing here stores credentials or retries.
 import { RELAY_URL } from "../mpp-relay-config.js";
 
@@ -104,6 +104,28 @@ export function createRelayClient({
         if (error.status === 404 && error.message === "not_found") return { status: "not_found" };
         throw error;
       }
+    },
+
+    // `yr` is the CE year; the answer is {rows: [{id, holidayDate, detail}]}.
+    listHolidays({ yr }) {
+      return request(`/holidays?${new URLSearchParams({ yr: String(yr) })}`);
+    },
+
+    // `date` is ISO; the answer is {status: "success", id} or {status: "needs_check", message}.
+    addHoliday({ date, detail }) {
+      return request("/holidays", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date, detail }),
+      });
+    },
+
+    deleteHoliday({ id }) {
+      return request("/holidays/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
     },
 
     reference(kind, params = {}) {
