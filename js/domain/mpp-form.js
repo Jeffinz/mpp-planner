@@ -205,8 +205,9 @@ function submittedValues(raw) {
 }
 
 // The table's entries in MPP's column order, and its required cells reported by their real
-// names so the form can point at the cell. An empty "other" text is not sent.
-function stakeholderEntries(field, values) {
+// names so the form can point at the cell. An empty "other" text is not sent. `emptyGroups`
+// is as in stakeholderMissing.
+function stakeholderEntries(field, values, emptyGroups) {
   const rows = stakeholderRows(values);
   const entries = [];
   rows.forEach((row, index) => {
@@ -214,7 +215,7 @@ function stakeholderEntries(field, values) {
       if (text(row[column]) !== "") entries.push([stakeholderName(index, column), text(row[column])]);
     }
   });
-  const missing = stakeholderMissing(rows).map(({ row, column }) => ({
+  const missing = stakeholderMissing(rows, { emptyGroups }).map(({ row, column }) => ({
     name: stakeholderName(row, column),
     label: `${field.label} แถวที่ ${row + 1}: ${STAKEHOLDER_COLUMN_LABELS[column]}`,
   }));
@@ -224,13 +225,14 @@ function stakeholderEntries(field, values) {
 /**
  * Assembles one mission's form entries from the planner task and the values typed into it.
  * Entries follow schema order and skip empty values; `missing` lists required fields left empty.
+ * `emptyGroups` holds the stakeholder groups whose loaded person list holds no one.
  */
-export function assembleMission({ type, task = {}, values = {} }) {
+export function assembleMission({ type, task = {}, values = {}, emptyGroups = new Set() }) {
   const entries = [];
   const missing = [];
   for (const field of fieldsOf(type)) {
     if (field.kind === "stakeholders") {
-      const table = stakeholderEntries(field, values);
+      const table = stakeholderEntries(field, values, emptyGroups);
       entries.push(...table.entries);
       missing.push(...table.missing);
       continue;

@@ -21,6 +21,10 @@ test.beforeEach(async ({ page }) => {
 const cell = (page, index, column) =>
   page.locator(`#task-mpp-fields [data-field="stkhldr[${index}][${column}]"]`);
 
+// A complete row with its person left unchosen.
+const CELLS_WITHOUT_PERSON = Object.fromEntries(
+  Object.entries(STAKEHOLDER_CELLS).filter(([column]) => column !== "group_psn_lst_id"));
+
 async function openType1(page, routes) {
   await stubRelay(page, routes);
   await openTaskModal(page);
@@ -87,6 +91,45 @@ test("an incomplete stakeholder row blocks the save and names the cell", async (
 
   await expect(page.locator("#task-mpp-status")).toContainText("แถวที่ 1");
   await expect(page.locator("#task-mpp-status")).toContainText("ระดับการมีส่วนร่วม");
+  expect(calls).toHaveLength(0);
+});
+
+test("a group with no people of its own needs no person, as MPP's validator allows", async ({ page }) => {
+  const calls = [];
+  const routes = missionRoutes(calls, () => ({ status: "success", mppId: "mpp-s5" }));
+  await openType1(page, {
+    ...routes,
+    // get_type_psn found no one in GP-000002; the Worker still appends its other-person option.
+    reference: (request) => {
+      const group = request.url.searchParams.get("id");
+      if (request.url.pathname.endsWith("/psn") && group === "GP-000002") {
+        return [{ group_psn_lst_id: "OTHR", group_psn_lst_name: "อื่น ๆ (ระบุ)" }];
+      }
+      return routes.reference(request);
+    },
+  });
+  await fillType1Body(page);
+  await fillStakeholderRow(page, 0, { ...CELLS_WITHOUT_PERSON, group_psn_id: "GP-000002" });
+  await expect(cell(page, 0, "group_psn_lst_id").locator("option[value=OTHR]")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  const sent = Object.fromEntries(calls[0].entries);
+  expect(sent["stkhldr[0][group_psn_id]"]).toBe("GP-000002");
+  expect(sent).not.toHaveProperty("stkhldr[0][group_psn_lst_id]");
+});
+
+test("a group whose people are listed still needs a person", async ({ page }) => {
+  const calls = [];
+  await openType1(page, missionRoutes(calls, () => ({ status: "success" })));
+  await fillType1Body(page);
+  await fillStakeholderRow(page, 0, CELLS_WITHOUT_PERSON);
+  await expect(cell(page, 0, "group_psn_lst_id").locator("option[value=PL-1]")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+
+  await expect(page.locator("#task-mpp-status")).toContainText("ประเภทคน");
   expect(calls).toHaveLength(0);
 });
 

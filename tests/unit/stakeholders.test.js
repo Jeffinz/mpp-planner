@@ -65,6 +65,19 @@ test("the other-person text is required only when the person is OTHR", () => {
   assert.deepEqual(stakeholderMissing([{ ...ROW, group_psn_lst_id: OTHER_PERSON, group_psn_othr: "ครู" }]), []);
 });
 
+// MPP's validator wants a person only when the group has people (its option's cnt > 0).
+test("the person is required when the group's person list is not known to be empty", () => {
+  const noPerson = { ...ROW, group_psn_lst_id: "" };
+  assert.deepEqual(stakeholderMissing([noPerson]), [{ row: 0, column: "group_psn_lst_id" }]);
+  assert.deepEqual(stakeholderMissing([noPerson], { emptyGroups: new Set(["GP-000002"]) }),
+    [{ row: 0, column: "group_psn_lst_id" }]);
+});
+
+test("the person is not required when the group's person list holds no one", () => {
+  const noPerson = { ...ROW, group_psn_lst_id: "" };
+  assert.deepEqual(stakeholderMissing([noPerson], { emptyGroups: new Set(["GP-000001"]) }), []);
+});
+
 test("stakeholderOptions reads a bare or a repeater-named option group", () => {
   const options = [{ value: "H", label: "สูง" }];
   assert.equal(stakeholderOptions({ pwr_inflnc_id: options }, "pwr_inflnc_id"), options);

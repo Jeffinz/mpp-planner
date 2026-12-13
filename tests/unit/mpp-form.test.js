@@ -440,6 +440,13 @@ test("a type 1 mission sends each stakeholder cell under MPP's name and reports 
   assert.match(gap.label, /ระดับการมีส่วนร่วม/);
 });
 
+test("a type 1 mission needs no person for a group whose person list holds no one", () => {
+  const values = stakeholderValues([{ ...STAKEHOLDER_ROW, group_psn_lst_id: "" }]);
+  const { entries, missing } = assembleMission({ type: 1, values, emptyGroups: new Set(["GP-000001"]) });
+  assert.ok(!missing.some((field) => field.name.startsWith("stkhldr")));
+  assert.ok(!entries.some(([name]) => name === "stkhldr[0][group_psn_lst_id]"));
+});
+
 test("assembleEdit sends the stakeholder rows once, with no stale row", () => {
   const { entries } = assembleEdit({
     type: 1,

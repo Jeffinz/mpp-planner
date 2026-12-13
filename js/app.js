@@ -626,6 +626,7 @@ async function saveTask(event) {
     type,
     task: { date, timeStart, timeEnd, project },
     values,
+    emptyGroups: emptyPersonGroups(),
   });
   if (missing.length > 0) {
     blockMppSave(`กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`);
@@ -1274,6 +1275,14 @@ const STAKEHOLDER_CHOICES = [
 let stakeholderFormFields = {}; // the add form's option lists for the table's columns
 const personLists = new Map(); // group id -> its loaded person options
 
+// Groups whose loaded person list holds no one but the "other" option MPP's script always adds.
+// MPP asks for no person in such a group.
+function emptyPersonGroups() {
+  return new Set([...personLists]
+    .filter(([, options]) => options.every((option) => option.value === OTHER_PERSON))
+    .map(([group]) => group));
+}
+
 const stakeholderRowNodes = (table) => [...table.querySelectorAll(".mpp-stakeholder-row")];
 const stakeholderCell = (row, column) => row.querySelector(`[data-column="${column}"]`);
 
@@ -1548,6 +1557,7 @@ async function sendTaskToMpp(taskId, snapshot = null) {
     type: current.type,
     task,
     values: current.values ?? {},
+    emptyGroups: emptyPersonGroups(),
   });
   if (missing.length > 0) {
     await writeTaskMpp(taskId, {

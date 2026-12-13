@@ -60,14 +60,21 @@ const filled = (value) => String(value ?? "").trim() !== "";
 
 /**
  * Lists the cells MPP's validator would refuse: at least one row, every column set, and the
- * other-person text only when the person is "other".
+ * other-person text only when the person is "other". MPP wants a person only when the group
+ * has people, so a group in `emptyGroups` (its loaded list holds no one) needs none; a group
+ * whose list is not known still needs one.
  */
-export function stakeholderMissing(rows) {
+export function stakeholderMissing(rows, { emptyGroups = new Set() } = {}) {
   if (rows.length === 0) return [{ row: 0, column: "group_psn_id" }];
   const missing = [];
+  const neededIn = (row, column) => {
+    if (column === "group_psn_othr") return row.group_psn_lst_id === OTHER_PERSON;
+    if (column === "group_psn_lst_id") return !emptyGroups.has(row.group_psn_id);
+    return true;
+  };
   rows.forEach((row, index) => {
     for (const column of STAKEHOLDER_COLUMNS) {
-      const needed = column === "group_psn_othr" ? row.group_psn_lst_id === OTHER_PERSON : true;
+      const needed = neededIn(row, column);
       if (needed && !filled(row[column])) missing.push({ row: index, column });
     }
   });
