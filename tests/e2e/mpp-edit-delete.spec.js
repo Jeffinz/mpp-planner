@@ -8,6 +8,7 @@ import {
   missionRoutes,
   openTaskModal,
   fillTaskAndMission,
+  taskDocs,
 } from "./helpers.js";
 
 const TYPE_NOTE = "ประเภทภารกิจล็อกแล้วเพราะผูกกับภารกิจใน MPP — เปลี่ยนประเภทได้ด้วยการลบแล้วสร้างใหม่";
@@ -110,3 +111,101 @@ test("an edit that fails on the network keeps the change and needs a check, and 
   expect(calls.creates).toHaveLength(1);
 });
 
+// Adds a delete stub to relay routes; `answer` gives each delete call's answer.
+function withDelete(routes, answer) {
+  const deletes = [];
+  return {
+    deletes,
+    routes: {
+      ...routes,
+      delete: async ({ body }) => {
+        deletes.push(body);
+        return answer(deletes.length);
+      },
+    },
+  };
+}
+
+async function askDelete(page, project) {
+  await reopen(page, project);
+  await page.locator("#btn-delete").click();
+  await expect(page.locator("#confirm-modal")).toBeVisible();
+}
+
+test("deleting a bound task asks with its title and type, deletes in MPP, then in the planner", async ({ page }) => {
+  const { routes } = relayRoutes();
+  const { deletes, routes: all } = withDelete(routes, () => ({ status: "success" }));
+  await stubRelay(page, all);
+  await createTask(page, "งานลบ");
+
+  await askDelete(page, "งานลบ");
+  await expect(page.locator("#confirm-msg")).toHaveText(
+    'ลบ "งานลบ" (สนับสนุน ศอ.บต.) ทั้งใน planner และใน MPP ใช่หรือไม่?',
+  );
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator(".calendar .badge", { hasText: "งานลบ" })).toHaveCount(0);
+  expect(deletes).toEqual([{ type: 4, id: "mpp-1" }]);
+  await expect.poll(async () => (await taskDocs()).length).toBe(0);
+});
+
+test("a delete MPP refuses keeps the task", async ({ page }) => {
+  const { routes } = relayRoutes();
+  const { deletes, routes: all } = withDelete(routes, () => ({ status: 502, body: { error: "mpp request failed" } }));
+  await stubRelay(page, all);
+  await createTask(page, "งานลบไม่ได้");
+
+  await askDelete(page, "งานลบไม่ได้");
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#toast-msg")).toContainText("งานยังอยู่ใน planner");
+  await expect(page.locator("#toast-msg")).toContainText("mpp request failed");
+  expect(deletes).toHaveLength(1);
+  await expect(page.locator(".calendar .badge", { hasText: "งานลบไม่ได้" })).toBeVisible();
+  expect(await taskDocs()).toHaveLength(1);
+});
+
+test("a delete of a mission MPP no longer has still removes the task", async ({ page }) => {
+  const { routes } = relayRoutes();
+  const { deletes, routes: all } = withDelete(routes, () => ({ status: "not_found" }));
+  await stubRelay(page, all);
+  await createTask(page, "งานหายแล้ว");
+
+  await askDelete(page, "งานหายแล้ว");
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator(".calendar .badge", { hasText: "งานหายแล้ว" })).toHaveCount(0);
+  expect(deletes).toHaveLength(1);
+  await expect.poll(async () => (await taskDocs()).length).toBe(0);
+});
+
+test("a needs_check task without an id warns about a possible leftover mission", async ({ page }) => {
+  const { routes } = relayRoutes({ create: () => ({ status: "dup_snd" }) });
+  const { deletes, routes: all } = withDelete(routes, () => ({ status: "success" }));
+  await stubRelay(page, all);
+  await createTask(page, "งานอาจค้าง", "ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+
+  await askDelete(page, "งานอาจค้าง");
+  await expect(page.locator("#confirm-msg")).toContainText("ให้ตรวจใน MPP เอง");
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator(".calendar .badge", { hasText: "งานอาจค้าง" })).toHaveCount(0);
+  expect(deletes).toHaveLength(0);
+});
+
+test("a second click on ยืนยัน sends one delete", async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { routes } = relayRoutes();
+  const { deletes, routes: all } = withDelete(routes, async () => {
+    await gate;
+    return { status: "success" };
+  });
+  await stubRelay(page, all);
+  await createTask(page, "งานกดซ้ำ");
+
+  await askDelete(page, "งานกดซ้ำ");
+  await page.locator("#confirm-ok").dblclick();
+  await expect.poll(() => deletes.length).toBe(1);
+  // While MPP works on the delete, the task's delete button cannot start another one.
+  await expect(page.locator("#btn-delete")).toBeDisabled();
+  release();
+  await expect(page.locator(".calendar .badge", { hasText: "งานกดซ้ำ" })).toHaveCount(0);
+  expect(deletes).toHaveLength(1);
+});

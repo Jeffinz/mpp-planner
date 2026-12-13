@@ -25,7 +25,13 @@ import { createRelayClient } from "./domain/mpp-relay-client.js";
 import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
-import { editValues, effectiveMpp, mppEditStatus, mppSaveAction } from "./domain/mpp-sync.js";
+import {
+  editValues,
+  effectiveMpp,
+  mppDeletePlan,
+  mppEditStatus,
+  mppSaveAction,
+} from "./domain/mpp-sync.js";
 import {
   SLOTS,
   pad,
@@ -660,9 +666,33 @@ async function saveTask(event) {
   showModal("task-modal", false);
 }
 
+// A bound mission is deleted in MPP first; the task goes only once MPP has no such mission,
+// so a refused delete never leaves a mission in MPP that the planner no longer shows.
 async function deleteTask() {
   const id = $("task-id").value;
-  if (!id || !await confirmDialog("คุณต้องการลบงานนี้ใช่หรือไม่?")) return;
+  if (!id) return;
+  const task = state.tasks.find((t) => t.id === id);
+  const stored = task?.mpp ?? null;
+  const typeLabel = MPP_TYPES[stored?.type ?? $("task-mpp-type").value];
+  const plan = mppDeletePlan({ project: task?.project ?? $("task-project").value.trim(), mpp: stored }, typeLabel);
+  if (!await confirmDialog(plan.confirmText)) return;
+  if (plan.mode === "mpp") {
+    $("btn-delete").disabled = true;
+    try {
+      const answer = await relay.deleteMission({ type: stored.type, id: stored.mppId });
+      if (answer?.status !== "success" && answer?.status !== "not_found") {
+        const reason = answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`;
+        toast(`ลบใน MPP ไม่สำเร็จ งานยังอยู่ใน planner: ${reason}`, "error");
+        return;
+      }
+    } catch (err) {
+      console.error(err);
+      toast(`ลบใน MPP ไม่สำเร็จ งานยังอยู่ใน planner: ${err.message}`, "error");
+      return;
+    } finally {
+      $("btn-delete").disabled = false;
+    }
+  }
   await persist(
     () => deleteDoc(doc(db, "tasks", id)),
     "ลบงานเรียบร้อยแล้ว",
