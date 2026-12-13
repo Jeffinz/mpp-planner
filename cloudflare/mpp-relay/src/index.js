@@ -2,7 +2,7 @@
 // ABOUTME: Never logs tokens, credentials or request bodies; errors carry a short code and message.
 import { MppInputError, createMppClient } from "./mpp.js";
 import { createVerifier } from "./auth.js";
-import { MPP_FIELD_SCHEMA, allowedFieldNames } from "../../../js/domain/mpp-form.js";
+import { MPP_FIELD_SCHEMA, allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
 
 const ALLOWED_ORIGINS = new Set(["https://jeffinz.github.io", "http://localhost:4173"]);
 const ALLOWED_METHODS = "GET, POST, OPTIONS";
@@ -63,7 +63,7 @@ function validateEntries(type, entries) {
       return { error: "entries must be an array of [name, value] pairs" };
     }
     const [name, value] = entry;
-    if (!allowed.has(name)) return { error: `field ${name} is not allowed for mission type ${type}` };
+    if (!isAllowedFieldName(type, name)) return { error: `field ${name} is not allowed for mission type ${type}` };
     normalized.push([name, String(value ?? "")]);
   }
   return { entries: normalized };

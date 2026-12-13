@@ -2,7 +2,8 @@
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
 import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseEditForm, textOf } from "./edit-page.js";
-import { allowedFieldNames } from "../../../js/domain/mpp-form.js";
+import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
+import { STAKEHOLDER_COLUMNS, isStakeholderName } from "../../../js/domain/stakeholders.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -366,7 +367,17 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     const sent = new Set();
     const body = new FormData();
     body.append("id", id);
+    // The edit page names its stakeholder cells bare (the repeater renames them on submit);
+    // when the planner sends the table under MPP's submitted names, the bare ones are dropped.
+    const isTableCell = (name) => isStakeholderName(name) && isAllowedFieldName(type, name);
+    const sendsTable = entries.some(([name]) => isTableCell(name));
+    if (sendsTable) for (const column of STAKEHOLDER_COLUMNS) sent.add(column);
     for (const [name, value] of entries) {
+      if (isTableCell(name)) {
+        sent.add(name);
+        body.append(name, String(value ?? ""));
+        continue;
+      }
       if (!form.fieldNames.has(name)) {
         // A schema field MPP's edit page lacks cannot be stored; anything else is refused.
         if (schemaNames.has(name)) continue;

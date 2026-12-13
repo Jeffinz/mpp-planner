@@ -215,6 +215,18 @@ test("every configured type accepts its own fields, repeated checkbox names incl
   }
 });
 
+test("type 1 accepts stakeholder cells; other types and unknown columns are 400", async () => {
+  const cell = [["stkhldr[0][level_pblc_id]", "P4"]];
+  const ok = buildApp();
+  assert.equal((await ok.app(postRequest({ body: { type: 1, entries: cell } }))).status, 200);
+  for (const [type, entries] of [[4, cell], [1, [["stkhldr[0][evil]", "x"]]], [1, [["stkhldr", "x"]]]]) {
+    const { app, calls } = buildApp();
+    const response = await app(postRequest({ body: { type, entries } }));
+    assert.equal(response.status, 400, `type ${type} ${entries[0][0]}`);
+    assert.equal(calls.length, 0);
+  }
+});
+
 test("a non-JSON body is 400, never 500", async () => {
   const { app, calls } = buildApp();
 

@@ -410,6 +410,32 @@ test("editMission fetches the edit page, posts id and entries, and fills the fie
   assert.deepEqual([...body.keys()].slice(0, 3), ["id", "topic", "frwd_dt"]);
 });
 
+test("editMission sends stakeholder cells under MPP's names and drops the page's bare template cells", async () => {
+  const page = readFileSync(new URL("../fixtures/mpp/mission1-edit.html", import.meta.url), "utf8");
+  const { mpp, calls } = signedIn(textResponse(page), jsonResponse({ status: "success" }));
+  const result = await mpp.editMission({
+    type: 1,
+    id: "TEST-1=",
+    entries: [["topic", "ใหม่"], ["stkhldr[0][group_psn_id]", "GP-000001"], ["stkhldr[1][level_pblc_id]", "P2"]],
+  });
+  assert.deepEqual(result, { status: "success" });
+  const body = calls[2].init.body;
+  assert.equal(body.get("stkhldr[0][group_psn_id]"), "GP-000001");
+  assert.equal(body.get("stkhldr[1][level_pblc_id]"), "P2");
+  for (const bare of ["group_psn_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id"]) {
+    assert.equal(body.get(bare), null, bare);
+  }
+  assert.ok(body.get("type_cnflct_id"), "other page fields are still filled in");
+});
+
+test("editMission refuses a stakeholder cell on a type without the table", async () => {
+  const { mpp } = signedIn(textResponse(EDIT_PAGE));
+  await assert.rejects(
+    () => mpp.editMission({ type: 4, id: "TEST-1=", entries: [["stkhldr[0][group_psn_id]", "x"]] }),
+    { code: "field_not_allowed" },
+  );
+});
+
 test("editMission answers not_found without posting when the page has no id", async () => {
   const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
   assert.deepEqual(await mpp.editMission({ type: 4, id: "gone", entries: [] }), { status: "not_found" });

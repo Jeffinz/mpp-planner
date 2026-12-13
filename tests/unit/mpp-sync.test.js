@@ -76,6 +76,14 @@ test("editValues keeps fields only MPP's edit page has and takes schema fields f
   });
 });
 
+test("editValues lets the form own the type 1 stakeholder table, so a removed row stays removed", () => {
+  const stored = {
+    "stkhldr[0][level_pblc_id]": "P1", "stkhldr[1][level_pblc_id]": "P2", "stkhldr[2][level_pblc_id]": "P3", latitude: "6.8",
+  };
+  const form = { "stkhldr[0][level_pblc_id]": "P1", "stkhldr[1][level_pblc_id]": "P3" };
+  assert.deepEqual(editValues(1, stored, form, new Set()), { latitude: "6.8", ...form });
+});
+
 test("editValues marks a shown field the user emptied as cleared", () => {
   // frwd_dt is not a type 4 field, so it is MPP-only there; for type 2 the form owns it.
   const shown = new Set(["frwd_dt", "cmm_id[]"]);
