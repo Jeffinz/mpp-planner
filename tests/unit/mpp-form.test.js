@@ -17,6 +17,7 @@ import {
   assembleDevelopment,
   assembleDevelopmentEdit,
   isAllowedDevelopmentField,
+  fieldsOf,
 } from "../../js/domain/mpp-form.js";
 import { STAKEHOLDER_COLUMNS, stakeholderName, stakeholderValues } from "../../js/domain/stakeholders.js";
 
@@ -563,4 +564,13 @@ test("isAllowedDevelopmentField accepts schema names only", () => {
   assert.equal(isAllowedDevelopmentField("topic"), false);
   assert.equal(isAllowedDevelopmentField("id"), false);
   assert.equal(isAllowedDevelopmentField("pic[]"), false);
+});
+
+test("the course kind answers the shared schema lookups the task form uses", () => {
+  assert.equal(fieldsOf("development"), DEVELOPMENT_FIELD_SCHEMA);
+  assert.deepEqual(autoFieldNames("development"), DEVELOPMENT_AUTO_FIELDS);
+  assert.ok(allowedFieldNames("development").has("agncy"));
+  assert.ok(!allowedFieldNames("development").has("obj_prjct"));
+  assert.equal(isAllowedFieldName("development", "benefit"), true);
+  assert.equal(isAllowedFieldName("development", "obj_prjct"), false);
 });

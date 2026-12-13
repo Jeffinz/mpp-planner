@@ -117,3 +117,23 @@ test("editValues leaves out a stored field the form no longer shows", () => {
   // othr_org shows only for the outside agency type; hiding it is not clearing it.
   assert.deepEqual(editValues(4, { othr_org: "เก่า" }, {}, new Set(["type_org_id"])), {});
 });
+
+test("editValues for a course clears an emptied course field and keeps edit-page-only keys", () => {
+  const stored = { agncy: "สถาบันเก่า", benefit: "ประโยชน์", id: "d1" };
+  const shown = new Set(["agncy", "benefit"]);
+  assert.deepEqual(editValues("development", stored, { agncy: "สถาบันใหม่" }, shown), {
+    id: "d1",
+    benefit: "",
+    agncy: "สถาบันใหม่",
+  });
+});
+
+test("mppDeletePlan names a course with its title and dates", () => {
+  const course = { project: "อบรมทดสอบ", date: "2026-11-03", endDate: "2026-11-05" };
+  const plan = mppDeletePlan({ ...course, mpp: { kind: "development", status: "sent", mppId: "d1" } }, undefined);
+  assert.equal(plan.mode, "mpp");
+  assert.equal(plan.confirmText, 'ลบหลักสูตร "อบรมทดสอบ" (3–5 พ.ย. 2569) ทั้งใน planner และใน MPP ใช่หรือไม่?');
+  const oneDay = mppDeletePlan({ project: "อบรมวันเดียว", date: "2026-11-03", mpp: { kind: "development", status: "error" } });
+  assert.equal(oneDay.mode, "local");
+  assert.equal(oneDay.confirmText, 'ลบหลักสูตร "อบรมวันเดียว" (3 พ.ย. 2569) ใช่หรือไม่?');
+});

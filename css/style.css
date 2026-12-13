@@ -280,6 +280,24 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
 .mpp-error .mpp-dot { background: var(--danger); }
 .mpp-missing .mpp-dot { background: var(--muted); }
 
+/* Multi-day self-development courses: one strip each above the month grid */
+.course-bands { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.course-bands:empty { display: none; }
+.course-band {
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  font-size: 0.85rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 3px dashed var(--accent);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.75rem;
+}
+.course-band.mpp-sent { border-left-color: var(--afternoon); }
+.course-band.mpp-error { border-left-color: var(--danger); }
+.course-band.mpp-missing { border-left-color: var(--muted); }
+
 /* Mobile list */
 .list { display: flex; flex-direction: column; gap: var(--space-sm); }
 .row {

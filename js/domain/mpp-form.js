@@ -178,7 +178,9 @@ export function formatMppDate(iso) {
   return formatThaiInput(value);
 }
 
-function fieldsOf(type) {
+/** The form schema of a mission type (1-6) or of the self-development course (`"development"`). */
+export function fieldsOf(type) {
+  if (type === "development") return DEVELOPMENT_FIELD_SCHEMA;
   return Object.hasOwn(MPP_FIELD_SCHEMA, type) ? MPP_FIELD_SCHEMA[type] : [];
 }
 
@@ -331,6 +333,7 @@ const AUTO_FIELDS = new Set(["yr_bg", "date_work", "time_b", "time_e"]);
 
 /** Field names the task supplies for this mission type. */
 export function autoFieldNames(type) {
+  if (type === "development") return new Set(DEVELOPMENT_AUTO_FIELDS);
   const names = new Set(AUTO_FIELDS);
   if (Object.hasOwn(TITLE_FIELD, type)) names.add(TITLE_FIELD[type]);
   return names;

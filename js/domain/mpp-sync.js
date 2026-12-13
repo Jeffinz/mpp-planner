@@ -2,6 +2,7 @@
 // ABOUTME: Pure domain code; the app wires the answers to Firestore and the relay.
 import { allowedFieldNames, isAllowedFieldName } from "./mpp-form.js";
 import { isStakeholderName, stakeholderRows } from "./stakeholders.js";
+import { courseRangeText } from "./development.js";
 
 // A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
 // and the task is never resent on save.
@@ -64,21 +65,26 @@ export function mppEditStatus(answer) {
   return { status: "needs_check", message: answer?.message || `MPP ตอบกลับสถานะ ${status}` };
 }
 
-/** Says whether a delete also goes to MPP, and the confirmation text naming the task and type. */
+/**
+ * Says whether a delete also goes to MPP, and the confirmation text naming the task and its
+ * type, or for a course its title and dates.
+ */
 export function mppDeletePlan(task, typeLabel) {
   const mpp = task.mpp;
-  const subject = `"${task.project}" (${typeLabel})`;
+  const lead = mpp?.kind === "development"
+    ? `ลบหลักสูตร "${task.project}" (${courseRangeText(task.date, task.endDate ?? task.date)})`
+    : `ลบ "${task.project}" (${typeLabel})`;
   if (mpp?.mppId && AT_MPP.has(mpp.status)) {
-    return { mode: "mpp", confirmText: `ลบ ${subject} ทั้งใน planner และใน MPP ใช่หรือไม่?` };
+    return { mode: "mpp", confirmText: `${lead} ทั้งใน planner และใน MPP ใช่หรือไม่?` };
   }
   if (mpp?.status === "needs_check" || mpp?.status === "sending") {
     return {
       mode: "local",
-      confirmText: `ลบ ${subject} ใน planner ใช่หรือไม่? งานนี้อาจมีภารกิจค้างอยู่ใน MPP ซึ่งลบอัตโนมัติไม่ได้ ให้ตรวจใน MPP เอง`,
+      confirmText: `${lead} ใน planner ใช่หรือไม่? งานนี้อาจมีภารกิจค้างอยู่ใน MPP ซึ่งลบอัตโนมัติไม่ได้ ให้ตรวจใน MPP เอง`,
     };
   }
   if (mpp?.status === "missing") {
-    return { mode: "local", confirmText: `ลบ ${subject} ใน planner ใช่หรือไม่? ไม่พบภารกิจนี้ใน MPP แล้ว` };
+    return { mode: "local", confirmText: `${lead} ใน planner ใช่หรือไม่? ไม่พบภารกิจนี้ใน MPP แล้ว` };
   }
-  return { mode: "local", confirmText: `ลบ ${subject} ใช่หรือไม่?` };
+  return { mode: "local", confirmText: `${lead} ใช่หรือไม่?` };
 }
