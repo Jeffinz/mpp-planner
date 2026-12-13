@@ -55,7 +55,7 @@ test("formOptions gets the form for a type with a bearer token", async () => {
   assert.equal(calls[0].init.headers.authorization, `Bearer ${TOKEN}`);
 });
 
-test("sendMission posts the JSON body and returns the parsed result", async () => {
+test("sendMission posts multipart type and JSON entries and returns the parsed result", async () => {
   const { relay, calls } = client([
     jsonResponse({ status: "success", mppId: "mpp-abc" }, { status: 201 }),
   ]);
@@ -71,8 +71,41 @@ test("sendMission posts the JSON body and returns the parsed result", async () =
   assert.equal(calls[0].url, `${BASE}/missions`);
   assert.equal(calls[0].init.method, "POST");
   assert.equal(calls[0].init.headers.authorization, `Bearer ${TOKEN}`);
-  assert.equal(calls[0].init.headers["content-type"], "application/json");
-  assert.deepEqual(JSON.parse(calls[0].init.body), { type: 4, entries });
+  assert.equal(calls[0].init.headers["content-type"], undefined);
+  const body = calls[0].init.body;
+  assert.ok(body instanceof FormData);
+  assert.deepEqual([...body.keys()], ["type", "entries"]);
+  assert.equal(body.get("type"), "4");
+  assert.equal(body.get("entries"), JSON.stringify(entries));
+});
+
+const photo = (name) => new File([new Uint8Array([1, 2, 3])], name, { type: "image/jpeg" });
+
+test("sendMission with files adds the manifest and then each file as pic[]", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  const files = [photo("a.jpg"), photo("b.jpg")];
+  await relay.sendMission({ type: 4, entries: [["prjct_name", "x"]], files });
+  const body = calls[0].init.body;
+  assert.deepEqual([...body.keys()], ["type", "entries", "manifest", "pic[]", "pic[]"]);
+  assert.deepEqual(JSON.parse(body.get("manifest")), [
+    { field: "pic[]", name: "a.jpg", type: "image/jpeg", size: 3 },
+    { field: "pic[]", name: "b.jpg", type: "image/jpeg", size: 3 },
+  ]);
+  assert.deepEqual(body.getAll("pic[]").map((file) => file.name), ["a.jpg", "b.jpg"]);
+});
+
+test("editMission with files sends id before the entries, manifest and pic[] parts", async () => {
+  const { relay, calls } = client([jsonResponse({ status: "success" })]);
+  await relay.editMission({ type: 4, id: "mpp-1", entries: [], files: [photo("a.jpg")] });
+  assert.deepEqual([...calls[0].init.body.keys()], ["type", "id", "entries", "manifest", "pic[]"]);
+});
+
+test("a 409 from the relay rejects with attachment_exists and its status", async () => {
+  const { relay } = client([jsonResponse({ error: "attachment_exists" }, { status: 409 })]);
+  await assert.rejects(
+    () => relay.editMission({ type: 4, id: "mpp-1", entries: [], files: [photo("a.jpg")] }),
+    (error) => error.status === 409 && error.message === "attachment_exists",
+  );
 });
 
 test("a relay error body becomes the thrown message plus status", async () => {
