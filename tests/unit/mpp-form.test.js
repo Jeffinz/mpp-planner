@@ -456,4 +456,5 @@ test("isAllowedFieldName lets only type 1 submit stakeholder cells", () => {
   assert.ok(!isAllowedFieldName(4, "stkhldr[0][level_pblc_id]"));
   assert.ok(!isAllowedFieldName(1, "stkhldr[0][evil]"));
   assert.ok(!isAllowedFieldName(1, "stkhldr"));
+  assert.ok(isAllowedFieldName(1, "stkhldr[100][level_pblc_id]"));
 });

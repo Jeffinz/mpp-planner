@@ -25,9 +25,15 @@ test("stakeholderName writes MPP's repeater name from a 0-based row", () => {
 
 test("isStakeholderName accepts only the table's own columns", () => {
   for (const column of STAKEHOLDER_COLUMNS) assert.ok(isStakeholderName(`stkhldr[1][${column}]`), column);
-  for (const bad of ["stkhldr", "stkhldr[0][evil]", "stkhldr[x][group_psn_id]", "stkhldr[100][group_psn_id]", "group_psn_id"]) {
+  for (const bad of ["stkhldr", "stkhldr[0][evil]", "stkhldr[x][group_psn_id]", "stkhldr[][group_psn_id]", "group_psn_id"]) {
     assert.ok(!isStakeholderName(bad), bad);
   }
+});
+
+// The form has no row cap, so a long table must not lose its later rows.
+test("a row index of any length is a stakeholder cell", () => {
+  assert.ok(isStakeholderName("stkhldr[100][group_psn_id]"));
+  assert.deepEqual(stakeholderRows({ "stkhldr[100][level_pblc_id]": "P2" }), [{ level_pblc_id: "P2" }]);
 });
 
 test("rows and flat values round-trip", () => {

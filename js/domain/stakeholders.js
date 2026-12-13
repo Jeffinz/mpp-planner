@@ -20,7 +20,7 @@ export const STAKEHOLDER_COLUMN_LABELS = {
   level_pblc_id: "ระดับการมีส่วนร่วมในโครงการ",
 };
 
-const NAME_RE = new RegExp(`^stkhldr\\[(\\d{1,2})\\]\\[(${STAKEHOLDER_COLUMNS.join("|")})\\]$`);
+const NAME_RE = new RegExp(`^stkhldr\\[(\\d+)\\]\\[(${STAKEHOLDER_COLUMNS.join("|")})\\]$`);
 
 /** The flat field name MPP expects for one cell of the table. */
 export function stakeholderName(row, column) {
