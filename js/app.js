@@ -25,6 +25,7 @@ import { createRelayClient } from "./domain/mpp-relay-client.js";
 import { MPP_FIELD_SCHEMA, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
+import { effectiveMpp } from "./domain/mpp-sync.js";
 import {
   SLOTS,
   pad,
@@ -813,12 +814,6 @@ const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
 
 let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
 const mppFieldControls = new Map(); // field name -> its live control in the open modal
-
-// A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
-// and the task is never resent on save.
-function effectiveMpp(mpp) {
-  return mpp.status === "sending" ? { ...mpp, status: "needs_check" } : mpp;
-}
 
 function mppStatusText(mpp) {
   if (!mpp) return "";

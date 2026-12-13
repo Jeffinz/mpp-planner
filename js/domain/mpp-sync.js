@@ -1,0 +1,51 @@
+// ABOUTME: Decides how a planner save or delete reaches MPP: create, edit, or planner only.
+// ABOUTME: Pure domain code; the app wires the answers to Firestore and the relay.
+
+// A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
+// and the task is never resent on save.
+export function effectiveMpp(mpp) {
+  return mpp.status === "sending" ? { ...mpp, status: "needs_check" } : mpp;
+}
+
+const AT_MPP = new Set(["sent", "needs_check", "sending"]);
+
+/**
+ * Chooses what a save does at MPP. A task never sent, or whose create failed, is created;
+ * a task bound to an MPP id is edited there; anything else (sent without an id, or its
+ * mission gone from MPP) changes in the planner only, so it is never created twice.
+ */
+export function mppSaveAction(mpp) {
+  if (!mpp || mpp.status === "error") return "create";
+  if (AT_MPP.has(mpp.status) && mpp.mppId) return "edit";
+  return "local";
+}
+
+/**
+ * Maps the relay's answer to an edit onto the task's MPP status. The mission still exists
+ * whatever went wrong, so an edit never ends in "error".
+ */
+export function mppEditStatus(answer) {
+  const status = answer?.status;
+  if (status === "success") return { status: "sent" };
+  if (status === "not_found") return { status: "missing" };
+  return { status: "needs_check", message: answer?.message || `MPP ตอบกลับสถานะ ${status}` };
+}
+
+/** Says whether a delete also goes to MPP, and the confirmation text naming the task and type. */
+export function mppDeletePlan(task, typeLabel) {
+  const mpp = task.mpp;
+  const subject = `"${task.project}" (${typeLabel})`;
+  if (mpp?.mppId && AT_MPP.has(mpp.status)) {
+    return { mode: "mpp", confirmText: `ลบ ${subject} ทั้งใน planner และใน MPP ใช่หรือไม่?` };
+  }
+  if (mpp?.status === "needs_check" || mpp?.status === "sending") {
+    return {
+      mode: "local",
+      confirmText: `ลบ ${subject} ใน planner ใช่หรือไม่? งานนี้อาจมีภารกิจค้างอยู่ใน MPP ซึ่งลบอัตโนมัติไม่ได้ ให้ตรวจใน MPP เอง`,
+    };
+  }
+  if (mpp?.status === "missing") {
+    return { mode: "local", confirmText: `ลบ ${subject} ใน planner ใช่หรือไม่? ไม่พบภารกิจนี้ใน MPP แล้ว` };
+  }
+  return { mode: "local", confirmText: `ลบ ${subject} ใช่หรือไม่?` };
+}

@@ -1,0 +1,69 @@
+// ABOUTME: Tests the planner's MPP sync decisions: create, edit or local save, edit results, deletes.
+// ABOUTME: Pure domain tests for node --test; no DOM, no network.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { effectiveMpp, mppDeletePlan, mppEditStatus, mppSaveAction } from "../../js/domain/mpp-sync.js";
+
+test("effectiveMpp reads a stuck sending status as needs_check", () => {
+  assert.deepEqual(effectiveMpp({ status: "sending", mppId: "x" }), { status: "needs_check", mppId: "x" });
+  const sent = { status: "sent" };
+  assert.equal(effectiveMpp(sent), sent);
+});
+
+test("mppSaveAction routes by status and mppId", () => {
+  assert.equal(mppSaveAction(null), "create");
+  assert.equal(mppSaveAction({ status: "error" }), "create");
+  assert.equal(mppSaveAction({ status: "sent", mppId: "x" }), "edit");
+  assert.equal(mppSaveAction({ status: "needs_check", mppId: "x" }), "edit");
+  assert.equal(mppSaveAction({ status: "sending", mppId: "x" }), "edit");
+  assert.equal(mppSaveAction({ status: "sent" }), "local");
+  assert.equal(mppSaveAction({ status: "needs_check" }), "local");
+  assert.equal(mppSaveAction({ status: "missing", mppId: "x" }), "local");
+});
+
+test("mppEditStatus never answers error", () => {
+  assert.deepEqual(mppEditStatus({ status: "success" }), { status: "sent" });
+  assert.deepEqual(mppEditStatus({ status: "not_found" }), { status: "missing" });
+  assert.equal(mppEditStatus({ status: "time_out" }).status, "needs_check");
+  assert.equal(mppEditStatus(undefined).status, "needs_check");
+});
+
+test("mppEditStatus keeps MPP's message, else names the status", () => {
+  assert.deepEqual(mppEditStatus({ status: "network", message: "mpp request failed" }),
+    { status: "needs_check", message: "mpp request failed" });
+  assert.deepEqual(mppEditStatus({ status: "duplc" }), { status: "needs_check", message: "MPP ตอบกลับสถานะ duplc" });
+});
+
+const LABEL = "สนับสนุน ศอ.บต.";
+
+test("a bound task is deleted in MPP and the planner", () => {
+  const plan = mppDeletePlan({ project: "งานลบ", mpp: { status: "sent", mppId: "m1" } }, LABEL);
+  assert.deepEqual(plan, {
+    mode: "mpp",
+    confirmText: `ลบ "งานลบ" (${LABEL}) ทั้งใน planner และใน MPP ใช่หรือไม่?`,
+  });
+});
+
+test("a task that may be in MPP without an id warns about a leftover mission", () => {
+  for (const status of ["needs_check", "sending"]) {
+    const plan = mppDeletePlan({ project: "งานค้าง", mpp: { status } }, LABEL);
+    assert.equal(plan.mode, "local");
+    assert.equal(plan.confirmText,
+      `ลบ "งานค้าง" (${LABEL}) ใน planner ใช่หรือไม่? งานนี้อาจมีภารกิจค้างอยู่ใน MPP ซึ่งลบอัตโนมัติไม่ได้ ให้ตรวจใน MPP เอง`);
+  }
+});
+
+test("a missing mission is deleted in the planner only", () => {
+  const plan = mppDeletePlan({ project: "งานหาย", mpp: { status: "missing", mppId: "m1" } }, LABEL);
+  assert.deepEqual(plan, {
+    mode: "local",
+    confirmText: `ลบ "งานหาย" (${LABEL}) ใน planner ใช่หรือไม่? ไม่พบภารกิจนี้ใน MPP แล้ว`,
+  });
+});
+
+test("any other task is a plain local delete", () => {
+  for (const mpp of [undefined, { status: "error" }, { status: "sent" }]) {
+    const plan = mppDeletePlan({ project: "งาน", mpp }, LABEL);
+    assert.deepEqual(plan, { mode: "local", confirmText: `ลบ "งาน" (${LABEL}) ใช่หรือไม่?` });
+  }
+});
