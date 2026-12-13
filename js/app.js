@@ -649,12 +649,17 @@ async function saveTask(event) {
     project,
     mpp,
   });
-  if (sending) $("task-save").disabled = true;
+  // The type stays put while MPP works; writeTaskMpp sets the lock again from the answer.
+  if (sending) {
+    $("task-save").disabled = true;
+    $("task-mpp-type").disabled = true;
+  }
   try {
     await setDoc(doc(db, "tasks", id), data);
   } catch (err) {
     console.error(err);
     $("task-save").disabled = false;
+    lockMppType(Boolean(stored?.mppId));
     toast("บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง", "error");
     return;
   }
@@ -1304,14 +1309,17 @@ function readMppValues() {
   return values;
 }
 
+// An MPP id belongs to one mission type's list, so a bound task cannot change type.
+function lockMppType(bound) {
+  $("task-mpp-type").disabled = bound;
+  $("task-mpp-type-note").hidden = !bound;
+}
+
 function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
-  // An MPP id belongs to one mission type's list, so a bound task cannot change type.
-  const bound = Boolean(stored?.mppId);
-  $("task-mpp-type").disabled = bound;
-  $("task-mpp-type-note").hidden = !bound;
+  lockMppType(Boolean(stored?.mppId));
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
@@ -1343,7 +1351,11 @@ async function writeTaskMpp(taskId, mpp) {
     console.error(err);
     toast("บันทึกสถานะ MPP ไม่สำเร็จ", "error");
   }
-  if ($("task-modal").open && $("task-id").value === taskId) showMppStatus(mpp);
+  if ($("task-modal").open && $("task-id").value === taskId) {
+    showMppStatus(mpp);
+    // A create that bound an id locks the type for the next save from this still-open modal.
+    lockMppType(Boolean(mpp.mppId));
+  }
 }
 
 // The only place a mission is sent. `snapshot` is the doc just saved, which Firestore's

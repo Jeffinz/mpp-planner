@@ -64,6 +64,40 @@ test("the type picker is locked for a task bound to an MPP id", async ({ page })
   await expect(page.locator("#task-mpp-type-note")).toBeHidden();
 });
 
+test("the type picker locks during a send and stays locked once the create binds an id", async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { calls, routes } = relayRoutes({
+    create: async () => {
+      await gate;
+      return { status: "success", mppId: "mpp-1" };
+    },
+  });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานล็อกหลังสร้าง");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.creates.length).toBe(1);
+  await expect(page.locator("#task-mpp-type")).toBeDisabled();
+
+  release();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  // The modal stays open, so a second save must stay on the mission's own type.
+  await expect(page.locator("#task-mpp-type")).toBeDisabled();
+  await expect(page.locator("#task-mpp-type-note")).toBeVisible();
+});
+
+test("the type picker opens again when a create fails", async ({ page }) => {
+  const { routes } = relayRoutes({ create: () => ({ status: "error", message: "MPP ปฏิเสธ" }) });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานสร้างไม่ผ่าน");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ปฏิเสธ");
+  await expect(page.locator("#task-mpp-type")).toBeEnabled();
+  await expect(page.locator("#task-mpp-type-note")).toBeHidden();
+});
+
 test("a round-1 task sent without an id keeps its type picker and edits locally", async ({ page }) => {
   const { calls, routes } = relayRoutes({ create: () => ({ status: "success" }) });
   await stubRelay(page, routes);
