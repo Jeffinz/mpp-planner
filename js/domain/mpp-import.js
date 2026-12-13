@@ -53,6 +53,16 @@ function courseFields(record, values) {
   return fields;
 }
 
+/** The newest `mpp.lastImportedAt` among tasks (ISO instants compare as text), or null when none was imported. */
+export function lastImportedAt(tasks) {
+  let newest = null;
+  for (const task of tasks) {
+    const at = task.mpp?.lastImportedAt;
+    if (at && (newest === null || at > newest)) newest = at;
+  }
+  return newest;
+}
+
 function isMissionTask(task) {
   return Boolean(task.mpp) && (task.mpp.kind === undefined || task.mpp.kind === "mission");
 }
