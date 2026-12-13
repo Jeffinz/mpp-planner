@@ -172,7 +172,8 @@ function uploadOf(rules, read, { refusal = null } = {}) {
   }
   const declared = manifest.reduce((sum, item) => sum + item.size, 0);
   if (read.restLength > declared + UPLOAD_OVERHEAD) return { status: 413, error: "upload larger than declared" };
-  return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength } };
+  const named = [...new Set(manifest.map((item) => item.field))];
+  return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength, fields: named } };
 }
 
 // The message for files on an edit of a type whose edit upload is unproven.

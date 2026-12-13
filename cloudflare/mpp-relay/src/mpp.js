@@ -10,6 +10,7 @@ import {
   titleField,
 } from "../../../js/domain/mpp-form.js";
 import { listedCourseDate } from "../../../js/domain/development.js";
+import { developmentAttachmentsFrom, developmentFileRules } from "../../../js/domain/mpp-files.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 import { fixedLengthBody, spliceMultipart } from "./multipart.js";
 import { findHolidayId, holidayListYear } from "../../../js/domain/mpp-holidays.js";
@@ -734,8 +735,14 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
       { schemaNames: DEVELOPMENT_FIELD_NAMES, isTableCell: () => false }, page.form, id, entries,
     );
     if (upload) {
+      // MPP's edit loses or swaps a file it already holds, so only a kind it lacks may be added.
       const existing = courseFiles(page.html);
-      if (existing.length > 0) throw new MppInputError("attachment_exists", "attachment_exists", { attachments: existing });
+      const held = new Set(developmentAttachmentsFrom(existing).map((file) => file.kind));
+      const uploaded = (upload.fields ?? developmentFileRules().map((rule) => rule.field))
+        .map((field) => developmentFileRules().find((rule) => rule.field === field)?.kind);
+      if (uploaded.some((kind) => held.has(kind))) {
+        throw new MppInputError("attachment_exists", "attachment_exists", { attachments: existing });
+      }
     }
     const { body, headers } = formBody(pairs, upload);
     const response = await request("edit post", "/api/devlp/devslf_edit", {

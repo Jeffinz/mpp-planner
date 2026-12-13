@@ -880,7 +880,7 @@ async function courseUploadOf(files) {
     headers: { "content-type": encoded.headers.get("content-type"), "content-length": String(bytes.byteLength) },
   });
   const { boundary, rest, restLength } = await readLeadingFields(request);
-  return { boundary, rest, restLength };
+  return { boundary, rest, restLength, fields: files.map(({ field }) => field) };
 }
 const CERT = () => ({ field: "file_cert", file: new File([new Uint8Array([37, 80, 68, 70])], "ใบรับรอง.pdf", { type: "application/pdf" }) });
 const PIC = () => ({ field: "file_pic", file: new File([new Uint8Array([137, 80, 78, 71])], "รูป.png", { type: "image/png" }) });
@@ -1002,6 +1002,19 @@ test("editDevelopment with files refuses a course that already shows a file, bef
   await assert.rejects(
     async () => withCert.mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([CERT()]) }),
     (error) => error.attachments.includes(`${BASE}/files/devslf_cert/DS-TEST.pdf`),
+  );
+});
+
+test("editDevelopment adds a file of a kind the course lacks, and still refuses a kind it holds", async () => {
+  const { mpp, calls } = signedIn(textResponse(COURSE_EDIT_WITH_CERT.replace("/files/devslf_pic/DS-TEST.jpg?tm=20:03", "/imgs/no-img.png")),
+    jsonResponse({ status: "success" }), textResponse(COURSE_EDIT_WITH_CERT));
+  const result = await mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([PIC()]) });
+  assert.equal(result.status, "success");
+  assert.equal([...(await postedForm(calls[2])).keys()].at(-1), "file_pic");
+  const both = signedIn(textResponse(COURSE_EDIT_WITH_CERT));
+  await assert.rejects(
+    async () => both.mpp.editDevelopment({ id: "TEST-DEV1=", entries: [], upload: await courseUploadOf([CERT(), PIC()]) }),
+    { code: "attachment_exists" },
   );
 });
 
