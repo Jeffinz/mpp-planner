@@ -260,8 +260,8 @@ function requestBody(request) {
 }
 
 // Stubs every request to the relay Worker, so e2e runs never reach the live MPP.
-// `routes` may hold `form`, `reference`, `missions`, `edit`, `delete`, `holidays`, `holidayDelete`, `development`,
-// `developmentEdit`, `developmentDelete` and `developmentForm` handlers; each
+// `routes` may hold `form`, `reference`, `missions`, `missionList`, `missionDetail`, `edit`, `delete`, `holidays`,
+// `holidayDelete`, `development`, `developmentList`, `developmentEdit`, `developmentDelete` and `developmentForm` handlers; each
 // receives {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.
 export async function stubRelay(page, routes = {}) {
   await page.route(`${RELAY_URL}/**`, async (route) => {
@@ -292,11 +292,14 @@ export async function stubRelay(page, routes = {}) {
 
 function relayRoute(routes, pathname) {
   if (pathname === "/missions") return routes.missions;
+  if (pathname === "/missions/list") return routes.missionList;
+  if (pathname === "/missions/detail") return routes.missionDetail;
   if (pathname === "/missions/edit") return routes.edit;
   if (pathname === "/missions/delete") return routes.delete;
   if (pathname === "/holidays") return routes.holidays;
   if (pathname === "/holidays/delete") return routes.holidayDelete;
   if (pathname === "/development") return routes.development;
+  if (pathname === "/development/list") return routes.developmentList;
   if (pathname === "/development/edit") return routes.developmentEdit;
   if (pathname === "/development/delete") return routes.developmentDelete;
   if (pathname === "/development/form") return routes.developmentForm;

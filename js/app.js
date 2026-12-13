@@ -34,8 +34,9 @@ import {
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
-import { bangkokToday, bangkokYearMonth } from "./domain/bangkok-time.js";
-import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
+import { bangkokToday, bangkokYearMonth, fiscalYearBE } from "./domain/bangkok-time.js";
+import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
+import { collectMppHolidays, collectMppRecords, planImport } from "./domain/mpp-import.js";
 import {
   EDIT_FILE_TYPES,
   attachmentsFrom,
@@ -308,15 +309,22 @@ function mppDevelopmentNode(entry) {
   );
 }
 
+// Why the day rules would refuse this task today: an import may land a task on a holiday. A
+// course of several days is a band and takes no slot, so it has none.
+function conflictReason(task) {
+  return task.endDate ? null : addBlockReason(task.date, task.slot, task.id);
+}
+
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
+  const conflict = conflictReason(task);
   return el(
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}`,
-      title: task.project,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      title: conflict ?? task.project,
       onclick: () => openTaskModal(task.id),
     },
     el("span", { class: "time" }, thaiTimeRange(task)),
@@ -412,11 +420,13 @@ function renderList() {
 function listRow(iso, task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
+  const conflict = conflictReason(task);
   return el(
     "button",
     {
       type: "button",
-      class: `row ${slot.cls}${marker ? ` ${marker}` : ""}`,
+      class: `row ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      title: conflict,
       onclick: () => openTaskModal(task.id),
     },
     el(
@@ -984,8 +994,82 @@ const relay = createRelayClient({
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
 
+const SYNC_YEARS_SHOWN = 4;
+
+// The current fiscal year (Buddhist era, Bangkok's calendar) and the ones before it, newest first.
+function fillSyncYears() {
+  const current = fiscalYearBE(bangkokToday());
+  $("sync-year").replaceChildren(
+    ...Array.from({ length: SYNC_YEARS_SHOWN }, (_, back) => el("option", { value: current - back }, String(current - back))),
+  );
+}
+
 function openSettings() {
+  fillSyncYears();
   showModal("settings-modal", true);
+}
+
+// ---------- MPP import ----------
+
+function importProgressText({ type, done, total }) {
+  const what = type === "development" ? "หลักสูตรพัฒนาตนเอง" : `ประเภท ${type}`;
+  return `กำลังอ่าน MPP ${what}: ${done}/${total}`;
+}
+
+function importSummaryText(plan, holidayPlan) {
+  const { found, updated, created, missing, needsCheck, skipped } = plan.summary;
+  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · หาย ${missing} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
+}
+
+// Writes the planned tasks and holidays in batches of 500, the most Firestore takes at once.
+// A batch is all-or-nothing, so `onCommitted` tells the caller how many writes are safe if a later batch fails.
+async function writeImport(plan, holidayPlan, onCommitted) {
+  const writes = [
+    ...plan.writes.map(({ id, data }) => {
+      const taskId = id ?? doc(collection(db, "tasks")).id;
+      return (batch) => batch.set(doc(db, "tasks", taskId), { ...data, id: taskId });
+    }),
+    ...holidayPlan.writes.map(({ iso, data }) => (batch) => batch.set(doc(db, "holidays", iso), data)),
+  ];
+  for (const group of chunk(writes, 500)) {
+    const batch = writeBatch(db);
+    group.forEach((write) => write(batch));
+    await batch.commit();
+    onCommitted(group.length);
+  }
+}
+
+// Every MPP read finishes before the first Firestore write, so a failed read leaves the planner as it was.
+async function runImport() {
+  const beYear = Number($("sync-year").value);
+  const button = $("sync-import");
+  const progress = $("sync-progress");
+  const summary = $("sync-summary");
+  button.disabled = true;
+  summary.textContent = "";
+  let written = 0;
+  let total = 0;
+  try {
+    const records = await collectMppRecords({
+      relay,
+      beYear,
+      onProgress: (step) => { progress.textContent = importProgressText(step); },
+    });
+    const rows = await collectMppHolidays({ relay, beYear });
+    const plan = planImport({ tasks: state.tasks, records, beYear, now: new Date().toISOString() });
+    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear });
+    total = plan.writes.length + holidayPlan.writes.length;
+    await writeImport(plan, holidayPlan, (count) => { written += count; });
+    summary.textContent = importSummaryText(plan, holidayPlan);
+  } catch (err) {
+    console.error(err);
+    summary.textContent = written === 0
+      ? `นำเข้าไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
+      : `นำเข้าไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ นำเข้าอีกครั้งเพื่อทำต่อ: ${err.message}`;
+  } finally {
+    progress.textContent = "";
+    button.disabled = false;
+  }
 }
 
 // ---------- MPP send ----------
@@ -1949,6 +2033,7 @@ function bindEvents() {
   );
 
   $("btn-settings").addEventListener("click", openSettings);
+  $("sync-import").addEventListener("click", runImport);
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
