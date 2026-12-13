@@ -26,3 +26,16 @@ export function courseRangeText(start, end) {
   if (from.month !== to.month) return `${from.day} ${from.month} – ${to.day} ${to.month} ${to.year}`;
   return `${from.day}–${to.day} ${to.month} ${to.year}`;
 }
+
+/**
+ * For a course's start date as MPP's form writes it ("24/11/2569"), a test of whether the date
+ * text MPP's list prints ("24 พ.ย. 2569", maybe with a zero before a one-digit day, maybe
+ * followed by an end date) starts on it; null when the start date is unreadable.
+ */
+export function listedCourseDate(mppDate) {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(mppDate ?? "").trim());
+  const month = match ? MONTHS_SHORT[Number(match[2]) - 1] : undefined;
+  if (!month) return null;
+  const starts = new RegExp(`^${Number(match[1])} ${month.replaceAll(".", "\\.")} ${match[3]}`);
+  return (text) => starts.test(String(text ?? "").trim().replace(/^0+(\d)/, "$1"));
+}

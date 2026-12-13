@@ -2,7 +2,7 @@
 // ABOUTME: Pure domain checks for node --test; no DOM.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { courseBandsIn, courseRangeText } from "../../js/domain/development.js";
+import { courseBandsIn, courseRangeText, listedCourseDate } from "../../js/domain/development.js";
 
 const course = (id, date, endDate) => ({
   id, date, ...(endDate ? { endDate } : {}), slot: "FULL_DAY", timeStart: "08:30", timeEnd: "16:30",
@@ -32,4 +32,22 @@ test("courseRangeText names one month once, two months twice, two years in full"
   assert.equal(courseRangeText("2026-11-30", "2026-12-02"), "30 พ.ย. – 2 ธ.ค. 2569");
   assert.equal(courseRangeText("2026-12-30", "2027-01-02"), "30 ธ.ค. 2569 – 2 ม.ค. 2570");
   assert.equal(courseRangeText("2026-11-10", "2026-11-10"), "10 พ.ย. 2569");
+});
+
+test("listedCourseDate matches the date MPP's list prints for a course's start", () => {
+  const listed = listedCourseDate("24/11/2569");
+  assert.equal(listed("24 พ.ย. 2569"), true);
+  assert.equal(listed("25 พ.ย. 2569"), false);
+  assert.equal(listed("4 พ.ย. 2569"), false);
+  assert.equal(listed("24 พ.ย. 2569 - 26 พ.ย. 2569"), true);
+  // A one-digit day may print with or without its zero.
+  assert.equal(listedCourseDate("05/11/2569")("5 พ.ย. 2569"), true);
+  assert.equal(listedCourseDate("05/11/2569")("05 พ.ย. 2569"), true);
+  assert.equal(listedCourseDate("5/11/2569")("15 พ.ย. 2569"), false);
+});
+
+test("listedCourseDate has nothing to match for an unreadable date", () => {
+  assert.equal(listedCourseDate(""), null);
+  assert.equal(listedCourseDate(undefined), null);
+  assert.equal(listedCourseDate("2026-11-24"), null);
 });

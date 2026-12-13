@@ -827,3 +827,174 @@ test("an MPP failure while adding a holiday is a 502", async () => {
   const { app } = buildApp({ overrides: { async addHoliday() { throw new Error("MPP holiday add failed: HTTP 500"); } } });
   assert.equal((await app(jsonPost("/holidays", { date: "2026-11-11" }))).status, 502);
 });
+
+// Self-development routes: the same gate as the mission routes, with MPP's own file part names.
+const COURSE_ENTRIES = [["dev_name", "อบรมทดสอบ"], ["start_date", "24/11/2569"], ["end_date", "26/11/2569"]];
+const courseFile = (field, name, type, size = 3) => new File([new Uint8Array(size)], name, { type });
+const courseRequest = async ({ path = "/development", body = {}, files = [], manifest, token = GOOD_TOKEN } = {}) => {
+  const form = new FormData();
+  if (body.id !== undefined) form.append("id", body.id);
+  if (body.entries !== undefined) form.append("entries", JSON.stringify(body.entries));
+  const listed = manifest ?? files.map(({ field, file }) => ({ field, name: file.name, type: file.type, size: file.size }));
+  if (listed.length > 0) form.append("manifest", JSON.stringify(listed));
+  for (const { field, file } of files) form.append(field, file);
+  const encoded = new Response(form);
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  const headers = {
+    "content-type": encoded.headers.get("content-type"),
+    "content-length": String(bytes.byteLength),
+    origin: ALLOWED_ORIGIN,
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`${URL_ROOT}${path}`, { method: "POST", headers, body: bytes });
+};
+const certPdf = () => ({ field: "file_cert", file: courseFile("file_cert", "c.pdf", "application/pdf") });
+const picPng = () => ({ field: "file_pic", file: courseFile("file_pic", "p.png", "image/png") });
+
+function courseApp(overrides = {}) {
+  const received = [];
+  const { app, calls } = buildApp({
+    overrides: {
+      async createDevelopment(args) {
+        received.push({ name: "create", ...args, rest: args.upload ? await restText(args.upload) : null });
+        return { status: "success", mppId: "TEST-DEV1=" };
+      },
+      async editDevelopment(args) {
+        received.push({ name: "edit", ...args, rest: args.upload ? await restText(args.upload) : null });
+        return { status: "success" };
+      },
+      async deleteDevelopment(args) {
+        received.push({ name: "delete", ...args });
+        return args.id === "gone" ? { status: "not_found" } : { status: "success" };
+      },
+      async listDevelopment(args) {
+        received.push({ name: "list", ...args });
+        return { count: 0, rows: [] };
+      },
+      async developmentForm(args) {
+        received.push({ name: "form", ...args });
+        return args.id === "gone" ? { status: "not_found" } : { status: "success", fields: {}, values: {}, attachments: [] };
+      },
+      ...overrides,
+    },
+  });
+  return { app, calls, received };
+}
+
+test("POST /development hands MPP the entries and the untouched file_cert and file_pic parts", async () => {
+  const { app, received } = courseApp();
+  const response = await app(await courseRequest({ body: { entries: COURSE_ENTRIES }, files: [certPdf(), picPng()] }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "success", mppId: "TEST-DEV1=" });
+  assert.deepEqual(received[0].entries, COURSE_ENTRIES);
+  assert.match(received[0].rest, /name="file_cert"; filename="c.pdf"/);
+  assert.match(received[0].rest, /name="file_pic"; filename="p.png"/);
+});
+
+test("POST /development without files passes no upload", async () => {
+  const { app, received } = courseApp();
+  assert.equal((await app(await courseRequest({ body: { entries: COURSE_ENTRIES } }))).status, 200);
+  assert.equal(received[0].upload, null);
+});
+
+test("POST /development refuses bad entries and bad files with 400 before MPP", async () => {
+  const { app, received } = courseApp();
+  const cases = [
+    [{ body: {} }, /entries is required/],
+    [{ body: { entries: [["topic", "x"]] } }, /field topic is not allowed for a course/],
+    [{ body: { entries: [["pic[]", "x"]] } }, /not allowed/],
+    [{ body: { entries: COURSE_ENTRIES }, files: [{ field: "pic[]", file: courseFile("pic[]", "p.png", "image/png") }] }, /file_cert or file_pic/],
+    [{ body: { entries: COURSE_ENTRIES }, files: [{ field: "file_cert", file: courseFile("file_cert", "c.png", "image/png") }] }, /ไม่ใช่ชนิดที่ MPP รับ \(application\/pdf\)/],
+    [{ body: { entries: COURSE_ENTRIES }, files: [{ field: "file_pic", file: courseFile("file_pic", "p.gif", "image/gif") }] }, /ไม่ใช่ชนิดที่ MPP รับ \(image\/jpeg,image\/png\)/],
+    [{ body: { entries: COURSE_ENTRIES }, files: [certPdf(), { field: "file_cert", file: courseFile("file_cert", "d.pdf", "application/pdf") }] }, /ไม่เกิน 1 ไฟล์/],
+    [{ body: { entries: COURSE_ENTRIES }, files: [{ field: "file_pic", file: courseFile("file_pic", "big.png", "image/png", 10 * 1024 * 1024 + 1) }] }, /ใหญ่เกิน 10MB/],
+  ];
+  for (const [input, message] of cases) {
+    const response = await app(await courseRequest(input));
+    assert.equal(response.status, 400, String(message));
+    assert.match((await response.json()).error, message);
+  }
+  assert.deepEqual(received, []);
+});
+
+test("POST /development/edit passes id, entries and an upload, and a course with files is 409", async () => {
+  const ok = courseApp();
+  const response = await ok.app(await courseRequest({
+    path: "/development/edit", body: { id: "TEST-DEV1=", entries: [["benefit", "ใหม่"]] }, files: [picPng()],
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(ok.received[0].id, "TEST-DEV1=");
+  assert.deepEqual(ok.received[0].entries, [["benefit", "ใหม่"]]);
+  assert.match(ok.received[0].rest, /name="file_pic"/);
+
+  const urls = ["https://mpp.example.test/files/devslf_pic/a.jpg"];
+  const conflict = courseApp({
+    async editDevelopment() {
+      throw new MppInputError("attachment_exists", "attachment_exists", { attachments: urls });
+    },
+  });
+  const refused = await conflict.app(await courseRequest({
+    path: "/development/edit", body: { id: "TEST-DEV1=", entries: [] }, files: [picPng()],
+  }));
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: "attachment_exists", attachments: urls });
+
+  const lacking = courseApp({
+    async editDevelopment() {
+      throw new MppInputError("field_not_allowed", "field x is not on the MPP edit form");
+    },
+  });
+  const bad = await lacking.app(await courseRequest({ path: "/development/edit", body: { id: "a", entries: [["x", "1"]] } }));
+  assert.equal(bad.status, 400);
+});
+
+test("POST /development/edit refuses a missing id or malformed entries before MPP", async () => {
+  const { app, received } = courseApp();
+  for (const body of [{ entries: [] }, { id: "", entries: [] }, { id: "a" }, { id: "a", entries: [["only-one"]] }]) {
+    assert.equal((await app(await courseRequest({ path: "/development/edit", body }))).status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual(received, []);
+});
+
+test("POST /development/delete passes the id, and refuses a bad body", async () => {
+  const { app, received } = courseApp();
+  const send = (body) => app(new Request(`${URL_ROOT}/development/delete`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${GOOD_TOKEN}`, origin: ALLOWED_ORIGIN },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  }));
+  assert.deepEqual(await (await send({ id: "TEST-DEV1=" })).json(), { status: "success" });
+  assert.deepEqual(await (await send({ id: "gone" })).json(), { status: "not_found" });
+  assert.equal((await send({ id: "" })).status, 400);
+  assert.equal((await send("not json")).status, 400);
+  assert.deepEqual(received.map((call) => call.id), ["TEST-DEV1=", "gone"]);
+});
+
+test("GET /development/list passes a CE year and page, and refuses a BE year or bad page", async () => {
+  const { app, received } = courseApp();
+  const response = await app(getRequest("/development/list?yr=2027&page=2"));
+  assert.deepEqual(await response.json(), { count: 0, rows: [] });
+  assert.deepEqual(received, [{ name: "list", yr: 2027, page: 2 }]);
+  for (const query of ["yr=2570&page=1", "yr=2027&page=0", "yr=2027&page=101", "page=1"]) {
+    assert.equal((await app(getRequest(`/development/list?${query}`))).status, 400, query);
+  }
+  assert.equal(received.length, 1);
+});
+
+test("GET /development/form reads the add form, or a saved course by id, and 404s an unknown id", async () => {
+  const { app, received } = courseApp();
+  assert.equal((await app(getRequest("/development/form"))).status, 200);
+  assert.equal((await app(getRequest("/development/form?id=TEST-DEV1%3D"))).status, 200);
+  assert.equal((await app(getRequest("/development/form?id=gone"))).status, 404);
+  assert.equal((await app(getRequest("/development/form?id="))).status, 400);
+  assert.deepEqual(received.map((call) => call.id ?? null), [null, "TEST-DEV1=", "gone"]);
+});
+
+test("the development routes need a valid token and fail as 502 when MPP fails", async () => {
+  const { app, received } = courseApp({ async listDevelopment() { throw new Error("MPP course list failed: HTTP 500"); } });
+  assert.equal((await app(getRequest("/development/list?yr=2027&page=1", { token: null }))).status, 401);
+  assert.equal((await app(getRequest("/development/form", { token: "bad" }))).status, 401);
+  assert.equal((await app(await courseRequest({ body: { entries: COURSE_ENTRIES }, token: null }))).status, 401);
+  assert.equal((await app(getRequest("/development/list?yr=2027&page=1"))).status, 502);
+  assert.deepEqual(received, []);
+});

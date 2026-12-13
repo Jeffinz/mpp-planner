@@ -2,8 +2,19 @@
 // ABOUTME: Never logs tokens, credentials or request bodies; errors carry a short code and message.
 import { MppInputError, createMppClient } from "./mpp.js";
 import { createVerifier } from "./auth.js";
-import { MPP_FIELD_SCHEMA, allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
-import { EDIT_FILE_TYPES, fileProblem, matchesAccept, missionFileRule } from "../../../js/domain/mpp-files.js";
+import {
+  MPP_FIELD_SCHEMA,
+  allowedFieldNames,
+  isAllowedDevelopmentField,
+  isAllowedFieldName,
+} from "../../../js/domain/mpp-form.js";
+import {
+  EDIT_FILE_TYPES,
+  developmentFileRules,
+  fileProblem,
+  matchesAccept,
+  missionFileRule,
+} from "../../../js/domain/mpp-files.js";
 import { MultipartError, readLeadingFields } from "./multipart.js";
 import { HOLIDAY_DETAIL } from "../../../js/domain/mpp-holidays.js";
 
@@ -46,6 +57,11 @@ function routeOf(method, pathname) {
   if (method === "POST" && pathname === "/missions/delete") return { name: "delete" };
   if (method === "GET" && pathname === "/missions/list") return { name: "list" };
   if (method === "GET" && pathname === "/missions/detail") return { name: "detail" };
+  if (method === "POST" && pathname === "/development") return { name: "development" };
+  if (method === "POST" && pathname === "/development/edit") return { name: "development-edit" };
+  if (method === "POST" && pathname === "/development/delete") return { name: "development-delete" };
+  if (method === "GET" && pathname === "/development/list") return { name: "development-list" };
+  if (method === "GET" && pathname === "/development/form") return { name: "development-form" };
   if (method === "GET" && pathname === "/holidays") return { name: "holidays" };
   if (method === "POST" && pathname === "/holidays") return { name: "holiday-add" };
   if (method === "POST" && pathname === "/holidays/delete") return { name: "holiday-delete" };
@@ -82,6 +98,21 @@ function validateEntries(type, entries) {
   return { entries: normalized };
 }
 
+// A course's entries must all name fields of its own schema.
+function validateDevelopmentEntries(entries) {
+  if (!Array.isArray(entries)) return { error: "entries must be an array of [name, value] pairs" };
+  const normalized = [];
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string") {
+      return { error: "entries must be an array of [name, value] pairs" };
+    }
+    const [name, value] = entry;
+    if (!isAllowedDevelopmentField(name)) return { error: `field ${name} is not allowed for a course` };
+    normalized.push([name, String(value ?? "")]);
+  }
+  return { entries: normalized };
+}
+
 // Edit entries are checked against MPP's edit page by the MPP client; here only their shape.
 function entryPairs(entries) {
   if (!Array.isArray(entries)) return null;
@@ -108,12 +139,13 @@ function isManifestItem(item) {
 }
 
 /**
- * Checks the files a request carries against MPP's rule for the type, from the browser's manifest
+ * Checks the files a request carries against MPP's rules, from the browser's manifest
  * ({field, name, type, size} per file): a streamed body cannot be measured before it is forwarded,
- * so the request's own length is held to the declared sizes instead.
+ * so the request's own length is held to the declared sizes instead. `rules` are the file rules
+ * that apply (one per part name); `refusal` is the 400 message when files are not allowed at all.
  * Returns {upload} (null when there are no files) or {status, error}.
  */
-function uploadOf(type, read, { edit }) {
+function uploadOf(rules, read, { refusal = null } = {}) {
   const text = read.fields.get("manifest");
   const manifest = text === undefined ? [] : parsedEntries(text);
   if (!Array.isArray(manifest) || !manifest.every(isManifestItem)) {
@@ -124,22 +156,28 @@ function uploadOf(type, read, { edit }) {
     return { upload: null };
   }
   if (read.fileField === null) return { status: 400, error: "the manifest lists files the body does not carry" };
-  if (edit && !EDIT_FILE_TYPES.has(type)) {
-    return { status: 400, error: "files can only be added when the mission is created for this type" };
+  if (refusal) return { status: 400, error: refusal };
+  const fields = rules.map((rule) => rule.field);
+  if (!fields.includes(read.fileField) || manifest.some((item) => !fields.includes(item.field))) {
+    return { status: 400, error: `files must be sent as ${fields.join(" or ")}` };
   }
-  const rule = missionFileRule(type);
-  if (read.fileField !== rule.field || manifest.some((item) => item.field !== rule.field)) {
-    return { status: 400, error: `files must be sent as ${rule.field}` };
+  for (const rule of rules) {
+    const problem = fileProblem(rule, manifest.filter((item) => item.field === rule.field));
+    if (problem) return { status: 400, error: problem };
   }
-  const problem = fileProblem(rule, manifest);
-  if (problem) return { status: 400, error: problem };
   // The first file part's own header is the only file header read before the body is forwarded.
-  if (!matchesAccept(rule.accept, read.fileType)) {
-    return { status: 400, error: `the first file part must be ${rule.accept}` };
+  const first = rules.find((rule) => rule.field === read.fileField);
+  if (!matchesAccept(first.accept, read.fileType)) {
+    return { status: 400, error: `the first file part must be ${first.accept}` };
   }
   const declared = manifest.reduce((sum, item) => sum + item.size, 0);
   if (read.restLength > declared + UPLOAD_OVERHEAD) return { status: 413, error: "upload larger than declared" };
   return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength } };
+}
+
+// The message for files on an edit of a type whose edit upload is unproven.
+function missionEditFileRefusal(type) {
+  return EDIT_FILE_TYPES.has(type) ? null : "files can only be added when the mission is created for this type";
 }
 
 // A query value that is all digits in `shape` and within min..max, as a number; otherwise null.
@@ -214,6 +252,15 @@ export function createApp({ verifyToken, mpp }) {
         const read = await readLeadingFields(request);
         return route.name === "missions" ? await handleMission(read, cors) : await handleEdit(read, cors);
       }
+      if (route.name === "development" || route.name === "development-edit") {
+        const read = await readLeadingFields(request);
+        return route.name === "development"
+          ? await handleDevelopment(read, cors)
+          : await handleDevelopmentEdit(read, cors);
+      }
+      if (route.name === "development-delete") return await handleDevelopmentDelete(request, cors);
+      if (route.name === "development-list") return await handleDevelopmentList(url, cors);
+      if (route.name === "development-form") return await handleDevelopmentForm(url, cors);
       if (route.name === "delete") return await handleDelete(request, cors);
       if (route.name === "list") return await handleList(url, cors);
       if (route.name === "detail") return await handleDetail(url, cors);
@@ -244,7 +291,7 @@ export function createApp({ verifyToken, mpp }) {
     const checked = validateEntries(type, entries);
     if (checked.error) return json({ error: checked.error }, 400, cors);
 
-    const files = uploadOf(type, read, { edit: false });
+    const files = uploadOf([missionFileRule(type)], read);
     if (files.error) return json({ error: files.error }, files.status, cors);
 
     const result = await mpp.createMission({ type, entries: checked.entries, upload: files.upload });
@@ -263,19 +310,82 @@ export function createApp({ verifyToken, mpp }) {
     const entries = entryPairs(parsedEntries(fields.get("entries")));
     if (!entries) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
 
-    const files = uploadOf(type, read, { edit: true });
+    const files = uploadOf([missionFileRule(type)], read, { refusal: missionEditFileRefusal(type) });
     if (files.error) return json({ error: files.error }, files.status, cors);
 
     try {
       return json(await mpp.editMission({ type, id, entries, upload: files.upload }), 200, cors);
     } catch (error) {
-      if (error instanceof MppInputError && error.code === "attachment_exists") {
-        // MPP's file URLs let the planner show the files and stop offering an upload.
-        return json({ error: "attachment_exists", attachments: error.attachments ?? [] }, 409, cors);
-      }
-      if (error instanceof MppInputError) return json({ error: error.message }, 400, cors);
-      throw error;
+      return editFailure(error, cors);
     }
+  }
+
+  // A refused edit is the caller's error. MPP's file URLs on a 409 let the planner show the files
+  // and stop offering an upload.
+  function editFailure(error, cors) {
+    if (error instanceof MppInputError && error.code === "attachment_exists") {
+      return json({ error: "attachment_exists", attachments: error.attachments ?? [] }, 409, cors);
+    }
+    if (error instanceof MppInputError) return json({ error: error.message }, 400, cors);
+    throw error;
+  }
+
+  // The body is multipart: leading text parts entries (JSON) and manifest, then file_cert and
+  // file_pic files, under MPP's own part names.
+  async function handleDevelopment(read, cors) {
+    if (!read.fields.has("entries")) return json({ error: "entries is required" }, 400, cors);
+    const entries = parsedEntries(read.fields.get("entries"));
+    if (entries === undefined) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
+    const checked = validateDevelopmentEntries(entries);
+    if (checked.error) return json({ error: checked.error }, 400, cors);
+    const files = uploadOf(developmentFileRules(), read);
+    if (files.error) return json({ error: files.error }, files.status, cors);
+    return json(await mpp.createDevelopment({ entries: checked.entries, upload: files.upload }), 200, cors);
+  }
+
+  async function handleDevelopmentEdit(read, cors) {
+    const id = read.fields.get("id");
+    const idError = missionIdError(id);
+    if (idError) return json({ error: idError }, 400, cors);
+    const entries = entryPairs(parsedEntries(read.fields.get("entries")));
+    if (!entries) return json({ error: "entries must be a JSON array of [name, value] pairs" }, 400, cors);
+    const files = uploadOf(developmentFileRules(), read);
+    if (files.error) return json({ error: files.error }, files.status, cors);
+    try {
+      return json(await mpp.editDevelopment({ id, entries, upload: files.upload }), 200, cors);
+    } catch (error) {
+      return editFailure(error, cors);
+    }
+  }
+
+  async function handleDevelopmentDelete(request, cors) {
+    const body = await jsonBody(request);
+    if (body === null) return json({ error: "body must be JSON" }, 400, cors);
+    const idError = missionIdError(body.id);
+    if (idError) return json({ error: idError }, 400, cors);
+    return json(await mpp.deleteDevelopment({ id: body.id }), 200, cors);
+  }
+
+  // As handleList: `yr` is MPP's yr_bg, a CE year.
+  async function handleDevelopmentList(url, cors) {
+    const params = url.searchParams;
+    const yr = boundedInteger(params.get("yr"), 2000, 2100, /^\d{4}$/);
+    if (yr === null) return json({ error: "yr must be a CE year from 2000 to 2100" }, 400, cors);
+    const page = boundedInteger(params.get("page"), 1, MAX_LIST_PAGE, /^\d{1,3}$/);
+    if (page === null) return json({ error: `page must be 1 to ${MAX_LIST_PAGE}` }, 400, cors);
+    return json(await mpp.listDevelopment({ yr, page }), 200, cors);
+  }
+
+  // Without an id, the add form's options; with one, the saved course's values and files.
+  async function handleDevelopmentForm(url, cors) {
+    const id = url.searchParams.get("id");
+    if (id !== null) {
+      const idError = missionIdError(id);
+      if (idError) return json({ error: idError }, 400, cors);
+    }
+    const result = await mpp.developmentForm({ id });
+    if (result.status === "not_found") return json({ error: "not_found" }, 404, cors);
+    return json(result, 200, cors);
   }
 
   async function handleDelete(request, cors) {
