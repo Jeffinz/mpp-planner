@@ -154,6 +154,10 @@ GET  /development/list?yr=&page=    yr = ค.ศ. → {count, rows: [{id, title,
 GET  /development/form?id=          ไม่มี id = ตัวเลือกของหน้า add; มี id = ค่าและไฟล์ของหลักสูตร, ไม่พบ = 404 not_found
 ```
 
+`/development/edit` ที่ส่งไฟล์ตอบ 409 `attachment_exists` เฉพาะเมื่อไฟล์ชนิดนั้น (cert หรือรูป) มีอยู่แล้วในหลักสูตร;
+ชนิดที่ยังไม่มีเพิ่มได้ (MPP รับหรือไม่ ยังต้องยืนยันด้วย live acceptance 10)
+หลักสูตรที่ส่งแล้วแต่ไม่มี `mppId` (lookup หลังสร้างหาแถวเดียวไม่เจอ) ผูกกับ MPP ตอน import ด้วยชื่อ + วันเริ่มตรงทุกตัวอักษร
+
 planner เก็บหลักสูตรเป็นงานที่มี `mpp.kind: "development"`; หลักสูตรหลายวันแสดงเป็นแถบบนปฏิทิน
 นำเข้าตามปีงบประมาณด้วย `/development/list` + `/development/form` และผูกด้วย `mppId` อย่างเดียว
 

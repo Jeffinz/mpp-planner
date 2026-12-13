@@ -514,3 +514,30 @@ test("collect reports a course's progress under the type 'development'", async (
   await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
   assert.deepEqual(progress, [{ type: "development", done: 1, total: 1 }]);
 });
+
+test("a sent course without an MPP id is bound by exact title and start date, not created twice", () => {
+  const unbound = courseTask({ id: "u1", mpp: { kind: "development", status: "sent", values: {} } });
+  const { writes, summary } = planImport({ tasks: [unbound], records: [course()], beYear: 2570, now: NOW });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].id, "u1");
+  assert.equal(writes[0].data.mpp.mppId, "c1");
+  assert.equal(writes[0].data.mpp.status, "sent");
+  assert.equal(writes[0].data.endDate, "2026-11-05");
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+});
+
+test("two look-alike MPP courses and one unbound course bind nothing and create nothing", () => {
+  const unbound = courseTask({ id: "u1", mpp: { kind: "development", status: "sent", values: {} } });
+  const { writes, summary } = planImport({
+    tasks: [unbound], records: [course(), course({ mppId: "c2" })], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(writes.map((write) => [write.id, write.data.mpp.status]), [["u1", "needs_check"]]);
+  assert.equal(summary.created, 0);
+});
+
+test("a failed course create is never bound to an MPP course", () => {
+  const failed = courseTask({ id: "f1", mpp: { kind: "development", status: "error", values: {} } });
+  const { writes, summary } = planImport({ tasks: [failed], records: [course()], beYear: 2570, now: NOW });
+  assert.deepEqual(writes.map((write) => write.id), [null]);
+  assert.equal(summary.created, 1);
+});

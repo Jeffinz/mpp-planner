@@ -57,7 +57,9 @@ function isMissionTask(task) {
   return Boolean(task.mpp) && (task.mpp.kind === undefined || task.mpp.kind === "mission");
 }
 
-const matchKey = (title, date, type) => JSON.stringify([title, date, Number(type)]);
+// A course matches only a course; a mission only a mission of its type.
+const typeOf = (mpp) => (mpp.kind === "development" ? "development" : Number(mpp.type));
+const matchKey = (title, date, type) => JSON.stringify([title, date, type]);
 
 const isCourse = (record) => record.kind === "development";
 const isCourseTask = (task) => task.mpp?.kind === "development";
@@ -88,6 +90,13 @@ function importedMpp(record, fields, stored, now) {
   return mpp;
 }
 
+// A task taking MPP's data. A course MPP now holds for one day is no band, so its old end date goes.
+function boundTaskData(task, record, fields, now) {
+  const data = mergeTask(task, { ...fields, mpp: importedMpp(record, fields, task.mpp, now) });
+  if (isCourse(record) && !fields.endDate) delete data.endDate;
+  return data;
+}
+
 /**
  * Plans one fiscal year's import. `tasks` are the planner's task docs, `records` every MPP
  * mission of the year (read completely before planning), `beYear` the Buddhist-era fiscal year,
@@ -98,7 +107,7 @@ function importedMpp(record, fields, stored, now) {
  *
  * A task bound by `mpp.mppId` takes MPP's data. A round-1 task (sent or needs_check, no id) is
  * bound only when its exact title, date and type match one record and that record matches no
- * other task; otherwise it is marked needs_check and its look-alike records are not created.
+ * other task (a course without an id is matched the same way by title and start date); otherwise it is marked needs_check and its look-alike records are not created.
  * A bound task of the year whose id MPP no longer lists becomes missing. Planner-only tasks
  * are never written, and no task is ever deleted.
  */
@@ -118,7 +127,9 @@ export function planImport({ tasks, records, beYear, now }) {
     const key = boundKey(task.mpp.kind, task.mpp.mppId);
     boundTasks.set(key, [...(boundTasks.get(key) ?? []), task]);
   }
-  const roundOne = missionTasks.filter(
+  // Tasks MPP may hold although the planner never learned their id: round-1 missions, and courses
+  // whose id lookup after the create found no single row.
+  const roundOne = [...missionTasks, ...tasks.filter(isCourseTask)].filter(
     (task) => !task.mpp.mppId && MAYBE_SENT.has(effectiveMpp(task.mpp).status) && inYear(task)
   );
 
@@ -132,29 +143,21 @@ export function planImport({ tasks, records, beYear, now }) {
   // Round-1 tasks and still-unbound records, grouped by their exact title, date and type.
   const tasksByKey = new Map();
   for (const task of roundOne) {
-    const key = matchKey(task.project, task.date, task.mpp.type);
+    const key = matchKey(task.project, task.date, typeOf(task.mpp));
     tasksByKey.set(key, [...(tasksByKey.get(key) ?? []), task]);
   }
-  // Courses never had a round 1, so only missions are matched by title; unbound courses are new.
-  const unbound = readable.filter(({ record }) => !isCourse(record) && !boundTasks.has(boundKey(record.kind, record.mppId)));
+  const unbound = readable.filter(({ record }) => !boundTasks.has(boundKey(record.kind, record.mppId)));
   const recordsByKey = new Map();
   for (const entry of unbound) {
-    const key = matchKey(entry.fields.project, entry.fields.date, entry.record.type);
+    const key = matchKey(entry.fields.project, entry.fields.date, typeOf(entry.record));
     recordsByKey.set(key, [...(recordsByKey.get(key) ?? []), entry]);
   }
 
   const boundNow = new Set();
   for (const { record, fields } of readable) {
     for (const task of boundTasks.get(boundKey(record.kind, record.mppId)) ?? []) {
-      const data = mergeTask(task, { ...fields, mpp: importedMpp(record, fields, task.mpp, now) });
-      // A course MPP now holds for one day is no band: the old end date goes.
-      if (isCourse(record) && !fields.endDate) delete data.endDate;
-      write(task.id, data);
+      write(task.id, boundTaskData(task, record, fields, now));
       summary.updated += 1;
-    }
-    if (isCourse(record) && !boundTasks.has(boundKey(record.kind, record.mppId))) {
-      write(null, { ...fields, mpp: importedMpp(record, fields, null, now) });
-      summary.created += 1;
     }
   }
   for (const [key, entries] of recordsByKey) {
@@ -167,7 +170,7 @@ export function planImport({ tasks, records, beYear, now }) {
     } else if (candidates.length === 1 && entries.length === 1) {
       const [task] = candidates;
       const { record, fields } = entries[0];
-      write(task.id, mergeTask(task, { ...fields, mpp: importedMpp(record, fields, task.mpp, now) }));
+      write(task.id, boundTaskData(task, record, fields, now));
       summary.updated += 1;
       boundNow.add(task.id);
     }
