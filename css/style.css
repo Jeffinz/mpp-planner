@@ -272,11 +272,13 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
 .badge .mpp-dot { position: absolute; right: 0.35rem; bottom: 0.35rem; }
 .badge.mpp-sent .proj,
 .badge.mpp-needs-check .proj,
-.badge.mpp-error .proj { padding-right: 0.75rem; }
+.badge.mpp-error .proj,
+.badge.mpp-missing .proj { padding-right: 0.75rem; }
 .row .mpp-dot { display: inline-block; margin-left: 0.4rem; vertical-align: middle; }
 .mpp-sent .mpp-dot { background: var(--afternoon); }
 .mpp-needs-check .mpp-dot { background: var(--accent); }
 .mpp-error .mpp-dot { background: var(--danger); }
+.mpp-missing .mpp-dot { background: var(--muted); }
 
 /* Mobile list */
 .list { display: flex; flex-direction: column; gap: var(--space-sm); }

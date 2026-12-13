@@ -131,9 +131,87 @@ export async function fillMissionFields(page, { agency = true } = {}) {
   await pickMissionOption(page, "type_org_list_id", "11");
 }
 
+// Reads the task documents the planner wrote, straight from the Firestore emulator.
+export async function taskDocs() {
+  const res = await fetch(
+    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/tasks`,
+    { headers: { Authorization: "Bearer owner" } },
+  );
+  if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
+  return (await res.json()).documents ?? [];
+}
+
+export async function openTaskModal(page) {
+  await page.getByRole("button", { name: "เพิ่มงานใหม่" }).click();
+  await expect(page.locator("#task-modal")).toBeVisible();
+}
+
+// Fills the task fields and the MPP fields a type 4 mission needs from the user.
+export async function fillTaskAndMission(page, project, { date = "02/11/2569" } = {}) {
+  await page.locator("#task-date").fill(date); // 02/11/2569 is a Monday
+  await page.locator("#task-project").fill(project);
+  await page.locator("#task-mpp-type").selectOption("4");
+  await fillMissionFields(page);
+  await page.locator('#task-mpp-fields [data-field="obj_prjct"]').fill("วัตถุประสงค์ทดสอบ");
+  await page.locator('#task-mpp-fields [data-field="msn_vlntr"]').fill("ภารกิจทดสอบ");
+  await page.locator('#task-mpp-fields [data-field="rslt_act"]').fill("ผลทดสอบ");
+  await page.locator('#task-mpp-fields [data-field="num_prtcpnt"]').fill("10");
+}
+
+/**
+ * Decodes a multipart/form-data body: text parts become `fields`, file parts are described
+ * by name, file name, type and size.
+ */
+export function parseMultipart(buffer, contentType) {
+  const boundary = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType ?? "");
+  if (!boundary) throw new Error(`not a multipart body: ${contentType}`);
+  const delimiter = Buffer.from(`--${boundary[1] ?? boundary[2]}`);
+  const fields = {};
+  const files = [];
+  let at = buffer.indexOf(delimiter);
+  while (at !== -1) {
+    const partStart = at + delimiter.length;
+    if (buffer.subarray(partStart, partStart + 2).toString() === "--") break;
+    const next = buffer.indexOf(delimiter, partStart);
+    if (next === -1) break;
+    // Each part sits between the CRLF after its delimiter and the CRLF before the next one.
+    const part = buffer.subarray(partStart + 2, next - 2);
+    const headerEnd = part.indexOf("\r\n\r\n");
+    const headers = part.subarray(0, headerEnd).toString("utf8");
+    const content = part.subarray(headerEnd + 4);
+    const name = /;\s*name="([^"]*)"/.exec(headers)?.[1];
+    const filename = /;\s*filename="([^"]*)"/.exec(headers)?.[1];
+    if (filename === undefined) {
+      fields[name] = content.toString("utf8");
+    } else {
+      const type = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1] ?? "";
+      files.push({ name, filename, type, size: content.length });
+    }
+    at = next;
+  }
+  return { fields, files };
+}
+
+// A multipart mission post reaches handlers in the same shape as a JSON one.
+function requestBody(request) {
+  const contentType = request.headers()["content-type"] ?? "";
+  if (contentType.startsWith("multipart/form-data")) {
+    const { fields, files } = parseMultipart(request.postDataBuffer(), contentType);
+    if (!("entries" in fields)) return { fields, files };
+    return { type: Number(fields.type), id: fields.id, entries: JSON.parse(fields.entries), files };
+  }
+  const raw = request.postData();
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
 // Stubs every request to the relay Worker, so e2e runs never reach the live MPP.
-// `routes` may hold `form`, `reference` and `missions` handlers; each receives
-// {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.
+// `routes` may hold `form`, `reference`, `missions`, `edit` and `delete` handlers; each
+// receives {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.
 export async function stubRelay(page, routes = {}) {
   await page.route(`${RELAY_URL}/**`, async (route) => {
     const request = route.request();
@@ -155,17 +233,7 @@ export async function stubRelay(page, routes = {}) {
       return;
     }
 
-    const raw = request.postData();
-    let body = null;
-    if (raw !== null) {
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        body = raw;
-      }
-    }
-
-    const answer = await handler({ url, method: request.method(), body });
+    const answer = await handler({ url, method: request.method(), body: requestBody(request) });
     const stubbed = relayAnswer(answer);
     await route.fulfill({ status: stubbed.status, headers: cors, json: stubbed.body });
   });
@@ -173,6 +241,8 @@ export async function stubRelay(page, routes = {}) {
 
 function relayRoute(routes, pathname) {
   if (pathname === "/missions") return routes.missions;
+  if (pathname === "/missions/edit") return routes.edit;
+  if (pathname === "/missions/delete") return routes.delete;
   if (pathname.startsWith("/form/")) return routes.form;
   if (pathname.startsWith("/reference/")) return routes.reference;
   return undefined;

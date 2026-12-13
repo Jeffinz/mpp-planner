@@ -1,5 +1,6 @@
 // ABOUTME: Decides how a planner save or delete reaches MPP: create, edit, or planner only.
 // ABOUTME: Pure domain code; the app wires the answers to Firestore and the relay.
+import { allowedFieldNames } from "./mpp-form.js";
 
 // A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
 // and the task is never resent on save.
@@ -8,6 +9,17 @@ export function effectiveMpp(mpp) {
 }
 
 const AT_MPP = new Set(["sent", "needs_check", "sending"]);
+
+/**
+ * The values a bound task keeps after its form is saved. The form owns every schema field,
+ * so a field left empty there stays cleared; fields only MPP's edit page has (kept from an
+ * import) carry over from the stored values.
+ */
+export function editValues(type, storedValues = {}, formValues = {}) {
+  const schema = allowedFieldNames(type);
+  const kept = Object.entries(storedValues).filter(([name]) => !schema.has(name));
+  return { ...Object.fromEntries(kept), ...formValues };
+}
 
 /**
  * Chooses what a save does at MPP. A task never sent, or whose create failed, is created;

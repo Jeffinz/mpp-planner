@@ -2,7 +2,7 @@
 // ABOUTME: Pure domain tests for node --test; no DOM, no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectiveMpp, mppDeletePlan, mppEditStatus, mppSaveAction } from "../../js/domain/mpp-sync.js";
+import { editValues, effectiveMpp, mppDeletePlan, mppEditStatus, mppSaveAction } from "../../js/domain/mpp-sync.js";
 
 test("effectiveMpp reads a stuck sending status as needs_check", () => {
   assert.deepEqual(effectiveMpp({ status: "sending", mppId: "x" }), { status: "needs_check", mppId: "x" });
@@ -66,4 +66,14 @@ test("any other task is a plain local delete", () => {
     const plan = mppDeletePlan({ project: "งาน", mpp }, LABEL);
     assert.deepEqual(plan, { mode: "local", confirmText: `ลบ "งาน" (${LABEL}) ใช่หรือไม่?` });
   }
+});
+
+test("editValues keeps fields only MPP's edit page has and takes schema fields from the form", () => {
+  const stored = { obj_prjct: "เก่า", frwd_dt: "เก่า", latitude: "6.8", "stkhldr[0][group_psn_id]": "GP-1" };
+  const form = { obj_prjct: "ใหม่" };
+  assert.deepEqual(editValues(4, stored, form), {
+    latitude: "6.8", "stkhldr[0][group_psn_id]": "GP-1", obj_prjct: "ใหม่", frwd_dt: "เก่า",
+  });
+  // frwd_dt is not a type 4 field, so it is MPP-only there; for type 2 the form owns it.
+  assert.deepEqual(editValues(2, { frwd_dt: "เก่า", media_link: "x" }, {}), { media_link: "x" });
 });

@@ -1,0 +1,112 @@
+// ABOUTME: End-to-end tests for editing and deleting planner tasks bound to MPP missions.
+// ABOUTME: The relay is stubbed, so no live MPP request or real credential is used.
+import { test, expect } from "@playwright/test";
+import {
+  resetEmulators,
+  signInAsOwner,
+  stubRelay,
+  missionRoutes,
+  openTaskModal,
+  fillTaskAndMission,
+} from "./helpers.js";
+
+const TYPE_NOTE = "ประเภทภารกิจล็อกแล้วเพราะผูกกับภารกิจใน MPP — เปลี่ยนประเภทได้ด้วยการลบแล้วสร้างใหม่";
+
+// Relay stubs that record creates and edits; `create` and `edit` give each call's answer.
+function relayRoutes({ create = () => ({ status: "success", mppId: "mpp-1" }), edit = () => ({ status: "success" }) } = {}) {
+  const calls = { creates: [], edits: [] };
+  const routes = {
+    ...missionRoutes(calls.creates, create),
+    edit: ({ body }) => {
+      calls.edits.push(body);
+      return edit(calls.edits.length);
+    },
+  };
+  return { calls, routes };
+}
+
+// Creates a type 4 task through the form and closes the modal once the send settled.
+async function createTask(page, project, statusText = "ส่งเข้า MPP แล้ว") {
+  await openTaskModal(page);
+  await fillTaskAndMission(page, project);
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText(statusText);
+  await page.locator("#btn-close-task").click();
+  await expect(page.locator("#task-modal")).toBeHidden();
+}
+
+async function reopen(page, project) {
+  await page.locator(".calendar .badge", { hasText: project }).click();
+  await expect(page.locator("#task-modal")).toBeVisible();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-10T09:00:00"));
+  await resetEmulators();
+  await signInAsOwner(page);
+});
+
+test("the type picker is locked for a task bound to an MPP id", async ({ page }) => {
+  const { routes } = relayRoutes();
+  await stubRelay(page, routes);
+  await createTask(page, "งานผูก id");
+
+  await reopen(page, "งานผูก id");
+  await expect(page.locator("#task-mpp-type")).toBeDisabled();
+  await expect(page.locator("#task-mpp-type-note")).toBeVisible();
+  await expect(page.locator("#task-mpp-type-note")).toHaveText(TYPE_NOTE);
+
+  // A new task starts with the picker open again.
+  await page.locator("#btn-close-task").click();
+  await openTaskModal(page);
+  await expect(page.locator("#task-mpp-type")).toBeEnabled();
+  await expect(page.locator("#task-mpp-type-note")).toBeHidden();
+});
+
+test("a round-1 task sent without an id keeps its type picker and edits locally", async ({ page }) => {
+  const { calls, routes } = relayRoutes({ create: () => ({ status: "success" }) });
+  await stubRelay(page, routes);
+  await createTask(page, "งานรอบหนึ่ง");
+
+  await reopen(page, "งานรอบหนึ่ง");
+  await expect(page.locator("#task-mpp-type")).toBeEnabled();
+  await expect(page.locator("#task-mpp-type-note")).toBeHidden();
+  await page.locator("#task-project").fill("งานรอบหนึ่ง แก้ไข");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-modal")).toBeHidden();
+  expect(calls.edits).toHaveLength(0);
+  expect(calls.creates).toHaveLength(1);
+});
+
+test("an edit MPP cannot find marks the task missing", async ({ page }) => {
+  const { calls, routes } = relayRoutes({ edit: () => ({ status: "not_found" }) });
+  await stubRelay(page, routes);
+  await createTask(page, "งานที่หายจาก MPP");
+
+  await reopen(page, "งานที่หายจาก MPP");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ไม่พบภารกิจนี้ใน MPP");
+  expect(calls.edits).toHaveLength(1);
+  await page.locator("#btn-close-task").click();
+  await expect(page.locator(".calendar .badge.mpp-missing", { hasText: "งานที่หายจาก MPP" })).toBeVisible();
+});
+
+test("an edit that fails on the network keeps the change and needs a check, and the next save retries", async ({ page }) => {
+  const { calls, routes } = relayRoutes({ edit: () => ({ status: 502, body: { error: "mpp request failed" } }) });
+  await stubRelay(page, routes);
+  await createTask(page, "งานเน็ตล่ม");
+
+  await reopen(page, "งานเน็ตล่ม");
+  await page.locator("#task-project").fill("งานเน็ตล่ม แก้ไข");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+  await expect(page.locator("#task-save")).toBeEnabled();
+  await page.locator("#btn-close-task").click();
+  await expect(page.locator(".calendar .badge.mpp-needs-check", { hasText: "งานเน็ตล่ม แก้ไข" })).toBeVisible();
+
+  await reopen(page, "งานเน็ตล่ม แก้ไข");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.edits.length).toBe(2);
+  expect(calls.creates).toHaveLength(1);
+});
+

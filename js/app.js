@@ -22,10 +22,10 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
-import { MPP_FIELD_SCHEMA, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
+import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
-import { effectiveMpp } from "./domain/mpp-sync.js";
+import { editValues, effectiveMpp, mppEditStatus, mppSaveAction } from "./domain/mpp-sync.js";
 import {
   SLOTS,
   pad,
@@ -619,15 +619,17 @@ async function saveTask(event) {
   }
 
   // The task is the source of truth, so it is saved with the MPP values before any relay call.
+  // A task bound to an MPP id is edited there; one at MPP without an id is never sent twice.
   const stored = existing?.mpp ?? null;
   const previous = stored ? effectiveMpp(stored) : null;
+  const action = mppSaveAction(previous);
   let mpp = { type, values, status: "sending" };
-  let sending = true;
-  if (previous && (previous.status === "sent" || previous.status === "needs_check")) {
-    // Already at MPP, or waiting for the user's check: never send twice from an edit.
+  if (action === "edit") {
+    mpp = { ...stored, values: editValues(stored.type, stored.values, values), status: previous.status };
+  } else if (action === "local") {
     mpp = { ...stored, type, values, status: previous.status };
-    sending = false;
   }
+  const sending = action !== "local";
 
   const data = mergeTask(existing, {
     id,
@@ -650,7 +652,8 @@ async function saveTask(event) {
   toast("บันทึกข้อมูลสำเร็จ");
   if (sending) {
     showMppStatus({ status: "sending" });
-    await sendTaskToMpp(id, data);
+    if (action === "edit") await sendTaskEditToMpp(id, data);
+    else await sendTaskToMpp(id, data);
     $("task-save").disabled = false;
     return; // keep the modal open so the send result is visible
   }
@@ -807,9 +810,15 @@ const MPP_STATUS_TEXT = {
   sent: "ส่งเข้า MPP แล้ว",
   needs_check: "ส่งแล้ว แต่ต้องตรวจสอบใน MPP",
   sending: "กำลังส่ง...",
+  missing: "ไม่พบภารกิจนี้ใน MPP",
 };
-// The three states a calendar or list task node can wear.
-const MPP_NODE_CLASS = { sent: "mpp-sent", needs_check: "mpp-needs-check", error: "mpp-error" };
+// The states a calendar or list task node can wear.
+const MPP_NODE_CLASS = {
+  sent: "mpp-sent",
+  needs_check: "mpp-needs-check",
+  error: "mpp-error",
+  missing: "mpp-missing",
+};
 const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
 
 let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
@@ -1266,6 +1275,10 @@ function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
+  // An MPP id belongs to one mission type's list, so a bound task cannot change type.
+  const bound = Boolean(stored?.mppId);
+  $("task-mpp-type").disabled = bound;
+  $("task-mpp-type-note").hidden = !bound;
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
@@ -1349,6 +1362,26 @@ async function sendTaskToMpp(taskId, snapshot = null) {
     ...current,
     status: "error",
     message: answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`,
+  });
+}
+
+// Sends a bound task's saved values as an edit of its MPP mission. Whatever fails, the mission
+// still exists, so the task ends sent, needs_check or missing, never error; the next save
+// of a needs_check task tries the edit again.
+async function sendTaskEditToMpp(taskId, snapshot) {
+  const current = snapshot.mpp;
+  const { entries } = assembleEdit({ type: current.type, task: snapshot, values: current.values ?? {} });
+  let result;
+  try {
+    result = mppEditStatus(await relay.editMission({ type: current.type, id: current.mppId, entries }));
+  } catch (err) {
+    console.error(err);
+    result = mppEditStatus({ status: "network", message: err.message });
+  }
+  await writeTaskMpp(taskId, {
+    ...current,
+    ...result,
+    ...(result.status === "sent" ? { sentAt: new Date().toISOString() } : {}),
   });
 }
 
