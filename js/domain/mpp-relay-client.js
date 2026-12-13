@@ -1,4 +1,4 @@
-// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete, reference lookups.
+// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete/list/detail, reference lookups.
 // ABOUTME: Token source and fetch are injected, so nothing here stores credentials or retries.
 import { RELAY_URL } from "../mpp-relay-config.js";
 
@@ -87,6 +87,23 @@ export function createRelayClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ type, id }),
       });
+    },
+
+    // `yr` is MPP's yr_bg, a CE year.
+    listMissions({ type, yr, page }) {
+      const query = new URLSearchParams({ type: String(type), yr: String(yr), page: String(page) });
+      return request(`/missions/list?${query}`);
+    },
+
+    // A mission MPP no longer holds answers {status: "not_found"}; any other failure throws.
+    async missionDetail({ type, id }) {
+      const query = new URLSearchParams({ type: String(type), id });
+      try {
+        return await request(`/missions/detail?${query}`);
+      } catch (error) {
+        if (error.status === 404 && error.message === "not_found") return { status: "not_found" };
+        throw error;
+      }
     },
 
     reference(kind, params = {}) {

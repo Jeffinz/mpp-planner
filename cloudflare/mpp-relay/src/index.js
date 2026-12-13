@@ -12,6 +12,8 @@ const ALLOWED_HEADERS = "authorization, content-type";
 const FORM_ROUTE = /^\/form\/([^/]+)$/;
 const REFERENCE_ROUTE = /^\/reference\/([^/]+)$/;
 const MAX_ID_LENGTH = 128;
+// The import reads at most this many list pages per type, as scripts/mpp-sync.mjs does.
+const MAX_LIST_PAGE = 100;
 // Room for the multipart headers and delimiters around the declared file bytes.
 const UPLOAD_OVERHEAD = 64 * 1024;
 
@@ -40,6 +42,8 @@ function routeOf(method, pathname) {
   if (method === "POST" && pathname === "/missions") return { name: "missions" };
   if (method === "POST" && pathname === "/missions/edit") return { name: "edit" };
   if (method === "POST" && pathname === "/missions/delete") return { name: "delete" };
+  if (method === "GET" && pathname === "/missions/list") return { name: "list" };
+  if (method === "GET" && pathname === "/missions/detail") return { name: "detail" };
   const form = FORM_ROUTE.exec(pathname);
   if (method === "GET" && form) return { name: "form", type: form[1] };
   const reference = REFERENCE_ROUTE.exec(pathname);
@@ -133,6 +137,13 @@ function uploadOf(type, read, { edit }) {
   return { upload: { boundary: read.boundary, rest: read.rest, restLength: read.restLength } };
 }
 
+// A query value that is all digits in `shape` and within min..max, as a number; otherwise null.
+function boundedInteger(text, min, max, shape) {
+  if (typeof text !== "string" || !shape.test(text)) return null;
+  const value = Number(text);
+  return value >= min && value <= max ? value : null;
+}
+
 function missionIdError(id) {
   if (typeof id !== "string" || id === "") return "id is required";
   if (id.length > MAX_ID_LENGTH) return "id is too long";
@@ -183,6 +194,8 @@ export function createApp({ verifyToken, mpp }) {
         return route.name === "missions" ? await handleMission(read, cors) : await handleEdit(read, cors);
       }
       if (route.name === "delete") return await handleDelete(request, cors);
+      if (route.name === "list") return await handleList(url, cors);
+      if (route.name === "detail") return await handleDetail(url, cors);
       if (route.name === "form") return await handleForm(route.type, cors);
       return await handleReference(route.kind, url, cors);
     } catch (error) {
@@ -253,6 +266,30 @@ export function createApp({ verifyToken, mpp }) {
     const idError = missionIdError(body.id);
     if (idError) return json({ error: idError }, 400, cors);
     return json(await mpp.deleteMission({ type, id: body.id }), 200, cors);
+  }
+
+  // `yr` is MPP's yr_bg, a CE year; a BE year would read 0 rows (gotcha 2026-12-03), so it is refused.
+  async function handleList(url, cors) {
+    const params = url.searchParams;
+    const type = missionType(params.get("type"));
+    if (type === null) return json({ error: `unsupported mission type ${params.get("type")}` }, 400, cors);
+    const yr = boundedInteger(params.get("yr"), 2000, 2100, /^\d{4}$/);
+    if (yr === null) return json({ error: "yr must be a CE year from 2000 to 2100" }, 400, cors);
+    const page = boundedInteger(params.get("page"), 1, MAX_LIST_PAGE, /^\d{1,3}$/);
+    if (page === null) return json({ error: `page must be 1 to ${MAX_LIST_PAGE}` }, 400, cors);
+    return json(await mpp.listMissions({ type, yr, page }), 200, cors);
+  }
+
+  async function handleDetail(url, cors) {
+    const params = url.searchParams;
+    const type = missionType(params.get("type"));
+    if (type === null) return json({ error: `unsupported mission type ${params.get("type")}` }, 400, cors);
+    const id = params.get("id");
+    const idError = missionIdError(id);
+    if (idError) return json({ error: idError }, 400, cors);
+    const result = await mpp.missionDetail({ type, id });
+    if (result.status === "not_found") return json({ error: "not_found" }, 404, cors);
+    return json(result, 200, cors);
   }
 
   async function handleForm(typeValue, cors) {

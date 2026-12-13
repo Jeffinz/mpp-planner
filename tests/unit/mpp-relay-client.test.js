@@ -251,3 +251,29 @@ test("deleteMission posts type and id as JSON", async () => {
   assert.equal(calls[0].init.headers["content-type"], "application/json");
   assert.deepEqual(JSON.parse(calls[0].init.body), { type: 4, id: "mpp-1" });
 });
+
+test("listMissions gets one page of a type's list for a CE year", async () => {
+  const answer = { count: 1, rows: [{ id: "TEST-4=", title: "กิจกรรม", dateText: "5 พ.ย. 2569" }] };
+  const { relay, calls } = client([jsonResponse(answer)]);
+  assert.deepEqual(await relay.listMissions({ type: 4, yr: 2027, page: 2 }), answer);
+  assert.equal(calls[0].url, `${BASE}/missions/list?type=4&yr=2027&page=2`);
+  assert.equal(calls[0].init.method, "GET");
+  assert.equal(calls[0].init.headers.authorization, `Bearer ${TOKEN}`);
+});
+
+test("missionDetail gets a mission's values and files, its id encoded", async () => {
+  const answer = { status: "success", title: "t", values: { topic: "t" }, attachments: [] };
+  const { relay, calls } = client([jsonResponse(answer)]);
+  assert.deepEqual(await relay.missionDetail({ type: 2, id: "a+b=" }), answer);
+  assert.equal(calls[0].url, `${BASE}/missions/detail?type=2&id=a%2Bb%3D`);
+});
+
+test("missionDetail reads the relay's 404 not_found as a not_found answer", async () => {
+  const { relay } = client([jsonResponse({ error: "not_found" }, { status: 404 })]);
+  assert.deepEqual(await relay.missionDetail({ type: 2, id: "gone" }), { status: "not_found" });
+});
+
+test("missionDetail still throws any other failure", async () => {
+  const { relay } = client([jsonResponse({ error: "mpp request failed" }, { status: 502 })]);
+  await assert.rejects(() => relay.missionDetail({ type: 2, id: "x" }), { status: 502 });
+});

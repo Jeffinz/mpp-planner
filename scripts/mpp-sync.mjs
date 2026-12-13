@@ -8,6 +8,7 @@ import {
   parseRowCount,
 } from "./lib/mpp-parse.mjs";
 import { signIn } from "./lib/mpp-session.mjs";
+import { bangkokToday, fiscalYearBE } from "../js/domain/bangkok-time.js";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -24,11 +25,9 @@ Requires MPP_USER and MPP_PASS in the environment. Writes one archive file in --
 and mpp-data.json next to the app; never changes MPP.`);
 }
 
+// The fiscal year (October to September) of Bangkok's today, whatever zone the machine runs in.
 function currentFiscalYear() {
-  const now = new Date();
-  const beYear = now.getFullYear() + 543;
-  // Thai fiscal year runs October to September.
-  return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear;
+  return fiscalYearBE(bangkokToday());
 }
 
 function parseArgs(argv) {

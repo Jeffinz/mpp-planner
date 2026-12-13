@@ -1,8 +1,8 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
-import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
+import { parseMissionRows, parseRowCount } from "../../../scripts/lib/mpp-parse.mjs";
 import { INPUT_RE, attributes, parseAttachmentUrls, parseEditForm, textOf } from "./edit-page.js";
-import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
+import { allowedFieldNames, isAllowedFieldName, titleField } from "../../../js/domain/mpp-form.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 import { fixedLengthBody, spliceMultipart } from "./multipart.js";
 
@@ -26,6 +26,8 @@ const PAGE_TABLE_CELL_RE = /^stkhldr\[\d+\]\[/;
 const MPP_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
 // MPP's edit page for an id it does not have shows this notice and no form.
 const NOT_FOUND_NOTICE = "ไม่พบข้อมูลที่ต้องการดำเนินการ";
+// An empty mission list has no "จำนวน N รายการ" label, only this row under the table head.
+const EMPTY_LIST_NOTICE = "ไม่พบข้อมูล";
 
 /** A caller's request MPP must never receive; `code` says why, `field` names the culprit. */
 export class MppInputError extends Error {
@@ -493,6 +495,51 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
     return existingFiles(mission, id, cookie, page.html);
   }
 
+  // One page of a fiscal year's missions of one type. `yr` is MPP's yr_bg, a CE year (gotcha
+  // 2026-12-03). A page that is neither a counted list nor MPP's empty list is a failure, so an
+  // outage never reads as "MPP has no missions".
+  async function listMissions({ type, yr, page }) {
+    const mission = missionType(type);
+    const cookie = await signIn();
+    const response = await request("list", `/api/mission/mission${mission}_list`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({
+        yr_bg: String(yr),
+        topic: "",
+        province_id: "",
+        district_id: "",
+        tambon_id: "",
+        date_b: "",
+        date_e: "",
+        page: String(page),
+      }),
+    });
+    const html = await response.text();
+    if (hasPasswordInput(html)) throw new Error("MPP list failed: MPP returned its login page");
+    const rows = parseMissionRows(html).map((row) => ({ id: row.id, title: row.topic, dateText: row.workDate }));
+    const count = parseRowCount(html);
+    if (count !== null) return { count, rows };
+    if (rows.length === 0 && html.includes(EMPTY_LIST_NOTICE) && /<th\b/i.test(html)) return { count: 0, rows };
+    throw new Error("MPP list failed: the answer is not a mission list");
+  }
+
+  // Everything the import keeps of one mission: the edit page's values (all of them, so a later
+  // edit never blanks a field) and MPP's file URLs.
+  async function missionDetail({ type, id }) {
+    const mission = missionType(type);
+    const cookie = await signIn();
+    const page = await fetchEditPage(mission, id, cookie);
+    if (!page) return { status: "not_found" };
+    const attachments = await existingFiles(mission, id, cookie, page.html);
+    const values = page.form.values;
+    return { status: "success", title: values[titleField(mission)] ?? "", values, attachments };
+  }
+
   async function reference(kind, params = {}) {
     if (!Object.hasOwn(REFERENCE_PATHS, kind)) {
       throw new Error(`MPP reference: unknown kind ${kind}`);
@@ -521,5 +568,7 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch, fixedL
     return kind === "psn" ? [...rows, OTHER_PERSON_OPTION] : rows;
   }
 
-  return { formOptions, createMission, editMission, deleteMission, missionFiles, reference };
+  return {
+    formOptions, createMission, editMission, deleteMission, missionFiles, listMissions, missionDetail, reference,
+  };
 }

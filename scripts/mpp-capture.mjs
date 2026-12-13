@@ -1,4 +1,4 @@
-// ABOUTME: Saves raw MPP pages (edit/add/detail forms, holiday list) to disk for parser fixtures.
+// ABOUTME: Saves raw MPP pages (edit/add/detail forms, holiday and mission lists) to disk for parser fixtures.
 // ABOUTME: Read-only: refuses every write endpoint, signs in from MPP_USER/MPP_PASS, prints only file names and sizes.
 import { mkdir, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -6,8 +6,9 @@ import { signIn } from "./lib/mpp-session.mjs";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
 const PAGE_PREFIXES = ["/mission/", "/iframe/mission/", "/devlp/", "/js_script/mission/"];
-// The one list endpoint allowed; MPP serves it only as a POST.
+// The list endpoints allowed; MPP serves them only as POSTs.
 const HOLIDAY_LIST = "/api/mission/holiday_list";
+const MISSION_LIST_RE = /^\/api\/mission\/mission[1-6]_list$/;
 // Write actions MPP exposes; a path naming one is refused even under a page prefix.
 const WRITE_MARKERS = ["_del", "updt_st", "/api/"];
 
@@ -18,7 +19,8 @@ Fetches MPP pages read-only and saves each response body as one HTML file, so
 parser tests can use real markup. PATH is a site path such as
   /mission/mission4_edit?id=<id>   /mission/mission1_add   /devlp/devslf_add
   ${HOLIDAY_LIST}   (POSTed with page=1)
-Any path outside /mission/, /iframe/mission/, /devlp/, /js_script/mission/ and ${HOLIDAY_LIST},
+  /api/mission/mission4_list?yr_bg=2027&page=1   (POSTed with an empty filter plus the query)
+Any path outside /mission/, /iframe/mission/, /devlp/, /js_script/mission/ and those lists,
 or naming _del, updt_st or another /api/ endpoint, is refused.
 
 Requires MPP_USER and MPP_PASS in the environment. Signs in once; a refused
@@ -35,7 +37,7 @@ function checkReadOnly(path) {
   const url = new URL(path, "https://mpp.invalid");
   // A path that normalises differently (.., encoded dots) could reach another endpoint.
   if (url.pathname + url.search !== path) refuse();
-  if (url.pathname === HOLIDAY_LIST) return;
+  if (url.pathname === HOLIDAY_LIST || MISSION_LIST_RE.test(url.pathname)) return;
   if (!PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) refuse();
   if (WRITE_MARKERS.some((marker) => url.pathname.includes(marker))) refuse();
 }
@@ -60,16 +62,26 @@ function fileNameOf(path) {
   return `${path.replace(/^\//, "").replace(/[^A-Za-z0-9_-]+/g, "_")}.html`;
 }
 
+// The form a list POST carries: the filter MPP's list page sends, with the path's query laid over it.
+function listBody(url) {
+  const filter = url.pathname === HOLIDAY_LIST
+    ? { yr: "", holiday_dt: "", page: "1" }
+    : { yr_bg: "", topic: "", province_id: "", district_id: "", tambon_id: "", date_b: "", date_e: "", page: "1" };
+  return new URLSearchParams({ ...filter, ...Object.fromEntries(url.searchParams) });
+}
+
 async function fetchPage(cookie, path) {
-  const init = path === HOLIDAY_LIST
+  const url = new URL(path, BASE);
+  const init = url.pathname === HOLIDAY_LIST || MISSION_LIST_RE.test(url.pathname)
     ? {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-requested-with": "XMLHttpRequest", cookie },
-      body: new URLSearchParams({ yr: "", holiday_dt: "", page: "1" }),
+      body: listBody(url),
     }
     : { method: "GET", headers: { cookie } };
   // Redirects are kept, not followed: where MPP sends an unknown id is itself a fixture fact.
-  return fetch(`${BASE}${path}`, { ...init, redirect: "manual" });
+  const target = init.method === "POST" ? `${BASE}${url.pathname}` : `${BASE}${path}`;
+  return fetch(target, { ...init, redirect: "manual" });
 }
 
 async function main() {

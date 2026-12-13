@@ -63,3 +63,29 @@ test("the retired MPP profile collection is denied to the owner", async () => {
   await assertFails(getDoc(doc(owner(), "mppProfile/default")));
   await assertFails(setDoc(doc(owner(), "mppProfile/default"), { provinceId: "94" }));
 });
+
+// Pins the shapes the fiscal-year import writes; the rules admit any shape from the owner.
+test("owner can write an imported task and an MPP holiday shape", async () => {
+  await assertSucceeds(setDoc(doc(owner(), "tasks/imported"), {
+    id: "imported",
+    date: "2026-11-05",
+    slot: "AFTERNOON",
+    timeStart: "13:00",
+    timeEnd: "16:30",
+    project: "ประชุม",
+    mpp: {
+      kind: "mission",
+      type: 1,
+      status: "missing",
+      mppId: "TEST-1=",
+      values: { "stkhldr[0][group_psn_id]": "GP-000001", "cnflct_axs[]": ["TX-000001"] },
+      attachments: [{ kind: "pdf", name: "a.pdf", url: "https://mpp.sbpac.go.th/files/mission1/a.pdf" }],
+      lastImportedAt: "2026-12-13T03:00:00.000Z",
+    },
+  }));
+  await assertSucceeds(setDoc(doc(owner(), "holidays/2026-12-05"), {
+    date: "2026-12-05",
+    source: "mpp",
+    mpp: { id: "TEST-H=", status: "sent" },
+  }));
+});

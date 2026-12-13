@@ -685,3 +685,61 @@ test("editMission without files never reads the detail page", async () => {
   assert.equal(calls.length, 3);
   assert.ok(calls[2].init.body instanceof FormData);
 });
+
+const fixture = (name) => readFileSync(new URL(`../fixtures/mpp/${name}`, import.meta.url), "utf8");
+
+test("listMissions posts the empty filter with the CE year and page, and maps MPP's rows", async () => {
+  const { mpp, calls } = signedIn(textResponse(fixture("mission6-list.html")));
+  const result = await mpp.listMissions({ type: 6, yr: 2027, page: 2 });
+  assert.deepEqual(result, {
+    count: 1,
+    rows: [{ id: "TEST-6xxxxxxxxxxxx==", title: "คลิปทดสอบ", dateText: "26 พ.ย. 2569" }],
+  });
+  assert.equal(calls[1].url, `${BASE}/api/mission/mission6_list`);
+  assert.equal(calls[1].init.method, "POST");
+  assert.equal(calls[1].init.headers.cookie, "MPP=sess123");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[1].init.body)), {
+    yr_bg: "2027", topic: "", province_id: "", district_id: "", tambon_id: "", date_b: "", date_e: "", page: "2",
+  });
+});
+
+test("MPP's empty list answers count 0 with no rows", async () => {
+  const { mpp } = signedIn(textResponse(fixture("mission4-list-empty.html")));
+  assert.deepEqual(await mpp.listMissions({ type: 4, yr: 2020, page: 1 }), { count: 0, rows: [] });
+});
+
+// An unreadable list must never read as "MPP has no missions": the import would mark tasks missing.
+test("a list answer that is neither rows nor MPP's empty notice is a failure", async () => {
+  const outage = signedIn(textResponse("<html><body>ระบบปิดปรับปรุง</body></html>"));
+  await assert.rejects(() => outage.mpp.listMissions({ type: 4, yr: 2027, page: 1 }), /list failed/i);
+  const login = signedIn(textResponse(LOGIN_PAGE));
+  await assert.rejects(() => login.mpp.listMissions({ type: 4, yr: 2027, page: 1 }), /login page/i);
+});
+
+test("missionDetail returns the edit page's values, its title and the files it shows", async () => {
+  const { mpp, calls } = signedIn(textResponse(fixture("mission2-edit.html")));
+  const result = await mpp.missionDetail({ type: 2, id: "TEST-2=" });
+  assert.equal(result.status, "success");
+  assert.equal(result.title, "ทดสอบ topic");
+  assert.equal(result.values.topic, "ทดสอบ topic");
+  assert.equal(result.values.date_work, "10/11/2569");
+  assert.equal(result.values.time_b, "08:30:00");
+  assert.equal(Object.hasOwn(result.values, "id"), false);
+  assert.deepEqual(result.attachments, [`${BASE}/files/mission2/TEST-1.jpg`, `${BASE}/files/mission2/TEST-2.jpg`]);
+  assert.equal(calls[1].url, `${BASE}/mission/mission2_edit?id=TEST-2%3D`);
+  assert.equal(calls.length, 2);
+});
+
+test("missionDetail reads the files from the detail page when the edit page shows none", async () => {
+  const { mpp, calls } = signedIn(textResponse(fixture("mission4-edit.html")), textResponse(DETAIL_WITH_IMAGE));
+  const result = await mpp.missionDetail({ type: 4, id: "TEST-4=" });
+  assert.equal(result.title, "ทดสอบ prjct_name");
+  assert.deepEqual(result.attachments, [`${BASE}/files/mission4/b.jpg`]);
+  assert.equal(calls[2].url, `${BASE}/iframe/mission/mission4_dt?id=TEST-4%3D`);
+});
+
+test("missionDetail of an id MPP does not have is not_found", async () => {
+  const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
+  assert.deepEqual(await mpp.missionDetail({ type: 4, id: "gone" }), { status: "not_found" });
+  assert.equal(calls.length, 2);
+});
