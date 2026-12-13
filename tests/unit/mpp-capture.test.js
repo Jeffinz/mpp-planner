@@ -20,6 +20,14 @@ test("capture accepts only read-only page paths", () => {
   }
 });
 
+test("capture accepts MPP form scripts under /js_script/mission/", () => {
+  assert.deepEqual(
+    parseCaptureArgs(["/js_script/mission/mission1_add.js"]).paths,
+    ["/js_script/mission/mission1_add.js"],
+  );
+  assert.throws(() => parseCaptureArgs(["/js_script/other/x.js"]), /read-only/);
+});
+
 test("capture writes under backups/ by default", () => {
   assert.match(parseCaptureArgs(["/devlp/devslf_add"]).outDir, /^backups\/mpp-fixtures\//);
 });
