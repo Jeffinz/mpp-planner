@@ -83,7 +83,6 @@ export const MPP_FIELD_SCHEMA = {
     ...SCHEDULE_FIELDS,
     ...LOCATION_FIELDS,
     { name: "topic", label: "หัวข้อ/กิจกรรมประสานความมือ", kind: "text", required: true },
-    { name: "type_vlntr_id", label: "ประเภทจิตอาสา", kind: "select", required: true, options: "form" },
     { name: "type_cprtn_id", label: "ประสานความร่วมมือ", kind: "select", required: true, options: "form" },
     // Each cooperation type requires its own block; both ship optional for the user to fill.
     { name: "obj_space", label: "วัตถุประสงค์", kind: "textarea", required: false },

@@ -32,7 +32,7 @@ const SCHEMA_ORDER = {
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
     "type_org_id", "type_org_list_id", "othr_org", "frwd_dt", "rslt_act", ...SIGNOFF],
-  3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", ...COOPERATION_FIELDS,
+  3: [...SCHEDULE, ...LOCATION, "topic", "type_cprtn_id", ...COOPERATION_FIELDS,
     "rslt_act", ...SIGNOFF],
   4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "othr_org", "prjct_name",
     "obj_prjct", "msn_vlntr", "rslt_act", "num_prtcpnt"],
@@ -46,7 +46,7 @@ const REQUIRED = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "rslt_act", ...SIGNOFF],
-  3: [...SCHEDULE, ...LOCATION, "topic", "type_vlntr_id", "type_cprtn_id", "rslt_act", ...SIGNOFF],
+  3: [...SCHEDULE, ...LOCATION, "topic", "type_cprtn_id", "rslt_act", ...SIGNOFF],
   4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "prjct_name", "obj_prjct", "msn_vlntr",
     "rslt_act", "num_prtcpnt"],
   5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "act_name", "obj_prjct", "place",
@@ -93,7 +93,7 @@ test("assembleMission fills the task schedule and every other field from values"
 test("assembleMission reads the shared fields from values, with no profile argument", () => {
   const { entries } = assembleMission({
     type: 3,
-    values: { ...SHARED_VALUES, topic: "กิจกรรม", type_vlntr_id: "TV-1", type_cprtn_id: "TC-1", rslt_act: "ผล" },
+    values: { ...SHARED_VALUES, topic: "กิจกรรม", type_cprtn_id: "TC-1", rslt_act: "ผล" },
   });
   const sent = Object.fromEntries(entries);
   assert.equal(sent.province_id, "94");

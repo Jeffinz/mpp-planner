@@ -392,12 +392,12 @@ test("editMission rejects a field the edit page does not have", async () => {
 });
 
 test("editMission drops a schema field the edit page lacks instead of refusing the edit", async () => {
-  // MPP's type 3 add and edit pages have no type_vlntr_id, though the planner schema lists it.
+  // A schema field the live edit page lacks (here the page has no type_cprtn_id) must be dropped, not refuse the edit.
   const page = `<form><input type="hidden" name="id" value="TEST-3="><input name="topic" value="t"></form>`;
   const { mpp, calls } = signedIn(textResponse(page), jsonResponse({ status: "success" }));
-  const result = await mpp.editMission({ type: 3, id: "TEST-3=", entries: [["topic", "ใหม่"], ["type_vlntr_id", "TV-1"]] });
+  const result = await mpp.editMission({ type: 3, id: "TEST-3=", entries: [["topic", "ใหม่"], ["type_cprtn_id", "TC-1"]] });
   assert.deepEqual(result, { status: "success" });
-  assert.equal(calls[2].init.body.get("type_vlntr_id"), null);
+  assert.equal(calls[2].init.body.get("type_cprtn_id"), null);
   assert.equal(calls[2].init.body.get("topic"), "ใหม่");
 });
 
