@@ -231,6 +231,73 @@ test("a 409 keeps the edit and explains", async ({ page }) => {
   expect(stored.map((item) => item.mapValue.fields.url.stringValue)).toEqual([MPP_FILE]);
 });
 
+const pickedCount = (page) => page.locator("#task-files").evaluate((input) => input.files.length);
+
+test("a failed create keeps the picked files, so saving again sends them", async ({ page }) => {
+  const { calls, routes } = relayRoutes({
+    create: (n) => (n === 1 ? { status: 502, body: { error: "mpp request failed" } } : { status: "success", mppId: "mpp-1" }),
+  });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานส่งรูปไม่ผ่าน");
+  await page.locator("#task-files").setInputFiles([png("a.png")]);
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("mpp request failed");
+  await expect(page.locator("#task-files")).toBeVisible();
+  expect(await pickedCount(page)).toBe(1);
+
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls.creates).toHaveLength(2);
+  expect(calls.creates[1].files.map((file) => file.filename)).toEqual(["a.png"]);
+  expect(await pickedCount(page)).toBe(0);
+});
+
+test("a reopened failed create that carried files is not sent without them unless the user says so", async ({ page }) => {
+  const { calls, routes } = relayRoutes({
+    create: (n) => (n === 1 ? { status: "error", message: "MPP ปฏิเสธ" } : { status: "success", mppId: "mpp-1" }),
+  });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานรูปค้าง");
+  await page.locator("#task-files").setInputFiles([png("a.png")]);
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ปฏิเสธ");
+  await closeModal(page);
+
+  await reopen(page, "งานรูปค้าง");
+  expect(await pickedCount(page)).toBe(0);
+  await expect(page.locator("#task-files-note")).toContainText("a.png");
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toContainText("a.png");
+  expect(calls.creates).toHaveLength(1);
+
+  await page.getByLabel("ส่งโดยไม่แนบไฟล์").check();
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls.creates).toHaveLength(2);
+  expect(calls.creates[1].files).toEqual([]);
+});
+
+test("re-picking the files of a reopened failed create sends them", async ({ page }) => {
+  const { calls, routes } = relayRoutes({
+    create: (n) => (n === 1 ? { status: "error", message: "MPP ปฏิเสธ" } : { status: "success", mppId: "mpp-1" }),
+  });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await fillTaskAndMission(page, "งานรูปเลือกใหม่");
+  await page.locator("#task-files").setInputFiles([png("a.png")]);
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("MPP ปฏิเสธ");
+  await closeModal(page);
+
+  await reopen(page, "งานรูปเลือกใหม่");
+  await page.locator("#task-files").setInputFiles([png("b.png")]);
+  await save(page);
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  expect(calls.creates[1].files.map((file) => file.filename)).toEqual(["b.png"]);
+});
+
 test("re-saving a task whose create failed still offers files", async ({ page }) => {
   const { calls, routes } = relayRoutes({
     create: (n) => (n === 1 ? { status: "error", message: "MPP ปฏิเสธ" } : { status: "success", mppId: "mpp-1" }),

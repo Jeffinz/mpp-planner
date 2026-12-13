@@ -650,6 +650,13 @@ async function saveTask(event) {
     blockMppSave(fileError);
     return;
   }
+  // A file input cannot be refilled, so a create that failed with files would otherwise be sent
+  // again without them; that takes the files picked again or the user's word.
+  const unsent = action === "create" ? (stored?.unsentFiles ?? []) : [];
+  if (files.length === 0 && unsent.length > 0 && !$("task-files-skip").checked) {
+    blockMppSave(unsentFilesNote(unsent));
+    return;
+  }
 
   let mpp = { type, values, status: "sending" };
   if (action === "edit") {
@@ -880,6 +887,11 @@ const MPP_NODE_CLASS = {
 const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
 const FILES_ATTACHED_NOTE = "MPP ไม่รองรับการเพิ่มหรือแทนไฟล์ของภารกิจที่มีไฟล์แล้ว";
 const FILES_CREATE_ONLY_NOTE = "ประเภทนี้แนบไฟล์ได้ตอนสร้างภารกิจเท่านั้น";
+// Names the files a failed create carried and the checkbox (its label lives in index.html) that sends without them.
+function unsentFilesNote(names) {
+  const skip = $("task-files-skip-box").textContent.trim();
+  return `MPP ยังไม่ได้รับไฟล์ ${names.join(", ")}: บันทึกอีกครั้งพร้อมไฟล์ หรือเลือก "${skip}"`;
+}
 
 let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
 const mppFieldControls = new Map(); // field name -> its live control in the open modal
@@ -1524,6 +1536,7 @@ function setupMppSection(task) {
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
   lockMppType(Boolean(stored?.mppId));
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
+  $("task-files").value = "";
   renderAttachments(stored, Number($("task-mpp-type").value));
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
@@ -1537,19 +1550,23 @@ function attachmentNode({ kind, name, url }) {
 
 // Shows the files MPP holds for the mission, from MPP's own URLs, and offers the file input only
 // when this save may send files: MPP has no way to remove or replace one file, and an edit that
-// uploads to a mission with files loses images (gotcha 2026-12-05).
+// uploads to a mission with files loses images (gotcha 2026-12-05). The files the user picked
+// stay in the input; callers clear it.
 function renderAttachments(mpp, type) {
   const attachments = mpp?.attachments ?? [];
   $("task-attachments").replaceChildren(...attachments.map(attachmentNode));
   const rule = missionFileRule(type);
   const input = $("task-files");
-  input.value = "";
   input.accept = rule.accept;
   input.multiple = rule.max > 1;
-  const sendsToMpp = mppSaveAction(mpp ? effectiveMpp(mpp) : null) !== "local";
-  input.hidden = !sendsToMpp || !canAddFiles(mpp, type);
+  const action = mppSaveAction(mpp ? effectiveMpp(mpp) : null);
+  input.hidden = action === "local" || !canAddFiles(mpp, type);
+  const unsent = action === "create" && !input.hidden ? (mpp?.unsentFiles ?? []) : [];
+  $("task-files-skip-box").hidden = unsent.length === 0;
+  if (unsent.length === 0) $("task-files-skip").checked = false;
   let note = "";
-  if (mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
+  if (unsent.length > 0) note = unsentFilesNote(unsent);
+  else if (mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
   else if (mpp?.mppId && !EDIT_FILE_TYPES.has(type)) note = FILES_CREATE_ONLY_NOTE;
   $("task-files-note").textContent = note;
 }
@@ -1588,6 +1605,8 @@ async function writeTaskMpp(taskId, mpp) {
     showMppStatus(mpp);
     // A create that bound an id locks the type for the next save from this still-open modal.
     lockMppType(Boolean(mpp.mppId));
+    // Picked files stay for a save that sends again; once MPP holds them they are done.
+    if (mpp.status === "sent") $("task-files").value = "";
     renderAttachments(mpp, Number(mpp.type));
   }
 }
@@ -1598,6 +1617,8 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
   const task = snapshot ?? state.tasks.find((t) => t.id === taskId);
   if (!task?.mpp) return;
   const current = task.mpp;
+  // A failed create remembers the names of the files it carried, so its retry cannot drop them unseen.
+  const unsent = files.length > 0 ? { unsentFiles: files.map((file) => file.name) } : {};
   const { entries, missing } = assembleMission({
     type: current.type,
     task,
@@ -1609,6 +1630,7 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
       ...current,
       status: "error",
       message: `กรอกข้อมูลไม่ครบ: ${missing.map((field) => field.label).join(", ")}`,
+      ...unsent,
     });
     return;
   }
@@ -1617,7 +1639,7 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
     answer = await relay.sendMission({ type: current.type, entries, files });
   } catch (err) {
     console.error(err);
-    await writeTaskMpp(taskId, { ...current, status: "error", message: err.message });
+    await writeTaskMpp(taskId, { ...current, status: "error", message: err.message, ...unsent });
     return;
   }
   if (answer?.status === "success") {
@@ -1648,6 +1670,7 @@ async function sendTaskToMpp(taskId, snapshot = null, files = []) {
     ...current,
     status: "error",
     message: answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`,
+    ...unsent,
   });
 }
 
@@ -1707,6 +1730,7 @@ function bindEvents() {
   $("task-mpp-type").addEventListener("change", () => {
     const type = Number($("task-mpp-type").value);
     renderMppFields(type, readMppValues());
+    $("task-files").value = "";
     renderAttachments(state.tasks.find((t) => t.id === $("task-id").value)?.mpp ?? null, type);
   });
   $("task-mpp-fields").addEventListener("change", onMppParentChange);

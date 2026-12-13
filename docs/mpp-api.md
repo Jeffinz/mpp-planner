@@ -204,6 +204,9 @@ POST /missions/delete               {type, id} → {status, message?}
     (dedupe; ตัด `?tm=` ที่ MPP ต่อท้ายทุกครั้งที่แสดงหน้า). อ่านไม่ได้ = ไม่มี `attachments` แต่ยังเป็น `success`
   - planner เก็บ `mpp.attachments` = `[{kind, name, url}]` จาก URL ของ MPP เท่านั้น ไม่เก็บไฟล์; คำตอบที่ไม่มี
     `attachments` ไม่แตะค่าที่เก็บไว้
+  - create ที่ล้ม (`error`) ขณะแนบไฟล์: ไฟล์ที่เลือกยังอยู่ใน input ของ modal ที่เปิดค้าง (ล้างเมื่อ `sent` หรือเปิด modal
+    ใหม่) และ planner เก็บชื่อไฟล์ใน `mpp.unsentFiles`. input ไฟล์เติมกลับไม่ได้ จึงบล็อกการบันทึก create ครั้งต่อไป
+    ที่ไม่มีไฟล์ จนกว่าจะเลือกไฟล์ใหม่หรือติ๊ก "ส่งโดยไม่แนบไฟล์"; create ใหม่เขียน `mpp` ทั้งก้อนจึงล้าง `unsentFiles` เอง
 
 - `entries` เป็นคู่ `[name, value]` ตามลำดับ และถูกตรวจกับ schema กลาง (`js/domain/mpp-form.js`)
   ฟิลด์นอก schema ถูกปฏิเสธ
