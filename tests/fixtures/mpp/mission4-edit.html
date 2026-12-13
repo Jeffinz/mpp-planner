@@ -1,0 +1,239 @@
+<form class="form form-cs-1" method="post" id="formdata" enctype="multipart/form-data" >
+                    <input type="hidden" name="id" id="id" value="TEST-4=" />
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ปีงบประมาณ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="yr_bg" id="yr_bg"  select-nsrch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="2027" selected="selected">2570</option>
+<option value="2026" >2569</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">วันที่ปฏิบัติงาน <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-calendar-alt"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="date_work" id="date_work" placeholder="--วันที่ปฏิบัติงาน--" readonly data-datepicker value="23/11/2569"/>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลามา <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_b" id="time_b" placeholder="--เวลามา--" readonly value="13:00:00"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลากลับ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_e" id="time_e" placeholder="--เวลากลับ--" readonly value="16:30:00" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder">
+                        สถานที่ปฏิบัติงานจริง
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">จังหวัด <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="province_id" id="province_id"  select-srch>
+<option value="">--กรุณาเลือกจังหวัด--</option>
+<option value="81" >กระบี่</option>
+<option value="91" selected="selected">สตูล</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">อำเภอ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="district_id" id="district_id"  select-srch>
+<option value="">--กรุณาเลือกอำเภอ--</option>
+<option value="9103" >ควนกาหลง</option>
+<option value="9102" selected="selected">ควนโดน</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ตำบล <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="tambon_id" id="tambon_id"  select-srch>
+<option value="">--กรุณาเลือกตำบล--</option>
+<option value="910201" selected="selected" lat="6.814" lng="100.060 ">ควนโดน</option>
+<option value="910202"  lat="6.764" lng="100.101 ">ควนสตอ</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">หมู่บ้าน <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="mcode" id="mcode"  select-srch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="91020110" >ม. 10 คลองบาราเกตุ</option>
+<option value="91020108" selected="selected">ม. 8 ปลักใหญ่ใจดี</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="w-100 pb-3 font-weight-bolder bg-success-o-20 p-3 border border-success rounded mt-5 mb-5">
+                        รายละเอียดภารกิจ: สนับสนุน ศอ.บต.<br/>
+                    </div>
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">ประเภทหน่วยงาน <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                              <select class="form-control" name="type_org_id" id="type_org_id"  select-nsrch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="TO-000001" >หน่วยงานภายใน ศอ.บต.</option>
+<option value="TO-000002" selected="selected">หน่วยงานภายนอก</option>
+</select>
+                        </div>
+                    </div>
+
+                   
+                    <div id="st-21">
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label"><span class="type_org"></span> <span class="text-danger">*</span></label>
+                            <div class="col-sm-5">
+                                  <select class="form-control" name="type_org_list_id" id="type_org_list_id"  select-srch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="TOL-000004" >กระทรวงกลาโหม</option>
+<option value="TOL-000022" selected="selected">กระทรวงมหาดไทย</option>
+</select>
+                            </div>
+                        </div>
+                    </div>
+
+                    
+                    <div id="st-22">
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">หน่วยงานในพื้นที่ <span class="text-danger">*</span></label>
+                            <div class="col-sm-5">
+                                <input type="text" class="form-control" name="othr_org" id="othr_org" placeholder="--หน่วยงานในพื้นที่--" value="ทดสอบ othr_org"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ชื่อโครงการ/กิจกรรม <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <input type="text" class="form-control" name="prjct_name" id="prjct_name" placeholder="เช่น โครงการแก้ไขปัญหาความยากจนชายแดนภาคใต้" value="ทดสอบ prjct_name" />
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">วัตถุประสงค์ของโครงการ/กิจกรรม <span class="text-danger">*</span></label>
+                        <div class="col-sm-8">
+                            <textarea class="form-control" name="obj_prjct" id="obj_prjct" rows="2" placeholder="เช่น เพื่อสำรวจและจัดเก็บข้อมูลครัวเรือนยากจนในพื้นที่ วิเคราะห์สาเหตุความยากจนรายครัวเรือน">ทดสอบ obj_prjct
+บรรทัดสอง</textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ภารกิจของบัณฑิตอาสา <span class="text-danger">*</span></label>
+                        <div class="col-sm-8">
+                            <textarea class="form-control" name="msn_vlntr" id="msn_vlntr" rows="2" placeholder="เช่น ลงพื้นที่สำรวจและจัดเก็บข้อมูลครัวเรือนยากจนตามแบบสอบถามของ ศอ.บต. ประสานผู้ปกครองและสมาชิกในครัวเรือนเพื่อนัดหมายการเยี่ยมบ้าน">ทดสอบ msn_vlntr
+บรรทัดสอง</textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">จำนวนผู้เข้าร่วมกิจกรรม <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="num_prtcpnt" id="num_prtcpnt" placeholder="--จำนวนคน--" value="20" />
+                            </div>
+                            <small class="text-muted font-italic">ระบุจำนวนคน</small>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ผลการดำเนินงานของกิจกรรม <span class="text-danger">*</span></label>
+                        <div class="col-sm-8">
+                            <textarea class="form-control" name="rslt_act" id="rslt_act" rows="2" placeholder="เช่น ลงพื้นที่สำรวจครัวเรือนยากจนได้ 52 ครัวเรือน จากเป้าหมาย 55 ครัวเรือน คิดเป็นร้อยละ 94.5 พบครัวเรือนที่ต้องได้รับความช่วยเหลือ">ทดสอบ rslt_act
+บรรทัดสอง</textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-5">
+                            <div class="preview-img" id="preview-img">
+                                <img src="/imgs/no-img.png" >                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group row st-3">
+                      <label class="col-form-label col-sm-3 " >รูปภาพ </label>
+                      <div class="col-sm-5">
+                       <div class="input-group">
+                            <input type="file" name="file_attch" id="file_attch" class="border rounded p-1 w-100 file_upload" accept="image/*" multiple/>
+                       </div>
+                       <small class="text-muted font-italic">รูปภาพประกอบขณะทำกิจกรรม อัพโหลดรูปภาพ (สูงสุด 2 รูป)</small>
+                      </div>
+                    </div>
+
+
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder ">
+                        ผู้รับรองการปฏิบัติงาน
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">ชื่อ-นามสกุลผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_name" id="spvr_name" placeholder="--ชื่อ-นามสกุลผู้รับรอง--" value="ทดสอบ spvr_name"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ตำแหน่งผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_pstn" id="spvr_pstn" placeholder="--ตำแหน่งผู้รับรอง--" value="ทดสอบ spvr_pstn"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-1"></div>
+
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3"></label>
+                        <div class="col-sm-5">
+                            <button type="button" name="add" value="add" class="btn btn-light-warning btn-edit"><i class="fas fa-save"></i> ยืนยันการแก้ไข</button>
+                        </div>
+                    </div>
+                    
+                </form>
