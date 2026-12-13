@@ -27,6 +27,13 @@ import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from 
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
 import {
+  OTHER_PERSON,
+  STAKEHOLDER_COLUMNS,
+  STAKEHOLDER_COLUMN_LABELS,
+  stakeholderOptions,
+  stakeholderRows,
+} from "./domain/stakeholders.js";
+import {
   editValues,
   effectiveMpp,
   mppDeletePlan,
@@ -1073,7 +1080,7 @@ function isSelectControl(node) {
 // Live MPP rows are read by the first key present: form options already use value/label,
 // while reference rows vary by endpoint.
 const OPTION_VALUE_KEYS = ["value", "district_id", "tambon_id", "mcode", "type_org_list_id", "id"];
-const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "type_org_list_name", "name"];
+const OPTION_LABEL_KEYS = ["label", "district_name_thai", "tambon_name_thai", "moo_name_thai", "type_org_list_name", "group_psn_lst_name", "name"];
 
 // A reference row carries its parent's code too: get_tambon rows hold district_id beside
 // tambon_id, so a key-order lookup read the district. The kind decides the value key.
@@ -1082,6 +1089,7 @@ const REFERENCE_VALUE_KEYS = {
   tambon: "tambon_id",
   moo: "mcode",
   orgs: "type_org_list_id",
+  psn: "group_psn_lst_id",
 };
 
 // MPP's get_moo rows carry separate moo number and name fields, and its own form shows them
@@ -1176,6 +1184,7 @@ async function loadFormFieldOptions(type, fields, values, seq) {
     const carried = carryChoice(liveMppValue(field, values[field.name]), options);
     replaceMppControl(field, mppChoiceInput(field, carried, options));
   }
+  applyStakeholderFormOptions(answer?.fields);
   syncOutsideAgencyField(type);
 }
 
@@ -1255,9 +1264,170 @@ function syncOutsideAgencyField(type) {
   }
 }
 
+// ---------- type 1 stakeholder table ----------
+
+// Columns the user picks from a list; the other-person text is typed. The person list belongs
+// to the row's group, so it loads per row from GET /reference/psn.
+const STAKEHOLDER_CHOICES = [
+  "group_psn_id", "group_psn_lst_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id",
+];
+let stakeholderFormFields = {}; // the add form's option lists for the table's columns
+const personLists = new Map(); // group id -> its loaded person options
+
+const stakeholderRowNodes = (table) => [...table.querySelectorAll(".mpp-stakeholder-row")];
+const stakeholderCell = (row, column) => row.querySelector(`[data-column="${column}"]`);
+
+// One cell. Options null means the list has not loaded, so a typeable stand-in holds the value
+// until it does; an empty list is a select showing only its placeholder.
+function stakeholderControl(index, column, value, options) {
+  const field = { name: `stkhldr[${index}][${column}]`, kind: "select" };
+  const control = options === null
+    ? mppFieldInput({ ...field, kind: "text" }, value)
+    : mppChoiceInput(field, carryChoice(value, options), options);
+  control.dataset.column = column;
+  return control;
+}
+
+function stakeholderFormOptions(column) {
+  const options = optionsOf(stakeholderOptions(stakeholderFormFields, column));
+  return options.length > 0 ? options : null;
+}
+
+function stakeholderCellLabel(index, column, value, options) {
+  return el("label", { "data-cell": column }, STAKEHOLDER_COLUMN_LABELS[column], stakeholderControl(index, column, value, options));
+}
+
+function mppStakeholderRow(index, values) {
+  const row = el("div", { class: "mpp-stakeholder-row", "data-index": index },
+    el("span", { class: "mpp-label" }, `ผู้มีส่วนเกี่ยวข้อง #${index + 1}`));
+  for (const column of STAKEHOLDER_CHOICES) {
+    const value = values[column] ?? "";
+    const options = column === "group_psn_lst_id"
+      ? (personLists.get(values.group_psn_id) ?? (values.group_psn_id ? null : []))
+      : stakeholderFormOptions(column);
+    row.append(stakeholderCellLabel(index, column, value, options));
+  }
+  if (values.group_psn_lst_id === OTHER_PERSON) {
+    row.append(stakeholderCellLabel(index, "group_psn_othr", values.group_psn_othr ?? "", null));
+  }
+  row.append(el("button", {
+    type: "button", class: "ghost", "data-remove-row": "1", onclick: () => removeStakeholderRow(row),
+  }, "ลบแถว"));
+  return row;
+}
+
+// The last row stays: MPP's own form always carries one.
+function refreshStakeholderRemoveButtons(table) {
+  const rows = stakeholderRowNodes(table);
+  for (const row of rows) row.querySelector("[data-remove-row]").hidden = rows.length === 1;
+}
+
+function readStakeholderDom(table) {
+  return stakeholderRowNodes(table).map((row) =>
+    Object.fromEntries(STAKEHOLDER_COLUMNS.map((column) => [column, String(stakeholderCell(row, column)?.value ?? "").trim()])));
+}
+
+function renderStakeholderRows(table, rows) {
+  const list = table.querySelector(".mpp-stakeholder-rows");
+  list.replaceChildren(...rows.map((values, index) => mppStakeholderRow(index, values)));
+  refreshStakeholderRemoveButtons(table);
+  for (const row of stakeholderRowNodes(table)) loadStakeholderPersons(row, mppFieldsSeq);
+}
+
+function removeStakeholderRow(row) {
+  const table = row.closest(".mpp-stakeholders");
+  const rows = readStakeholderDom(table);
+  rows.splice(stakeholderRowNodes(table).indexOf(row), 1);
+  renderStakeholderRows(table, rows);
+}
+
+function addStakeholderRow(table) {
+  renderStakeholderRows(table, [...readStakeholderDom(table), {}]);
+}
+
+function mppStakeholderTable(field, values) {
+  const table = el("div", { class: "mpp-group mpp-stakeholders" },
+    el("span", { class: "mpp-label" }, field.label),
+    el("div", { class: "mpp-stakeholder-rows" }),
+    el("button", { type: "button", class: "ghost", onclick: () => addStakeholderRow(table) }, "+ เพิ่มแถว"));
+  const rows = stakeholderRows(values);
+  renderStakeholderRows(table, rows.length > 0 ? rows : [{}]);
+  return table;
+}
+
+// The other-person text exists only while its row's person is "other", so a hidden value is never sent.
+function syncOtherPerson(row) {
+  const index = Number(row.dataset.index);
+  const show = stakeholderCell(row, "group_psn_lst_id")?.value === OTHER_PERSON;
+  const existing = row.querySelector('[data-cell="group_psn_othr"]');
+  if (show && !existing) {
+    row.querySelector('[data-cell="group_psn_lst_id"]').after(stakeholderCellLabel(index, "group_psn_othr", "", null));
+  } else if (!show && existing) {
+    existing.remove();
+  }
+}
+
+// Fills a row's person list for its group. A group that changes, or a row that leaves the page,
+// while the answer is in flight wins: the stale answer is dropped.
+async function loadStakeholderPersons(row, seq) {
+  const index = Number(row.dataset.index);
+  const group = String(stakeholderCell(row, "group_psn_id")?.value ?? "");
+  if (!group) return;
+  let options = personLists.get(group);
+  if (!options) {
+    let rows;
+    try {
+      rows = await relay.reference("psn", { id: group });
+    } catch (err) {
+      if (seq !== mppFieldsSeq) return;
+      console.error(err);
+      showMppMessage(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`);
+      return;
+    }
+    options = optionsOf(rows, REFERENCE_VALUE_KEYS.psn);
+    personLists.set(group, options);
+  }
+  if (seq !== mppFieldsSeq || !row.isConnected) return;
+  if (String(stakeholderCell(row, "group_psn_id")?.value ?? "") !== group) return;
+  const person = stakeholderCell(row, "group_psn_lst_id");
+  person.replaceWith(stakeholderControl(index, "group_psn_lst_id", person.value, options));
+  syncOtherPerson(row);
+}
+
+function onStakeholderChange(node) {
+  const row = node.closest(".mpp-stakeholder-row");
+  if (node.dataset.column === "group_psn_lst_id") {
+    syncOtherPerson(row);
+    return;
+  }
+  if (node.dataset.column !== "group_psn_id") return;
+  // The person list belongs to the previous group: empty it now, as the place selects do.
+  const person = stakeholderCell(row, "group_psn_lst_id");
+  person.replaceWith(stakeholderControl(Number(row.dataset.index), "group_psn_lst_id", "", []));
+  syncOtherPerson(row);
+  loadStakeholderPersons(row, mppFieldsSeq);
+}
+
+// The add form's option lists arrived: every list-backed cell becomes a select, keeping its value.
+function applyStakeholderFormOptions(fields) {
+  stakeholderFormFields = fields ?? {};
+  for (const row of $("task-mpp-fields").querySelectorAll(".mpp-stakeholder-row")) {
+    const index = Number(row.dataset.index);
+    for (const column of STAKEHOLDER_CHOICES.filter((name) => name !== "group_psn_lst_id")) {
+      const options = stakeholderFormOptions(column);
+      const control = stakeholderCell(row, column);
+      if (options && control) control.replaceWith(stakeholderControl(index, column, control.value, options));
+    }
+  }
+}
+
 // A parent select or combobox changed: its dependent chain resets, then the direct child loads.
 function onMppParentChange(event) {
   const node = event.target;
+  if (node.dataset.column) {
+    onStakeholderChange(node);
+    return;
+  }
   if (!isSelectControl(node) || !node.dataset.field) return;
   const type = Number($("task-mpp-type").value);
   const fields = mppSchema(type);
@@ -1280,9 +1450,15 @@ function renderMppFields(type, values = {}) {
   const seq = ++mppFieldsSeq;
   box.replaceChildren();
   mppFieldControls.clear();
+  personLists.clear();
+  stakeholderFormFields = {};
   const auto = autoFieldNames(type);
   const fields = mppSchema(type).filter((field) => !auto.has(field.name));
   for (const field of fields) {
+    if (field.kind === "stakeholders") {
+      box.append(mppStakeholderTable(field, values));
+      continue;
+    }
     const control = mppFieldInput(field, values[field.name]);
     mppFieldControls.set(field.name, control);
     box.append(mppFieldWrap(field, control));
