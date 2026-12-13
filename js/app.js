@@ -8,7 +8,6 @@ import {
   deleteDoc,
   deleteField,
   onSnapshot,
-  getDocs,
   runTransaction,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -34,9 +33,9 @@ import {
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
-import { bangkokToday, bangkokYearMonth, fiscalYearBE } from "./domain/bangkok-time.js";
+import { bangkokToday, bangkokYearMonth, fiscalYearBE, thaiStamp } from "./domain/bangkok-time.js";
 import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
-import { collectMppHolidays, collectMppRecords, planImport } from "./domain/mpp-import.js";
+import { collectMppHolidays, collectMppRecords, lastImportedAt, planImport } from "./domain/mpp-import.js";
 import {
   EDIT_FILE_TYPES,
   attachmentsFrom,
@@ -187,6 +186,7 @@ function render() {
   renderGrid();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
+  if ($("settings-modal").open) renderSyncLast();
 }
 
 // A course of several days has no slot, so it shows as one strip above the grid, in every month it touches.
@@ -968,25 +968,6 @@ function renderHolidayList() {
   });
 }
 
-// ---------- settings ----------
-
-async function clearAllTasks() {
-  if (!await confirmDialog("ต้องการลบงานทั้งหมดบน Cloud ใช่หรือไม่?")) return;
-  await persist(
-    async () => {
-      // Each batch is all-or-nothing; Firestore caps a batch at 500 writes.
-      const snapshot = await getDocs(collection(db, "tasks"));
-      for (const group of chunk(snapshot.docs, 500)) {
-        const batch = writeBatch(db);
-        group.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-    },
-    "ลบงานทั้งหมดแล้ว",
-    () => showModal("settings-modal", false),
-  );
-}
-
 // ---------- MPP relay ----------
 
 // The client awaits the getter, so it must hand back a token string, never the User object.
@@ -1004,8 +985,15 @@ function fillSyncYears() {
   );
 }
 
+// The newest import time among the tasks: no separate record, so it follows the tasks themselves.
+function renderSyncLast() {
+  const at = lastImportedAt(state.tasks);
+  $("sync-last").textContent = at ? `นำเข้าล่าสุด ${thaiStamp(at)}` : "ยังไม่เคยนำเข้า";
+}
+
 function openSettings() {
   fillSyncYears();
+  renderSyncLast();
   showModal("settings-modal", true);
 }
 
@@ -2037,7 +2025,6 @@ function bindEvents() {
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
-  $("btn-clear-all").addEventListener("click", clearAllTasks);
 
   // Backdrop click and Escape are handled natively by <dialog>.
   // For backdrop click: clicks on the dialog element itself (outside the .sheet) close it.
