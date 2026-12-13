@@ -1379,28 +1379,30 @@ function syncOtherPerson(row) {
   }
 }
 
-// Fills a row's person list for its group. A group that changes, or a row that leaves the page,
+// Fills a row's person list for its group. Only a group picked from MPP's list is looked up:
+// a typed stand-in waits for the form's lists. A failed lookup leaves an empty list, so typed
+// text is never sent as a person code. A group that changes, or a row that leaves the page,
 // while the answer is in flight wins: the stale answer is dropped.
 async function loadStakeholderPersons(row, seq) {
   const index = Number(row.dataset.index);
-  const group = String(stakeholderCell(row, "group_psn_id")?.value ?? "");
-  if (!group) return;
+  const groupControl = stakeholderCell(row, "group_psn_id");
+  const group = String(groupControl?.value ?? "");
+  if (!group || !isSelectControl(groupControl)) return;
+  const isCurrent = () => seq === mppFieldsSeq && row.isConnected
+    && String(stakeholderCell(row, "group_psn_id")?.value ?? "") === group;
   let options = personLists.get(group);
   if (!options) {
-    let rows;
     try {
-      rows = await relay.reference("psn", { id: group });
+      options = optionsOf(await relay.reference("psn", { id: group }), REFERENCE_VALUE_KEYS.psn);
+      personLists.set(group, options);
     } catch (err) {
       if (seq !== mppFieldsSeq) return;
       console.error(err);
       showMppMessage(`โหลดตัวเลือกไม่สำเร็จ: ${err.message}`);
-      return;
+      options = [];
     }
-    options = optionsOf(rows, REFERENCE_VALUE_KEYS.psn);
-    personLists.set(group, options);
   }
-  if (seq !== mppFieldsSeq || !row.isConnected) return;
-  if (String(stakeholderCell(row, "group_psn_id")?.value ?? "") !== group) return;
+  if (!isCurrent()) return;
   const person = stakeholderCell(row, "group_psn_lst_id");
   person.replaceWith(stakeholderControl(index, "group_psn_lst_id", person.value, options));
   syncOtherPerson(row);
@@ -1420,7 +1422,8 @@ function onStakeholderChange(node) {
   loadStakeholderPersons(row, mppFieldsSeq);
 }
 
-// The add form's option lists arrived: every list-backed cell becomes a select, keeping its value.
+// The add form's option lists arrived: every list-backed cell becomes a select, keeping its value,
+// and a row whose group is now a select loads its person list.
 function applyStakeholderFormOptions(fields) {
   stakeholderFormFields = fields ?? {};
   for (const row of $("task-mpp-fields").querySelectorAll(".mpp-stakeholder-row")) {
@@ -1430,6 +1433,7 @@ function applyStakeholderFormOptions(fields) {
       const control = stakeholderCell(row, column);
       if (options && control) control.replaceWith(stakeholderControl(index, column, control.value, options));
     }
+    loadStakeholderPersons(row, mppFieldsSeq);
   }
 }
 

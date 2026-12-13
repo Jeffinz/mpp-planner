@@ -215,6 +215,53 @@ test("changing a row's group clears its person before the new list arrives", asy
   await expect(cell(page, 0, "group_psn_lst_id")).toHaveValue("");
 });
 
+test("a stored row whose person list fails to load shows an empty list, never a typeable box", async ({ page }) => {
+  let peopleFail = false;
+  const routes = missionRoutes([], () => ({ status: "success" }));
+  await openType1(page, {
+    ...routes,
+    reference: (request) => peopleFail && request.url.pathname.endsWith("/psn")
+      ? { status: 502, body: { error: "mpp request failed" } }
+      : routes.reference(request),
+  });
+  await fillType1Body(page);
+  await fillStakeholderRow(page, 0, STAKEHOLDER_CELLS);
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  await page.locator("#btn-close-task").click();
+  peopleFail = true;
+
+  await page.locator(".calendar .badge", { hasText: "งานตารางผู้มีส่วนได้ส่วนเสีย" }).click();
+
+  await expect(page.locator("#task-mpp-status")).toContainText("โหลดตัวเลือกไม่สำเร็จ");
+  const person = cell(page, 0, "group_psn_lst_id");
+  await expect(person).toHaveJSProperty("tagName", "SELECT");
+  await expect(person.locator("option")).toHaveCount(1);
+});
+
+test("a group typed while the form's lists are missing never asks the relay for people", async ({ page }) => {
+  const groups = [];
+  const routes = missionRoutes([], () => ({ status: "success" }));
+  await openType1(page, {
+    ...routes,
+    form: () => ({ status: 502, body: { error: "mpp request failed" } }),
+    reference: (request) => {
+      if (request.url.pathname.endsWith("/psn")) groups.push(request.url.searchParams.get("id"));
+      return routes.reference(request);
+    },
+  });
+  await expect(page.locator("#task-mpp-status")).toContainText("โหลดตัวเลือกไม่สำเร็จ");
+  const group = cell(page, 0, "group_psn_id");
+  await expect(group).toHaveJSProperty("tagName", "INPUT");
+
+  await group.fill("GP-000001");
+  await group.blur();
+  await page.locator("#task-project").click();
+
+  await expect(group).toHaveValue("GP-000001");
+  expect(groups).toEqual([]);
+});
+
 // A bound type 1 task saved before the planner had the table: MPP holds rows, the task none.
 async function bindType1WithoutTable(page) {
   const calls = { creates: [], edits: [] };
