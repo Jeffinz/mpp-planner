@@ -28,6 +28,14 @@ test("capture accepts MPP form scripts under /js_script/mission/", () => {
   assert.throws(() => parseCaptureArgs(["/js_script/other/x.js"]), /read-only/);
 });
 
+test("capture accepts a mission list read, never another /api/ path", () => {
+  const list = "/api/mission/mission4_list?yr_bg=2027&page=1";
+  assert.deepEqual(parseCaptureArgs([list]).paths, [list]);
+  for (const bad of ["/api/mission/mission7_list", "/api/mission/mission4_listx", "/api/mission/mission4_add"]) {
+    assert.throws(() => parseCaptureArgs([bad]), /read-only/, bad);
+  }
+});
+
 test("capture writes under backups/ by default", () => {
   assert.match(parseCaptureArgs(["/devlp/devslf_add"]).outDir, /^backups\/mpp-fixtures\//);
 });
