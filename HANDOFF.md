@@ -37,7 +37,7 @@ Plan 7 now has a Task 0 that builds the missing import UI (decided by นาย�
 1. Create a worktree and task branch (`git worktree add`), run `npm install` then `git checkout package-lock.json`.
 2. Task 0, test first: write `tests/e2e/mpp-import.spec.js` (seven cases listed in the plan), extend `stubRelay` in `tests/e2e/helpers.js` with `/missions/list`, `/missions/detail`, `/development/list`, run it red, then build `runImport()`, the markup, the `conflict` mark and CSS. Run `sh scripts/check` with `run_in_background`, read the diff, commit.
 3. Tasks 1–4 of plan 7 in order (last import time, panel markup and clear-all removal, remove the `mpp-data.json` rows, docs). Decided: `scripts/mpp-sync.mjs` stops writing the root `mpp-data.json` and keeps `backups/mpp/<timestamp>.json`.
-4. One `/code-review medium <branch>` before the merge; then ask นายท่านชาโดว์ for a Firestore export and run the first real import together (writes production Firestore: confirm first).
+4. (Decided 2026-12-14: no marker on the days under a multi-day course; the band is enough.) One `/code-review medium <branch>` before the merge; then ask นายท่านชาโดว์ for a Firestore export and run the first real import together (writes production Firestore: confirm first).
 5. Optional afterwards: the three plan 6 nits above, the `gotchas.md` split.
 
 ## Waiting on the user
@@ -45,7 +45,6 @@ Plan 7 now has a Task 0 that builds the missing import UI (decided by นาย�
 - Live acceptance for plan 5 (holiday add/cancel on `http://localhost:4173`) and the other live write tests: type 1 create/edit/delete; type 4 with 1 image; PDF near 60 MB; video type 6; type 3 create; live import and any write to production Firestore.
 - Decide: delete or keep the untracked `D:\mpp-planner\.taste-skill\` and `D:\mpp-planner\shots\`; delete the remote branch `origin/feat/mpp-import` (still on GitHub); the empty folder `D:\mpp-planner-round2` needs manual deletion.
 - Split `gotchas.md` into `gotchas\<area>.md` (over the size rule).
-- Answer: should each day under a multi-day course carry a marker (plan 6 spec line 29; today day cells show nothing)? No task depends on it.
 - A recent Firestore export before the first real import (`npm run backup` fails under the owner-only rules).
 
 ## Files and places
