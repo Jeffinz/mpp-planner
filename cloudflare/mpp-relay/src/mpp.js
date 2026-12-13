@@ -1,7 +1,7 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
 import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
-import { INPUT_RE, attributes, parseEditForm, textOf } from "./edit-page.js";
+import { INPUT_RE, attributes, parseAttachmentUrls, parseEditForm, textOf } from "./edit-page.js";
 import { allowedFieldNames, isAllowedFieldName } from "../../../js/domain/mpp-form.js";
 import { isStakeholderName } from "../../../js/domain/stakeholders.js";
 
@@ -343,23 +343,39 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     return result;
   }
 
-  // Reads the mission's edit page. A page without an id is not_found only when it carries
-  // MPP's not-found notice; any other page without an id (login, outage) is a failure, so
-  // a lost session never makes the planner drop a mission that still exists.
-  async function fetchEditForm(mission, id, cookie) {
-    const response = await request(
-      "edit page",
-      `/mission/mission${mission}_edit?id=${encodeURIComponent(id)}`,
-      { method: "GET", headers: { cookie, "x-requested-with": "XMLHttpRequest" } }
-    );
+  async function fetchPage(stage, path, cookie) {
+    const response = await request(stage, path, {
+      method: "GET",
+      headers: { cookie, "x-requested-with": "XMLHttpRequest" },
+    });
     const html = await response.text();
-    if (hasPasswordInput(html)) {
-      throw new Error("MPP edit page failed: MPP returned its login page");
-    }
+    if (hasPasswordInput(html)) throw new Error(`MPP ${stage} failed: MPP returned its login page`);
+    return html;
+  }
+
+  // Reads the mission's edit page into its parsed form and its HTML. A page without an id is
+  // not_found only when it carries MPP's not-found notice; any other page without an id (login,
+  // outage) is a failure, so a lost session never makes the planner drop a mission that still exists.
+  async function fetchEditPage(mission, id, cookie) {
+    const html = await fetchPage("edit page", `/mission/mission${mission}_edit?id=${encodeURIComponent(id)}`, cookie);
     const form = parseEditForm(html);
-    if (form.id) return form;
+    if (form.id) return { form, html };
     if (html.includes(NOT_FOUND_NOTICE)) return null;
     throw new Error("MPP edit page failed: no mission id on the page");
+  }
+
+  // The mission's file URLs from its edit page or, when that page shows none, from its detail
+  // page: the edit page's file signal is proven for images only (spec "แนบไฟล์").
+  async function existingFiles(mission, id, cookie, editHtml) {
+    const folder = `/files/mission${mission}/`;
+    const shown = parseAttachmentUrls(editHtml, folder, root);
+    if (shown.length > 0) return shown;
+    const detail = await fetchPage(
+      "detail page",
+      `/iframe/mission/mission${mission}_dt?id=${encodeURIComponent(id)}`,
+      cookie
+    );
+    return parseAttachmentUrls(detail, folder, root);
   }
 
   // Edit entries come first in the caller's order; every other field on the edit page follows
@@ -401,9 +417,9 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
   async function editMission({ type, id, entries = [] }) {
     const mission = missionType(type);
     const cookie = await signIn();
-    const form = await fetchEditForm(mission, id, cookie);
-    if (!form) return { status: "not_found" };
-    const body = editBody(mission, form, id, entries);
+    const page = await fetchEditPage(mission, id, cookie);
+    if (!page) return { status: "not_found" };
+    const body = editBody(mission, page.form, id, entries);
     const response = await request("edit post", `/api/mission/mission${mission}_edit`, {
       method: "POST",
       headers: { cookie, "x-requested-with": "XMLHttpRequest" },
@@ -417,8 +433,8 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
   async function deleteMission({ type, id }) {
     const mission = missionType(type);
     const cookie = await signIn();
-    const form = await fetchEditForm(mission, id, cookie);
-    if (!form) return { status: "not_found" };
+    const page = await fetchEditPage(mission, id, cookie);
+    if (!page) return { status: "not_found" };
     const response = await request("delete post", `/api/mission/mission${mission}_del`, {
       method: "POST",
       headers: {
@@ -429,6 +445,15 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       body: new URLSearchParams({ id }),
     });
     return readMppStatus(await response.text(), "delete post");
+  }
+
+  // The URLs of a mission's files on MPP, or null when MPP has no mission with this id.
+  async function missionFiles({ type, id }) {
+    const mission = missionType(type);
+    const cookie = await signIn();
+    const page = await fetchEditPage(mission, id, cookie);
+    if (!page) return null;
+    return existingFiles(mission, id, cookie, page.html);
   }
 
   async function reference(kind, params = {}) {
@@ -459,5 +484,5 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     return kind === "psn" ? [...rows, OTHER_PERSON_OPTION] : rows;
   }
 
-  return { formOptions, createMission, editMission, deleteMission, reference };
+  return { formOptions, createMission, editMission, deleteMission, missionFiles, reference };
 }

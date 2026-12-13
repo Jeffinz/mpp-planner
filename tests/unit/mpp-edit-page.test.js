@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
+import { parseAttachmentUrls, parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 import { MPP_FIELD_SCHEMA } from "../../js/domain/mpp-form.js";
 
 function fixture(name) {
@@ -160,4 +160,51 @@ test("disabled controls and disabled options are not submitted", () => {
 
 test("MPP's unknown-id page reads as not found", () => {
   assert.equal(parseEditForm(fixture("mission-edit-unknown-id.html")).id, null);
+});
+
+const MPP_ROOT = "https://mpp.example.test";
+
+test("parseAttachmentUrls dedupes the link and image MPP print for each file", () => {
+  const html = `<a href="/files/mission4/a.jpg"><img src="/files/mission4/a.jpg"></a>`
+    + `<a href="/files/mission4/b.jpg"><img src="/files/mission4/b.jpg"></a>`;
+  assert.deepEqual(parseAttachmentUrls(html, "/files/mission4/", MPP_ROOT), [
+    `${MPP_ROOT}/files/mission4/a.jpg`,
+    `${MPP_ROOT}/files/mission4/b.jpg`,
+  ]);
+});
+
+test("parseAttachmentUrls keeps only the mission's own folder on MPP's host", () => {
+  const html = `<img src="/files/mission5/x.jpg"><img src="https://other.example/files/mission4/y.jpg">`
+    + `<img src="/imgs/no-img.png"><img src="${MPP_ROOT}/files/mission4/z.jpg">`;
+  assert.deepEqual(parseAttachmentUrls(html, "/files/mission4/", MPP_ROOT), [`${MPP_ROOT}/files/mission4/z.jpg`]);
+});
+
+test("parseAttachmentUrls drops MPP's cache-busting query so a file has one URL", () => {
+  assert.deepEqual(
+    parseAttachmentUrls(`<img src="/files/mission2/a.jpg?tm=48:13">`, "/files/mission2/", MPP_ROOT),
+    [`${MPP_ROOT}/files/mission2/a.jpg`],
+  );
+});
+
+test("captured detail pages yield their files once each", () => {
+  assert.deepEqual(parseAttachmentUrls(fixture("mission2-detail.html"), "/files/mission2/", MPP_ROOT), [
+    `${MPP_ROOT}/files/mission2/TEST-1.jpg`,
+    `${MPP_ROOT}/files/mission2/TEST-2.jpg`,
+  ]);
+  assert.deepEqual(parseAttachmentUrls(fixture("mission4-detail-no-image.html"), "/files/mission4/", MPP_ROOT), []);
+});
+
+test("a PDF behind MPP's pdf viewer link is read from its file parameter, the export link is not", () => {
+  assert.deepEqual(parseAttachmentUrls(fixture("mission1-detail.html"), "/files/mission1/", MPP_ROOT), [
+    `${MPP_ROOT}/files/mission1/TEST-1.pdf`,
+  ]);
+  assert.deepEqual(parseAttachmentUrls(fixture("mission1-edit.html"), "/files/mission1/", MPP_ROOT), [
+    `${MPP_ROOT}/files/mission1/TEST-1.pdf`,
+  ]);
+});
+
+test("captured edit pages show their images, and the no-image placeholder is not a file", () => {
+  assert.equal(parseAttachmentUrls(fixture("mission2-edit.html"), "/files/mission2/", MPP_ROOT).length, 2);
+  assert.equal(parseAttachmentUrls(fixture("mission5-edit.html"), "/files/mission5/", MPP_ROOT).length, 1);
+  assert.deepEqual(parseAttachmentUrls(fixture("mission4-edit.html"), "/files/mission4/", MPP_ROOT), []);
 });

@@ -531,3 +531,36 @@ test("deleteMission of an id MPP no longer has is not_found with no delete post"
   assert.deepEqual(await mpp.deleteMission({ type: 4, id: "gone" }), { status: "not_found" });
   assert.equal(calls.length, 2);
 });
+
+const EDIT_WITH_IMAGE = `<form><input type="hidden" name="id" value="TEST-4=">
+<div class="preview-img" id="preview-img"><img src="/files/mission4/a.jpg?tm=1:2"></div>
+<input type="file" name="file_attch" accept="image/*" multiple></form>`;
+const EDIT_WITHOUT_FILES = `<form><input type="hidden" name="id" value="TEST-4=">
+<div class="preview-img" id="preview-img"><img src="/imgs/no-img.png"></div>
+<input type="file" name="file_attch" accept="image/*" multiple></form>`;
+const DETAIL_WITH_IMAGE = `<div id="preview-img"><a href="/files/mission4/b.jpg"><img src="/files/mission4/b.jpg"></a></div>`;
+
+test("missionFiles reads the files the edit page shows without opening the detail page", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_WITH_IMAGE));
+  assert.deepEqual(await mpp.missionFiles({ type: 4, id: "TEST-4=" }), [`${BASE}/files/mission4/a.jpg`]);
+  assert.equal(calls.length, 2);
+});
+
+test("missionFiles opens the detail page when the edit page shows no file", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_WITHOUT_FILES), textResponse(DETAIL_WITH_IMAGE));
+  assert.deepEqual(await mpp.missionFiles({ type: 4, id: "TEST-4=" }), [`${BASE}/files/mission4/b.jpg`]);
+  assert.equal(calls[2].url, `${BASE}/iframe/mission/mission4_dt?id=TEST-4%3D`);
+  assert.equal(calls[2].init.method, "GET");
+  assert.equal(calls[2].init.headers.cookie, "MPP=sess123");
+});
+
+test("missionFiles fails when the detail page is MPP's login page", async () => {
+  const { mpp } = signedIn(textResponse(EDIT_WITHOUT_FILES), textResponse(LOGIN_PAGE));
+  await assert.rejects(() => mpp.missionFiles({ type: 4, id: "TEST-4=" }), /detail page failed/i);
+});
+
+test("missionFiles of an id MPP does not have is null", async () => {
+  const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
+  assert.equal(await mpp.missionFiles({ type: 4, id: "gone" }), null);
+  assert.equal(calls.length, 2);
+});
