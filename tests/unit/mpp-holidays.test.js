@@ -2,7 +2,14 @@
 // ABOUTME: Pure data in, pure data out; no relay, Firestore or DOM.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HOLIDAY_DETAIL, findHolidayId, holidayListYear, holidayRemovePlan, planHolidayImport } from "../../js/domain/mpp-holidays.js";
+import {
+  HOLIDAY_DETAIL,
+  findHolidayId,
+  holidayListYear,
+  holidayRemovePlan,
+  holidayStatusText,
+  planHolidayImport,
+} from "../../js/domain/mpp-holidays.js";
 
 const row = (holidayDate, id) => ({ holidayDate, id, detail: HOLIDAY_DETAIL });
 
@@ -99,4 +106,13 @@ test("import drops rows outside the fiscal year and unreadable dates", () => {
   });
   assert.deepEqual(writes.map((write) => write.iso), ["2026-10-01", "2027-09-30"]);
   assert.equal(summary.found, 2);
+});
+
+test("the status line says where a holiday stands with MPP", () => {
+  assert.equal(holidayStatusText({ date: "d", mpp: { status: "sent", id: "h" } }), "อยู่ใน MPP แล้ว");
+  assert.equal(holidayStatusText({ date: "d", mpp: { status: "needs_check", message: "ตรวจเอง" } }), "ตรวจเอง");
+  assert.equal(holidayStatusText({ date: "d", mpp: { status: "error", message: "HTTP 500" } }), "ส่งเข้า MPP ไม่สำเร็จ: HTTP 500");
+  assert.equal(holidayStatusText({ date: "d", source: "mpp", mpp: { status: "sent", id: "h" } }), "อยู่ใน MPP แล้ว · จาก MPP");
+  assert.equal(holidayStatusText({ date: "d" }), "");
+  assert.equal(holidayStatusText(undefined), "");
 });

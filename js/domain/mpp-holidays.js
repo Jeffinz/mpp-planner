@@ -20,6 +20,17 @@ export function findHolidayId(rows, iso) {
   return { problem: matches.length === 0 ? "none" : "ambiguous" };
 }
 
+/** The status line of a holiday in the planner's list; "" for a holiday MPP never heard of. */
+export function holidayStatusText(doc) {
+  const { status, message } = doc?.mpp ?? {};
+  const parts = [];
+  if (status === "sent") parts.push("อยู่ใน MPP แล้ว");
+  else if (status === "needs_check") parts.push(message || "ให้ตรวจใน MPP");
+  else if (status === "error") parts.push(`ส่งเข้า MPP ไม่สำเร็จ: ${message ?? "ไม่ทราบสาเหตุ"}`);
+  if (doc?.source === "mpp") parts.push("จาก MPP");
+  return parts.join(" · ");
+}
+
 /** How cancelling a holiday proceeds and what the confirmation says. */
 export function holidayRemovePlan(doc, iso, thaiDate) {
   if (doc?.mpp?.id) {

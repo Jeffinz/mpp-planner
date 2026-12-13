@@ -27,6 +27,7 @@ import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from 
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
 import { bangkokToday, bangkokYearMonth } from "./domain/bangkok-time.js";
+import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
 import { EDIT_FILE_TYPES, attachmentsFrom, canAddFiles, fileProblem, missionFileRule } from "./domain/mpp-files.js";
 import {
   OTHER_PERSON,
@@ -72,7 +73,7 @@ const state = {
   year: opening.year,
   month: opening.month, // 0-based
   tasks: [],
-  holidays: new Set(), // weekday holidays; doc id = "YYYY-MM-DD"
+  holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
   mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
@@ -762,14 +763,66 @@ async function toggleRest(iso) {
       `ตั้ง ${thaiDate(iso)} เป็นวันทำงานแล้ว`,
     );
   }
+  return setWeekdayHoliday(iso, `ตั้ง ${thaiDate(iso)} เป็นวันหยุดแล้ว`);
+}
+
+// The holiday is stored first, then sent to MPP; a refused send leaves it set with a status.
+function setWeekdayHoliday(iso, message) {
   return persist(
-    () => setDoc(doc(db, "holidays", iso), { date: iso }),
-    `ตั้ง ${thaiDate(iso)} เป็นวันหยุดแล้ว`,
+    () => setDoc(doc(db, "holidays", iso), { date: iso, source: "planner" }),
+    message,
+    () => sendHolidayToMpp(iso),
   );
 }
 
+async function sendHolidayToMpp(iso) {
+  let mpp;
+  try {
+    const answer = await relay.addHoliday({ date: iso, detail: HOLIDAY_DETAIL });
+    mpp = answer.status === "success"
+      ? { status: "sent", id: answer.id }
+      : { status: "needs_check", message: answer.message || `MPP ตอบกลับสถานะ ${answer.status ?? "ไม่ทราบ"}` };
+  } catch (err) {
+    console.error(err);
+    mpp = { status: "error", message: err.message };
+  }
+  await writeHolidayMpp(iso, mpp);
+}
+
+// A holiday cancelled while the send was in flight stays gone, as writeTaskMpp does for tasks.
+async function writeHolidayMpp(iso, mpp) {
+  try {
+    const ref = doc(db, "holidays", iso);
+    const fields = mpp.status === "sent" ? { ...mpp, message: deleteField() } : mpp;
+    await runTransaction(db, async (tx) => {
+      if (!(await tx.get(ref)).exists()) return;
+      tx.set(ref, { mpp: fields }, { merge: true });
+    });
+  } catch (err) {
+    console.error(err);
+    toast("บันทึกสถานะ MPP ของวันหยุดไม่สำเร็จ", "error");
+  }
+}
+
+// A holiday MPP holds is deleted there first; it goes from the planner only once MPP agrees.
 async function removeHoliday(iso) {
-  if (!await confirmDialog(`ยกเลิกวันหยุด ${thaiDate(iso)} ใช่หรือไม่?`)) return;
+  const stored = state.holidays.get(iso);
+  const plan = holidayRemovePlan(stored, iso, thaiDate(iso));
+  if (!await confirmDialog(plan.confirmText)) return;
+  if (plan.mode === "mpp") {
+    try {
+      const answer = await relay.deleteHoliday({ id: stored.mpp.id });
+      if (answer?.status !== "success") {
+        const reason = answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`;
+        toast(`ลบวันหยุดใน MPP ไม่สำเร็จ วันหยุดยังอยู่: ${reason}`, "error");
+        return;
+      }
+    } catch (err) {
+      console.error(err);
+      toast(`ลบวันหยุดใน MPP ไม่สำเร็จ วันหยุดยังอยู่: ${err.message}`, "error");
+      return;
+    }
+  }
   await persist(() => deleteDoc(doc(db, "holidays", iso)), "ยกเลิกวันหยุดแล้ว");
 }
 
@@ -802,17 +855,14 @@ async function addHolidayFromPicker() {
     toast("วันที่นี้เป็นวันหยุดอยู่แล้ว", "error");
     return;
   }
-  await persist(
-    () => setDoc(doc(db, "holidays", iso), { date: iso }),
-    "บันทึกวันหยุดแล้ว",
-  );
+  await setWeekdayHoliday(iso, "บันทึกวันหยุดแล้ว");
 }
 
 function renderHolidayList() {
   const box = $("holiday-list");
   box.replaceChildren();
   const prefix = monthPrefix();
-  const monthHolidays = [...state.holidays]
+  const monthHolidays = [...state.holidays.keys()]
     .filter((h) => h.startsWith(prefix))
     .sort();
 
@@ -826,6 +876,7 @@ function renderHolidayList() {
         "div",
         { class: "hol-row" },
         el("span", {}, thaiDate(iso)),
+        el("span", { class: "hol-status" }, holidayStatusText(state.holidays.get(iso))),
         el(
           "button",
           {
@@ -1791,7 +1842,7 @@ function startRealtimeSync() {
   stops.push(onSnapshot(
     collection(db, "holidays"),
     (snapshot) => {
-      state.holidays = new Set(snapshot.docs.map((d) => d.id));
+      state.holidays = new Map(snapshot.docs.map((d) => [d.id, d.data()]));
       markLoaded("holidays");
     },
     onError("holidays"),
@@ -1830,7 +1881,7 @@ function onAuthChange(user) {
   stopSync?.();
   stopSync = null;
   state.tasks = [];
-  state.holidays = new Set();
+  state.holidays = new Map();
   state.workdays = new Set();
   state.loaded = new Set();
   document.querySelectorAll("dialog[open]").forEach((m) => m.close());
