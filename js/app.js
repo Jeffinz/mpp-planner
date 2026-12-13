@@ -6,6 +6,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  deleteField,
   onSnapshot,
   getDocs,
   runTransaction,
@@ -1337,13 +1338,16 @@ function mppMarkerNode(task) {
 // Writes the task's MPP status alone, so the task fields saved a moment earlier are kept.
 // The write is a transaction that reads the doc first: a task deleted while its mission was
 // in flight stays deleted instead of coming back as an orphan holding only the mpp field.
+// The merge keeps map keys the write leaves out, so a sent status deletes an earlier
+// failure's message explicitly.
 async function writeTaskMpp(taskId, mpp) {
   try {
     const ref = doc(db, "tasks", taskId);
+    const fields = mpp.status === "sent" ? { ...mpp, message: deleteField() } : mpp;
     const written = await runTransaction(db, async (tx) => {
       const snapshot = await tx.get(ref);
       if (!snapshot.exists()) return false;
-      tx.set(ref, { mpp }, { merge: true });
+      tx.set(ref, { mpp: fields }, { merge: true });
       return true;
     });
     if (!written) return;

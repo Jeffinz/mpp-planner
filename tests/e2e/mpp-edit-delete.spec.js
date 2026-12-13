@@ -178,6 +178,24 @@ test("an edit is stored as sending until the relay answers, so a reload asks for
   expect(calls.creates).toHaveLength(1);
 });
 
+test("a successful edit drops the message an earlier failed edit left", async ({ page }) => {
+  const { calls, routes } = relayRoutes({
+    edit: (call) => (call === 1 ? { status: 502, body: { error: "mpp request failed", message: "MPP ล่ม" } } : { status: "success" }),
+  });
+  await stubRelay(page, routes);
+  await createTask(page, "งานข้อความค้าง");
+
+  await reopen(page, "งานข้อความค้าง");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งแล้ว แต่ต้องตรวจสอบใน MPP");
+  await expect.poll(async () => (await storedMpp("งานข้อความค้าง")).message).toBeTruthy();
+
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect.poll(() => calls.edits.length).toBe(2);
+  await expect.poll(async () => (await storedMpp("งานข้อความค้าง")).status).toBe("sent");
+  expect(await storedMpp("งานข้อความค้าง")).not.toHaveProperty("message");
+});
+
 test("an edit clears only the fields the user emptied and leaves fields never filled to MPP", async ({ page }) => {
   const { calls, routes } = relayRoutes();
   await stubRelay(page, routes);
