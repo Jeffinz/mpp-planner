@@ -1,0 +1,18 @@
+<div class="card-body d-flex justify-content-center">
+                
+            <script>
+                swal.fire({
+                    icon : "error",
+                    title : "ข้อความแจ้งเตือน",
+                    text : "ไม่พบข้อมูลที่ต้องการดำเนินการ !",
+                    confirmButtonText: "ตกลง"
+                })
+                .then((value) => {
+                    var href = window.location.href;
+                    window.history.replaceState({}, "", href);
+                    if( "/mission/mission4_list"!="" ) {
+                        window.location.href = "/mission/mission4_list";
+                    }
+                });
+            </script>
+</div>

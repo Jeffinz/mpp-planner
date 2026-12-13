@@ -6,6 +6,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  deleteField,
   onSnapshot,
   getDocs,
   runTransaction,
@@ -22,9 +23,16 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
-import { MPP_FIELD_SCHEMA, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
+import { MPP_FIELD_SCHEMA, assembleEdit, assembleMission, autoFieldNames } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
+import {
+  editValues,
+  effectiveMpp,
+  mppDeletePlan,
+  mppEditStatus,
+  mppSaveAction,
+} from "./domain/mpp-sync.js";
 import {
   SLOTS,
   pad,
@@ -253,7 +261,7 @@ function mppDevelopmentNode(entry) {
 
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
-  const marker = MPP_NODE_CLASS[task.mpp?.status];
+  const marker = mppNodeClass(task);
   return el(
     "button",
     {
@@ -354,7 +362,7 @@ function renderList() {
 
 function listRow(iso, task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
-  const marker = MPP_NODE_CLASS[task.mpp?.status];
+  const marker = mppNodeClass(task);
   return el(
     "button",
     {
@@ -618,15 +626,20 @@ async function saveTask(event) {
   }
 
   // The task is the source of truth, so it is saved with the MPP values before any relay call.
+  // A task bound to an MPP id is edited there; one at MPP without an id is never sent twice.
+  // A create or edit is stored as "sending" until the relay answers, so a reload mid-send
+  // reads it as needs_check.
   const stored = existing?.mpp ?? null;
   const previous = stored ? effectiveMpp(stored) : null;
+  const action = mppSaveAction(previous);
   let mpp = { type, values, status: "sending" };
-  let sending = true;
-  if (previous && (previous.status === "sent" || previous.status === "needs_check")) {
-    // Already at MPP, or waiting for the user's check: never send twice from an edit.
+  if (action === "edit") {
+    const shown = new Set(mppFieldControls.keys());
+    mpp = { ...stored, values: editValues(stored.type, stored.values, values, shown), status: "sending" };
+  } else if (action === "local") {
     mpp = { ...stored, type, values, status: previous.status };
-    sending = false;
   }
+  const sending = action !== "local";
 
   const data = mergeTask(existing, {
     id,
@@ -637,28 +650,58 @@ async function saveTask(event) {
     project,
     mpp,
   });
-  if (sending) $("task-save").disabled = true;
+  // The type stays put while MPP works; writeTaskMpp sets the lock again from the answer.
+  if (sending) {
+    $("task-save").disabled = true;
+    $("task-mpp-type").disabled = true;
+  }
   try {
     await setDoc(doc(db, "tasks", id), data);
   } catch (err) {
     console.error(err);
     $("task-save").disabled = false;
+    lockMppType(Boolean(stored?.mppId));
     toast("บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง", "error");
     return;
   }
   toast("บันทึกข้อมูลสำเร็จ");
   if (sending) {
     showMppStatus({ status: "sending" });
-    await sendTaskToMpp(id, data);
+    if (action === "edit") await sendTaskEditToMpp(id, data);
+    else await sendTaskToMpp(id, data);
     $("task-save").disabled = false;
     return; // keep the modal open so the send result is visible
   }
   showModal("task-modal", false);
 }
 
+// A bound mission is deleted in MPP first; the task goes only once MPP has no such mission,
+// so a refused delete never leaves a mission in MPP that the planner no longer shows.
 async function deleteTask() {
   const id = $("task-id").value;
-  if (!id || !await confirmDialog("คุณต้องการลบงานนี้ใช่หรือไม่?")) return;
+  if (!id) return;
+  const task = state.tasks.find((t) => t.id === id);
+  const stored = task?.mpp ?? null;
+  const typeLabel = MPP_TYPES[stored?.type ?? $("task-mpp-type").value];
+  const plan = mppDeletePlan({ project: task?.project ?? $("task-project").value.trim(), mpp: stored }, typeLabel);
+  if (!await confirmDialog(plan.confirmText)) return;
+  if (plan.mode === "mpp") {
+    $("btn-delete").disabled = true;
+    try {
+      const answer = await relay.deleteMission({ type: stored.type, id: stored.mppId });
+      if (answer?.status !== "success" && answer?.status !== "not_found") {
+        const reason = answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`;
+        toast(`ลบใน MPP ไม่สำเร็จ งานยังอยู่ใน planner: ${reason}`, "error");
+        return;
+      }
+    } catch (err) {
+      console.error(err);
+      toast(`ลบใน MPP ไม่สำเร็จ งานยังอยู่ใน planner: ${err.message}`, "error");
+      return;
+    } finally {
+      $("btn-delete").disabled = false;
+    }
+  }
   await persist(
     () => deleteDoc(doc(db, "tasks", id)),
     "ลบงานเรียบร้อยแล้ว",
@@ -806,19 +849,19 @@ const MPP_STATUS_TEXT = {
   sent: "ส่งเข้า MPP แล้ว",
   needs_check: "ส่งแล้ว แต่ต้องตรวจสอบใน MPP",
   sending: "กำลังส่ง...",
+  missing: "ไม่พบภารกิจนี้ใน MPP",
 };
-// The three states a calendar or list task node can wear.
-const MPP_NODE_CLASS = { sent: "mpp-sent", needs_check: "mpp-needs-check", error: "mpp-error" };
+// The states a calendar or list task node can wear.
+const MPP_NODE_CLASS = {
+  sent: "mpp-sent",
+  needs_check: "mpp-needs-check",
+  error: "mpp-error",
+  missing: "mpp-missing",
+};
 const MPP_FIELDS_PLACEHOLDER = "— เลือก —";
 
 let mppFieldsSeq = 0; // bumped on every render, so stale option answers are dropped
 const mppFieldControls = new Map(); // field name -> its live control in the open modal
-
-// A task saved as "sending" means the page reloaded mid-send: the user must check MPP,
-// and the task is never resent on save.
-function effectiveMpp(mpp) {
-  return mpp.status === "sending" ? { ...mpp, status: "needs_check" } : mpp;
-}
 
 function mppStatusText(mpp) {
   if (!mpp) return "";
@@ -1267,29 +1310,44 @@ function readMppValues() {
   return values;
 }
 
+// An MPP id belongs to one mission type's list, so a bound task cannot change type.
+function lockMppType(bound) {
+  $("task-mpp-type").disabled = bound;
+  $("task-mpp-type-note").hidden = !bound;
+}
+
 function setupMppSection(task) {
   const stored = task?.mpp ?? null;
   populateMppTypes();
   $("task-mpp-type").value = String(stored?.type ?? MPP_DEFAULT_TYPE);
+  lockMppType(Boolean(stored?.mppId));
   renderMppFields(Number($("task-mpp-type").value), stored?.values ?? {});
   showMppStatus(stored ? effectiveMpp(stored) : null);
 }
 
+// A task node wears its effective status, so a send that never answered reads as needs_check.
+function mppNodeClass(task) {
+  return task.mpp ? MPP_NODE_CLASS[effectiveMpp(task.mpp).status] : undefined;
+}
+
 function mppMarkerNode(task) {
-  if (!MPP_NODE_CLASS[task.mpp?.status]) return null;
-  return el("span", { class: "mpp-dot", title: mppStatusText(task.mpp) });
+  if (!mppNodeClass(task)) return null;
+  return el("span", { class: "mpp-dot", title: mppStatusText(effectiveMpp(task.mpp)) });
 }
 
 // Writes the task's MPP status alone, so the task fields saved a moment earlier are kept.
 // The write is a transaction that reads the doc first: a task deleted while its mission was
 // in flight stays deleted instead of coming back as an orphan holding only the mpp field.
+// The merge keeps map keys the write leaves out, so a sent status deletes an earlier
+// failure's message explicitly.
 async function writeTaskMpp(taskId, mpp) {
   try {
     const ref = doc(db, "tasks", taskId);
+    const fields = mpp.status === "sent" ? { ...mpp, message: deleteField() } : mpp;
     const written = await runTransaction(db, async (tx) => {
       const snapshot = await tx.get(ref);
       if (!snapshot.exists()) return false;
-      tx.set(ref, { mpp }, { merge: true });
+      tx.set(ref, { mpp: fields }, { merge: true });
       return true;
     });
     if (!written) return;
@@ -1297,7 +1355,11 @@ async function writeTaskMpp(taskId, mpp) {
     console.error(err);
     toast("บันทึกสถานะ MPP ไม่สำเร็จ", "error");
   }
-  if ($("task-modal").open && $("task-id").value === taskId) showMppStatus(mpp);
+  if ($("task-modal").open && $("task-id").value === taskId) {
+    showMppStatus(mpp);
+    // A create that bound an id locks the type for the next save from this still-open modal.
+    lockMppType(Boolean(mpp.mppId));
+  }
 }
 
 // The only place a mission is sent. `snapshot` is the doc just saved, which Firestore's
@@ -1354,6 +1416,26 @@ async function sendTaskToMpp(taskId, snapshot = null) {
     ...current,
     status: "error",
     message: answer?.message || `MPP ตอบกลับสถานะ ${answer?.status ?? "ไม่ทราบ"}`,
+  });
+}
+
+// Sends a bound task's saved values as an edit of its MPP mission. Whatever fails, the mission
+// still exists, so the task ends sent, needs_check or missing, never error; the next save
+// of a needs_check task tries the edit again.
+async function sendTaskEditToMpp(taskId, snapshot) {
+  const current = snapshot.mpp;
+  const { entries } = assembleEdit({ type: current.type, task: snapshot, values: current.values ?? {} });
+  let result;
+  try {
+    result = mppEditStatus(await relay.editMission({ type: current.type, id: current.mppId, entries }));
+  } catch (err) {
+    console.error(err);
+    result = mppEditStatus({ status: "network", message: err.message });
+  }
+  await writeTaskMpp(taskId, {
+    ...current,
+    ...result,
+    ...(result.status === "sent" ? { sentAt: new Date().toISOString() } : {}),
   });
 }
 

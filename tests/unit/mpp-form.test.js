@@ -7,6 +7,8 @@ import {
   fiscalYear,
   formatMppDate,
   assembleMission,
+  assembleEdit,
+  titleField,
   allowedFieldNames,
   autoFieldNames,
 } from "../../js/domain/mpp-form.js";
@@ -354,4 +356,62 @@ test("autoFieldNames holds only the task schedule fields and the title", () => {
   assert.ok(!autoFieldNames(4).has("province_id"));
   assert.ok(!autoFieldNames(4).has("spvr_name"));
   assert.ok(!autoFieldNames(4).has("obj_prjct"));
+});
+
+const TASK = { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "ประเด็นใหม่" };
+const TYPE2_REQUIRED = {
+  ...SHARED_VALUES, num_prtcpnt: "10", "cmm_gdln_id[]": ["CG-1"], rslt_act: "ผล",
+};
+
+test("titleField names each type's title field", () => {
+  assert.equal(titleField(4), "prjct_name");
+  assert.equal(titleField(5), "act_name");
+  assert.equal(titleField(1), "topic");
+  assert.equal(titleField(9), undefined);
+});
+
+test("assembleEdit lets the task own title, date, times and fiscal year", () => {
+  const { entries } = assembleEdit({ type: 4,
+    task: { date: "2026-11-05", timeStart: "08:30", timeEnd: "12:00", project: "ชื่อใหม่" },
+    values: { prjct_name: "ชื่อเก่า", yr_bg: "2020", obj_prjct: "ว", latitude: "6.8", frwd_dt: "" } });
+  const map = Object.fromEntries(entries);
+  assert.equal(map.prjct_name, "ชื่อใหม่");
+  assert.equal(map.yr_bg, "2027");
+  assert.equal(map.date_work, "05/11/2569");
+  assert.equal(map.time_b, "08:30");
+  assert.equal(map.latitude, "6.8"); // edit-page-only field kept
+  assert.equal(entries.filter(([name]) => name === "prjct_name").length, 1);
+  assert.equal(entries.filter(([name]) => name === "yr_bg").length, 1);
+});
+
+test("assembleEdit sends an emptied optional schema field as an empty string", () => {
+  const { entries } = assembleEdit({ type: 2, task: TASK, values: { ...TYPE2_REQUIRED, frwd_dt: "" } });
+  assert.deepEqual(entries.find(([n]) => n === "frwd_dt"), ["frwd_dt", ""]);
+});
+
+test("assembleEdit omits a schema field absent from values, so the relay keeps MPP's value", () => {
+  const { entries } = assembleEdit({ type: 2, task: TASK, values: TYPE2_REQUIRED });
+  assert.equal(entries.some(([n]) => n === "resolve_issue"), false);
+  assert.equal(entries.some(([n]) => n === "type_org_list_id"), false);
+});
+
+test("assembleEdit sends each checked value and nothing for an empty group", () => {
+  const { entries } = assembleEdit({ type: 2, task: TASK,
+    values: { ...TYPE2_REQUIRED, "cmm_gdln_id[]": ["CG-1", "CG-2"], "cmm_id[]": [] } });
+  assert.deepEqual(entries.filter(([n]) => n === "cmm_gdln_id[]"), [["cmm_gdln_id[]", "CG-1"], ["cmm_gdln_id[]", "CG-2"]]);
+  assert.equal(entries.some(([n]) => n === "cmm_id[]"), false);
+});
+
+test("assembleEdit puts task fields, then schema fields, then edit-page-only fields", () => {
+  const { entries } = assembleEdit({ type: 2, task: TASK,
+    values: { media_link: "https://x", ...TYPE2_REQUIRED, "stkhldr[0][group_psn_id]": "GP-1" } });
+  const names = entries.map(([name]) => name);
+  assert.deepEqual(names.slice(0, 5), ["yr_bg", "date_work", "time_b", "time_e", "topic"]);
+  assert.deepEqual(names.slice(-2), ["media_link", "stkhldr[0][group_psn_id]"]);
+});
+
+test("assembleEdit reports missing required fields like assembleMission", () => {
+  const { missing } = assembleEdit({ type: 2, task: TASK, values: {} });
+  assert.ok(missing.some((field) => field.name === "rslt_act"));
+  assert.ok(!missing.some((field) => field.name === "topic"));
 });

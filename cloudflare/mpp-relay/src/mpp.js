@@ -1,6 +1,8 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
-import { decodeEntities, parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
+import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
+import { INPUT_RE, attributes, parseEditForm, textOf } from "./edit-page.js";
+import { allowedFieldNames } from "../../../js/domain/mpp-form.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -11,29 +13,25 @@ const REFERENCE_PATHS = {
   orgs: "get_org_list",
 };
 const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
-// MPP's own answers to an add post. Anything else (or an unreadable body) is ambiguous:
-// the mission may exist, so the caller must check MPP before sending again.
-const ADD_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
+// MPP's own answers to an add, edit or delete post. Anything else (or an unreadable body) is
+// ambiguous: the mission may exist, so the caller must check MPP before sending again.
+const MPP_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
+// MPP's edit page for an id it does not have shows this notice and no form.
+const NOT_FOUND_NOTICE = "ไม่พบข้อมูลที่ต้องการดำเนินการ";
 
-const ATTRIBUTE_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-const INPUT_RE = /<input\b([^>]*)>/gi;
+/** A caller's request MPP must never receive; `code` says why, `field` names the culprit. */
+export class MppInputError extends Error {
+  constructor(code, message, { field } = {}) {
+    super(message);
+    this.name = "MppInputError";
+    this.code = code;
+    if (field !== undefined) this.field = field;
+  }
+}
+
 const SELECT_RE = /<select\b([^>]*)>([\s\S]*?)<\/select>/gi;
 const OPTION_RE = /<option\b([^>]*)>([\s\S]*?)(?=<option\b|<\/select\b|$)/gi;
 const LABEL_RE = /<label\b([^>]*)>([\s\S]*?)<\/label>/gi;
-
-function attributes(source) {
-  const attrs = {};
-  for (const match of source.matchAll(ATTRIBUTE_RE)) {
-    const name = match[1].toLowerCase();
-    if (Object.hasOwn(attrs, name)) continue;
-    attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "");
-  }
-  return attrs;
-}
-
-function textOf(html) {
-  return decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
-}
 
 function labelsIn(html) {
   const labels = [];
@@ -140,6 +138,32 @@ function sessionCookie(response) {
     .map((cookie) => cookie.split(";")[0].trim())
     .filter((pair) => pair.includes("="))
     .join("; ");
+}
+
+/**
+ * Reads MPP's JSON answer to a post: one of MPP's own statuses, with its message when it has one.
+ * Any other status or an unreadable body is needs_check, because MPP may have acted anyway.
+ */
+function readMppStatus(text, stage) {
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return {
+      status: "needs_check",
+      message: `MPP ${stage} returned a non-JSON response; the result is unconfirmed`,
+    };
+  }
+  const status = typeof payload?.status === "string" ? payload.status : null;
+  if (!MPP_STATUSES.has(status)) {
+    return {
+      status: "needs_check",
+      message: `MPP ${stage} returned ${status ?? "no status"}; the result is unconfirmed`,
+    };
+  }
+  const result = { status };
+  if (typeof payload?.message === "string" && payload.message) result.message = payload.message;
+  return result;
 }
 
 function entryMap(entries) {
@@ -283,27 +307,8 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       headers: { cookie, "x-requested-with": "XMLHttpRequest" },
       body: form,
     });
-    const text = await response.text();
-    let payload;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      return {
-        status: "needs_check",
-        message: "MPP add post returned a non-JSON response; the result is unconfirmed",
-      };
-    }
-
-    const status = typeof payload?.status === "string" ? payload.status : null;
-    if (!ADD_STATUSES.has(status)) {
-      return {
-        status: "needs_check",
-        message: `MPP add post returned ${status ?? "no status"}; the result is unconfirmed`,
-      };
-    }
-    const result = { status };
-    if (typeof payload?.message === "string" && payload.message) result.message = payload.message;
-    if (status !== "success") return result;
+    const result = readMppStatus(await response.text(), "add post");
+    if (result.status !== "success") return result;
 
     try {
       const mppId = await lookupId(mission, cookie, entryMap(entries));
@@ -312,6 +317,82 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
       // Lookup is best-effort; the mission itself was already created.
     }
     return result;
+  }
+
+  // Reads the mission's edit page. A page without an id is not_found only when it carries
+  // MPP's not-found notice; any other page without an id (login, outage) is a failure, so
+  // a lost session never makes the planner drop a mission that still exists.
+  async function fetchEditForm(mission, id, cookie) {
+    const response = await request(
+      "edit page",
+      `/mission/mission${mission}_edit?id=${encodeURIComponent(id)}`,
+      { method: "GET", headers: { cookie, "x-requested-with": "XMLHttpRequest" } }
+    );
+    const html = await response.text();
+    if (hasPasswordInput(html)) {
+      throw new Error("MPP edit page failed: MPP returned its login page");
+    }
+    const form = parseEditForm(html);
+    if (form.id) return form;
+    if (html.includes(NOT_FOUND_NOTICE)) return null;
+    throw new Error("MPP edit page failed: no mission id on the page");
+  }
+
+  // Edit entries come first in the caller's order; every other field on the edit page follows
+  // with its current value, so a field the planner does not know is never blanked.
+  function editBody(type, form, id, entries) {
+    const schemaNames = allowedFieldNames(type);
+    const sent = new Set();
+    const body = new FormData();
+    body.append("id", id);
+    for (const [name, value] of entries) {
+      if (!form.fieldNames.has(name)) {
+        // A schema field MPP's edit page lacks cannot be stored; anything else is refused.
+        if (schemaNames.has(name)) continue;
+        throw new MppInputError("field_not_allowed", `field ${name} is not on the MPP edit form`, { field: name });
+      }
+      sent.add(name);
+      body.append(name, String(value ?? ""));
+    }
+    for (const name of form.fieldNames) {
+      if (sent.has(name) || !Object.hasOwn(form.values, name)) continue;
+      const current = form.values[name];
+      for (const value of Array.isArray(current) ? current : [current]) body.append(name, value);
+    }
+    return body;
+  }
+
+  async function editMission({ type, id, entries = [] }) {
+    const mission = missionType(type);
+    const cookie = await signIn();
+    const form = await fetchEditForm(mission, id, cookie);
+    if (!form) return { status: "not_found" };
+    const body = editBody(mission, form, id, entries);
+    const response = await request("edit post", `/api/mission/mission${mission}_edit`, {
+      method: "POST",
+      headers: { cookie, "x-requested-with": "XMLHttpRequest" },
+      body,
+    });
+    return readMppStatus(await response.text(), "edit post");
+  }
+
+  // MPP's delete takes only the id, with no token. The edit page read first proves the id
+  // exists, so an unknown id is answered without posting a delete.
+  async function deleteMission({ type, id }) {
+    const mission = missionType(type);
+    const cookie = await signIn();
+    const form = await fetchEditForm(mission, id, cookie);
+    if (!form) return { status: "not_found" };
+    const response = await request("delete post", `/api/mission/mission${mission}_del`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({ id }),
+    });
+    return readMppStatus(await response.text(), "delete post");
   }
 
   async function reference(kind, params = {}) {
@@ -341,5 +422,5 @@ export function createMppClient({ baseUrl, user, pass, fetchImpl = fetch }) {
     return Array.isArray(payload) ? payload : [];
   }
 
-  return { formOptions, createMission, reference };
+  return { formOptions, createMission, editMission, deleteMission, reference };
 }

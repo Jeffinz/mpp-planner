@@ -2,7 +2,9 @@
 // ABOUTME: A queued fake fetch keeps every test off the network and away from real credentials.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  MppInputError,
   createMppClient,
   parseFormOptions,
   parseHiddenToken,
@@ -315,4 +317,114 @@ test("parseFormOptions groups selects and checkboxes by name", () => {
   assert.deepEqual(fields.type_manage_id, [{ value: "TM-1", label: "ตัวเลือก ก" }]);
   assert.deepEqual(fields.flag, [{ value: "Y", label: "Y" }]);
   assert.equal(fields.token, undefined);
+});
+
+const EDIT_PAGE = `<form><input type="hidden" name="id" value="TEST-1=">
+<input type="text" name="topic" value="หัวข้อ &amp; ทดสอบ"><input type="file" name="file_attch">
+<select name="type_cnflct_id"><option value="">--</option><option value="TF-000002" selected>x</option></select>
+<label><input type="checkbox" name="cnflct_axs[]" value="TX-1" checked></label>
+<label><input type="checkbox" name="cnflct_axs[]" value="TX-2"></label>
+<textarea name="cnflct_decs">บรรยาย
+สองบรรทัด</textarea><input type="hidden" name="latitude" value="6.8">
+<input type="text" name="frwd_dt" value="เดิม"></form>`;
+
+const UNKNOWN_ID_PAGE = readFileSync(
+  new URL("../fixtures/mpp/mission-edit-unknown-id.html", import.meta.url),
+  "utf8"
+);
+
+function signedIn(...rest) {
+  return client([jsonResponse({ status: "success" }, { cookies: ["MPP=sess123; Path=/; HttpOnly"] }), ...rest]);
+}
+
+test("editMission fetches the edit page, posts id and entries, and fills the fields it did not get", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_PAGE), jsonResponse({ status: "success" }));
+  const result = await mpp.editMission({ type: 1, id: "TEST-1=", entries: [["topic", "ใหม่"], ["frwd_dt", ""]] });
+  assert.deepEqual(result, { status: "success" });
+  assert.equal(calls[1].url, `${BASE}/mission/mission1_edit?id=TEST-1%3D`);
+  assert.equal(calls[1].init.method, "GET");
+  assert.equal(calls[2].url, `${BASE}/api/mission/mission1_edit`);
+  assert.equal(calls[2].init.method, "POST");
+  assert.equal(calls[2].init.headers.cookie, "MPP=sess123");
+  const body = calls[2].init.body;
+  assert.ok(body instanceof FormData);
+  assert.equal(body.get("id"), "TEST-1=");
+  assert.equal(body.get("topic"), "ใหม่");
+  assert.equal(body.get("frwd_dt"), "");
+  assert.deepEqual(body.getAll("cnflct_axs[]"), ["TX-1"]);
+  assert.equal(body.get("cnflct_decs"), "บรรยาย\nสองบรรทัด");
+  assert.equal(body.get("latitude"), "6.8");
+  assert.equal(body.get("token"), null);
+  assert.equal(body.get("file_attch"), null);
+  assert.deepEqual([...body.keys()].slice(0, 3), ["id", "topic", "frwd_dt"]);
+});
+
+test("editMission answers not_found without posting when the page has no id", async () => {
+  const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
+  assert.deepEqual(await mpp.editMission({ type: 4, id: "gone", entries: [] }), { status: "not_found" });
+  assert.equal(calls.length, 2);
+});
+
+test("an edit page with neither an id nor MPP's not-found notice is a failure, not not_found", async () => {
+  const { mpp, calls } = signedIn(textResponse("<html><body>ระบบปิดปรับปรุง</body></html>"));
+  await assert.rejects(() => mpp.editMission({ type: 4, id: "x", entries: [] }), /edit page failed/i);
+  assert.equal(calls.length, 2);
+});
+
+test("an edit page that is the login page is a failure, not not_found", async () => {
+  const { mpp, calls } = signedIn(textResponse(LOGIN_PAGE));
+  await assert.rejects(() => mpp.deleteMission({ type: 4, id: "x" }), /login page/i);
+  assert.equal(calls.length, 2);
+});
+
+test("editMission rejects a field the edit page does not have", async () => {
+  const { mpp, calls } = signedIn(textResponse(EDIT_PAGE));
+  await assert.rejects(
+    () => mpp.editMission({ type: 1, id: "TEST-1=", entries: [["topic", "x"], ["spvr_secret", "y"]] }),
+    (err) => {
+      assert.ok(err instanceof MppInputError);
+      assert.equal(err.code, "field_not_allowed");
+      assert.equal(err.field, "spvr_secret");
+      return true;
+    }
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("editMission drops a schema field the edit page lacks instead of refusing the edit", async () => {
+  // MPP's type 3 add and edit pages have no type_vlntr_id, though the planner schema lists it.
+  const page = `<form><input type="hidden" name="id" value="TEST-3="><input name="topic" value="t"></form>`;
+  const { mpp, calls } = signedIn(textResponse(page), jsonResponse({ status: "success" }));
+  const result = await mpp.editMission({ type: 3, id: "TEST-3=", entries: [["topic", "ใหม่"], ["type_vlntr_id", "TV-1"]] });
+  assert.deepEqual(result, { status: "success" });
+  assert.equal(calls[2].init.body.get("type_vlntr_id"), null);
+  assert.equal(calls[2].init.body.get("topic"), "ใหม่");
+});
+
+test("editMission keeps MPP's duplc and maps a non-JSON answer to needs_check", async () => {
+  const duplicate = signedIn(textResponse(EDIT_PAGE), jsonResponse({ status: "duplc" }));
+  assert.deepEqual(await duplicate.mpp.editMission({ type: 1, id: "TEST-1=", entries: [] }), { status: "duplc" });
+  const garbled = signedIn(textResponse(EDIT_PAGE), textResponse("<html>error</html>"));
+  const result = await garbled.mpp.editMission({ type: 1, id: "TEST-1=", entries: [] });
+  assert.equal(result.status, "needs_check");
+  assert.match(result.message, /edit post/i);
+});
+
+test("deleteMission posts the id form-encoded after checking the edit page", async () => {
+  const page = EDIT_PAGE;
+  const { mpp, calls } = signedIn(textResponse(page), jsonResponse({ status: "success" }));
+  assert.deepEqual(await mpp.deleteMission({ type: 4, id: "TEST-1=" }), { status: "success" });
+  assert.equal(calls[1].url, `${BASE}/mission/mission4_edit?id=TEST-1%3D`);
+  assert.equal(calls[2].url, `${BASE}/api/mission/mission4_del`);
+  assert.equal(calls[2].init.method, "POST");
+  assert.equal(calls[2].init.headers["content-type"], "application/x-www-form-urlencoded");
+  const params = new URLSearchParams(calls[2].init.body);
+  assert.equal(params.get("id"), "TEST-1=");
+  assert.equal(params.get("token"), null);
+});
+
+test("deleteMission of an id MPP no longer has is not_found with no delete post", async () => {
+  const { mpp, calls } = signedIn(textResponse(UNKNOWN_ID_PAGE));
+  assert.deepEqual(await mpp.deleteMission({ type: 4, id: "gone" }), { status: "not_found" });
+  assert.equal(calls.length, 2);
 });

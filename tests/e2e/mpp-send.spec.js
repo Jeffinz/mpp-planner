@@ -8,40 +8,13 @@ import {
   missionRoutes,
   fillMissionFields,
   pickMissionOption,
+  taskDocs,
+  openTaskModal,
+  fillTaskAndMission,
   REFERENCE_ROWS,
   FORM_OPTIONS,
 } from "./helpers.js";
 import { MPP_TYPES } from "../../js/domain/mpp.js";
-
-const FIRESTORE = "http://127.0.0.1:4180";
-const PROJECT = "demo-mpp-planner";
-
-// Reads the task documents the planner wrote, so a blocked save can be proven to write none.
-async function taskDocs() {
-  const res = await fetch(
-    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/tasks`,
-    { headers: { Authorization: "Bearer owner" } },
-  );
-  if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
-  return (await res.json()).documents ?? [];
-}
-
-async function openTaskModal(page) {
-  await page.getByRole("button", { name: "เพิ่มงานใหม่" }).click();
-  await expect(page.locator("#task-modal")).toBeVisible();
-}
-
-// Fills the task fields and the MPP fields a type 4 mission needs from the user.
-async function fillTaskAndMission(page, project, { date = "02/11/2569" } = {}) {
-  await page.locator("#task-date").fill(date); // 02/11/2569 is a Monday
-  await page.locator("#task-project").fill(project);
-  await page.locator("#task-mpp-type").selectOption("4");
-  await fillMissionFields(page);
-  await page.locator('#task-mpp-fields [data-field="obj_prjct"]').fill("วัตถุประสงค์ทดสอบ");
-  await page.locator('#task-mpp-fields [data-field="msn_vlntr"]').fill("ภารกิจทดสอบ");
-  await page.locator('#task-mpp-fields [data-field="rslt_act"]').fill("ผลทดสอบ");
-  await page.locator('#task-mpp-fields [data-field="num_prtcpnt"]').fill("10");
-}
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-11-10T09:00:00"));
@@ -111,9 +84,16 @@ test("(b) a missing required field blocks the save and writes no task", async ({
   expect(await taskDocs()).toHaveLength(0);
 });
 
-test("(c) editing a sent task saves it without sending again", async ({ page }) => {
+test("(c) editing a sent task sends one edit, never a second create", async ({ page }) => {
   const calls = [];
-  await stubRelay(page, missionRoutes(calls, () => ({ status: "success", mppId: "mpp-1" })));
+  const edits = [];
+  await stubRelay(page, {
+    ...missionRoutes(calls, () => ({ status: "success", mppId: "mpp-1" })),
+    edit: ({ body }) => {
+      edits.push(body);
+      return { status: "success" };
+    },
+  });
   await openTaskModal(page);
   await fillTaskAndMission(page, "งานส่งแล้ว");
   await page.getByRole("button", { name: "บันทึก" }).click();
@@ -134,8 +114,14 @@ test("(c) editing a sent task saves it without sending again", async ({ page }) 
 
   await page.locator("#task-project").fill("งานส่งแล้ว แก้ไข");
   await page.getByRole("button", { name: "บันทึก" }).click();
-  await expect(page.locator("#task-modal")).toBeHidden();
+  await expect.poll(() => edits.length).toBe(1);
+  await expect(page.locator("#task-save")).toBeEnabled();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
   expect(calls).toHaveLength(1); // edited only; no second mission
+  expect(edits[0].id).toBe("mpp-1");
+  expect(edits[0].type).toBe(4);
+  expect(Object.fromEntries(edits[0].entries).prjct_name).toBe("งานส่งแล้ว แก้ไข");
+  await page.locator("#btn-close-task").click();
   await expect(
     page.locator(".calendar .badge.mpp-sent", { hasText: "งานส่งแล้ว แก้ไข" }),
   ).toBeVisible();

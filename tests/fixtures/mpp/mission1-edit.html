@@ -1,0 +1,866 @@
+<form class="form form-cs-1" method="post" id="formdata" enctype="multipart/form-data" >
+                    <input type="hidden" name="id" id="id" value="TEST-1=" />
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ปีงบประมาณ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="yr_bg" id="yr_bg"  select-nsrch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="2027" selected="selected">2570</option>
+<option value="2026" >2569</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">วันที่ปฏิบัติงาน <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-calendar-alt"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="date_work" id="date_work" placeholder="--วันที่ปฏิบัติงาน--" readonly data-datepicker value="05/11/2569"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลามา <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_b" id="time_b" placeholder="--เวลามา--" readonly value="08:30:00"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">เวลากลับ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                            <div class="input-group">
+                                <div class="input-group-prepend">
+                                   <span class="input-group-text">
+                                    <i class="far fa-clock"></i>
+                                   </span>
+                                </div>
+                                <input type="text" class="form-control" name="time_e" id="time_e" placeholder="--เวลากลับ--" readonly value="16:30:00" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder">
+                        พื้นที่ปฏิบัติงาน/พื้นที่วิเคราะห์ 
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">จังหวัด <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="province_id" id="province_id"  select-srch>
+<option value="">--กรุณาเลือกจังหวัด--</option>
+<option value="81" >กระบี่</option>
+<option value="91" selected="selected">สตูล</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">อำเภอ <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="district_id" id="district_id"  select-srch>
+<option value="">--กรุณาเลือกอำเภอ--</option>
+<option value="9103" >ควนกาหลง</option>
+<option value="9102" selected="selected">ควนโดน</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ตำบล <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="tambon_id" id="tambon_id"  select-srch>
+<option value="">--กรุณาเลือกตำบล--</option>
+<option value="910201" selected="selected" lat="6.814" lng="100.060 ">ควนโดน</option>
+<option value="910202"  lat="6.764" lng="100.101 ">ควนสตอ</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">หมู่บ้าน <span class="text-danger">*</span></label>
+                        <div class="col-sm-4">
+                              <select class="form-control" name="mcode" id="mcode"  select-srch>
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="91020110" >ม. 10 คลองบาราเกตุ</option>
+<option value="91020108" selected="selected">ม. 8 ปลักใหญ่ใจดี</option>
+</select>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <label class="col-form-label col-sm-3 ">ตำแหน่งบนแผนที่ </label>
+                        <div class="col-sm-8 row">
+                            <div class="col-sm-4 pb-3">
+                                <input type="text" class="form-control" name="latitude" id="latitude" placeholder="--ละติจูด--" value="6.8">
+                            </div>
+                            <div class="col-sm-4 pb-3">
+                                <input type="text" class="form-control" name="longitude" id="longitude" placeholder="--ลองจิจูด--" value="101.2">
+                            </div>
+                            <div class="col-sm-4 pb-3">
+                                <a href="Javascript:;" class="btn btn-light-danger " id="marker" title="" data-original-title="ปักหมุด"><i class="fa fa-map-marker-alt"></i> เลือก</a>
+                            </div>
+                        </div>
+                     </div>
+
+                     
+                    <div class="w-100 pb-3 font-weight-bolder bg-success-o-20 p-3 border border-success rounded mt-5 mb-5">
+                        รายละเอียดภารกิจ: การวิเคราะห์เชิงพื้นที่<br/>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">หัวข้อการวิเคราะห์ <span class="text-danger">*</span></label>
+                        <div class="col-sm-9">
+                            <input type="text" class="form-control" name="topic" id="topic" placeholder="เช่น ความขัดแย้งเชิงวัฒนธรรมของพื้นที่" value="ทดสอบ topic"/>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder">
+                        เครื่องมือที่ 1 : การวิเคราะห์ลักษณะความขัดแย้ง
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="w-100 pb-3 font-weight-bolder mt-5">
+                        1.1 ประเภทของความขัดแย้ง<br/>
+                        <small class="text-info font-italic">เลือกประเภทหลักที่ส่งผลกระทบต่อชุมชนมากที่สุดในปัจจุบัน</small>
+                    </div>
+
+                    <div class="form-group row mb-0">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-9 p-0">
+                            <div class="col-sm-12">
+                                ประเภทความขัดแย้ง <span class="text-danger">*</span>
+                            </div>
+                            <div class="col-sm-12">
+                                <select class="form-control" name="type_cnflct_id" id="type_cnflct_id" select-nsrch>
+<option value="" info="-">--กรุณาเลือกข้อมูล--</option>
+<option value="TF-000001"  data-desc="เช่น ความระแวงต่อเจ้าหน้าที่รัฐ, ข่าวลือด้านความมั่นคง, การบังคับใช้กฎหมาย" info="เช่น ความระแวงต่อเจ้าหน้าที่รัฐ, ข่าวลือด้านความมั่นคง, การบังคับใช้กฎหมาย">สถานการณ์ความไม่สงบ / ความมั่นคง</option>
+<option value="TF-000003" selected="selected" data-desc="เช่น ที่ทำกิน, แหล่งน้ำ, โครงสร้างพื้นฐาน, กองทุนชุมชน" info="เช่น ที่ทำกิน, แหล่งน้ำ, โครงสร้างพื้นฐาน, กองทุนชุมชน">ผลประโยชน์ทางเศรษฐกิจ / ทรัพยากร</option>
+</select>
+                            </div>
+                        </div>
+                        <div class="col-sm-3"></div>
+                        <div class="col-sm-9">
+                            <small class="type_cnflct_decs text-muted">-</small>
+                        </div>
+                    </div>
+                    <div id="cnflct-othr" class="mt-3">
+                        <div class="form-group row mb-0 ">
+                            <label class="col-sm-3 col-form-label"></label>
+                            <div class="col-sm-8">
+                                ระบุความขัดแย้งอื่น ๆ <span class="text-danger">*</span>
+                                <input type="text" class="form-control" name="cnflct_othr" id="cnflct_othr" placeholder="--ระบุประเภทความขัดแย้งอื่น ๆ--" value=""/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row mt-3">
+                        <label class="col-sm-3 col-form-label"> </label>
+                        <div class="col-sm-8">
+                            บรรยายลักษณะของปัญหาที่พบ/สังเกตเห็น <span class="text-danger">*</span>
+                            <textarea class="form-control" name="cnflct_decs" id="cnflct_decs" rows="2" placeholder="เช่น เกิดความขัดแย้งเรื่องวัฒนธรรมของคนในพื้นที่">ทดสอบ cnflct_decs
+บรรทัดสอง</textarea>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-1"></div>
+                    <div class="w-100 pb-3 font-weight-bolder mt-5">
+                        1.2 ระนาบความขัดแย้ง/คู่สัมพันธ์ <span class="text-danger">*</span><br/>
+                        <small class="text-info font-italic">ระบุว่าความไม่เข้าใจนี้เกิดขึ้นระนาบใดหลักๆ (เลือกได้มากกว่า 1 ข้อ)</small>
+                    </div>
+
+                    <div class="form-group row ">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-8 col-form-label">
+                            <div class="checkbox-list">
+
+                                <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center ">
+                                                    <label class="checkbox checkbox-lg checkbox-success  mb-0">
+                                                            <input type="checkbox" name="cnflct_axs[]" value="TX-000001"  />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระนาบแนวตั้ง 
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ประชาชน กับ หน่วยงานรัฐ / เจ้าหน้าที่รัฐ</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center ">
+                                                    <label class="checkbox checkbox-lg checkbox-success  mb-0">
+                                                            <input type="checkbox" name="cnflct_axs[]" value="TX-000002"  />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระนาบแนวราบ
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ประชาชน กับ ประชาชน (กลุ่มต่อกลุ่ม หรือ เครือญาติ)</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center ">
+                                                    <label class="checkbox checkbox-lg checkbox-success  mb-0">
+                                                            <input type="checkbox" name="cnflct_axs[]" value="TX-000003" checked="checked" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระนาบผู้นำ
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ประชาชน กับ ผู้นำท้องที่/ท้องถิ่น/ศาสนา</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center ">
+                                                    <label class="checkbox checkbox-lg checkbox-success  mb-0">
+                                                            <input type="checkbox" name="cnflct_axs[]" value="TX-000004"  />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระนาบระหว่างผู้นำ
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ผู้นำ กับ ผู้นำด้วยกันเอง (เช่น อบต. กับ ผู้ใหญ่บ้าน, ผู้นำศาสนากับผู้นำธรรมชาติ)</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center ">
+                                                    <label class="checkbox checkbox-lg checkbox-success  mb-0">
+                                                            <input type="checkbox" name="cnflct_axs[]" value="TX-000005"  />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระนาบกลุ่มอิทธิพล
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">กลุ่มผลประโยชน์/ทุนภายนอก กับ คนในชุมชน</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                                                    </div>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-1"></div>
+                    <div class="w-100 pb-3 font-weight-bolder mt-5">
+                        1.3 ระดับความรุนแรงและความขัดแย้ง <span class="text-danger">*</span><br/>
+                        <small class="text-info font-italic">ประเมินสภาวะของชุมชนในปัจจุบันตามนิยาม 5 ระดับ</small>
+                    </div>
+
+                    <div class="form-group row mb-0">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-8 col-form-label">
+                            <div class="checkbox-list">
+
+                                <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-danger  mb-0">
+                                                            <input type="radio" name="type_cnflct_lv_id" value="TL-000001" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระดับ 1: ซ่อนเร้น/อึดอัดแต่ไม่แสดงออก
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ไม่มีอาการปะทะ แต่สัมผัสได้ว่าบรรยากาศตึงเครียด คนเริ่มไม่พูดคุยกัน ขาดการร่วมมือแบบหลวมๆ</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-danger  mb-0">
+                                                            <input type="radio" name="type_cnflct_lv_id" value="TL-000002" checked="checked"/>
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระดับ 2: เริ่มแสดงออกทางวาจา/แบ่งกลุ่ม
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">เริ่มมีการวิพากษ์วิจารณ์ สื่อสารคลาดเคลื่อนสูง ข่าวลือแพร่กระจาย เริ่มจับกลุ่มเฉพาะพวกตนเอง</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-danger  mb-0">
+                                                            <input type="radio" name="type_cnflct_lv_id" value="TL-000003" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระดับ 3: ขยายวงกว้าง/ปฏิเสธกิจกรรม
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">แบ่งฝักแบ่งฝ่ายชัดเจน เผชิญหน้าทางสังคม ไม่เข้าร่วมกิจกรรมที่มีอีกฝ่าย มีการบอยคอตเชิงสังคม</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-danger  mb-0">
+                                                            <input type="radio" name="type_cnflct_lv_id" value="TL-000004" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระดับ 4: เผชิญหน้า/ขัดขวาง
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">มีการโต้เถียงรุนแรง ประท้วง หรือยื่นหนังสือร้องเรียน ขัดขวางการดำเนินโครงการอย่างเปิดเผย (ยังไม่มีความรุนแรงทางกายภาพ)</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-danger  mb-0">
+                                                            <input type="radio" name="type_cnflct_lv_id" value="TL-000005" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ระดับ 5: ฝังลึก/ตัดขาด
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">เกิดความแตกแยกถาวร ยุติการสื่อสารระหว่างกันโดยสิ้นเชิง พร้อมขัดขวางทุกวิถีทางหากอีกฝ่ายได้ประโยชน์</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                                                    </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row mt-0">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-8">
+                            บรรยายลักษณะของปัญหาที่พบ/สังเกตเห็น
+                            <textarea class="form-control" name="type_cnflct_lv_decs" id="type_cnflct_lv_decs" rows="2" placeholder="เช่น มีการปะทะกันระหว่างชาวบ้าน">ทดสอบ type_cnflct_lv_decs
+บรรทัดสอง</textarea>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-1"></div>
+                    <div class="w-100 pb-3 font-weight-bolder mt-5">
+                        1.4 ศักยภาพและทางเลือกในการจัดการของบัณฑิตอาสาฯ <span class="text-danger">*</span> <br/>
+                        <small class="text-info font-italic">ประเมินขีดความสามารถของตนเองและกลไกที่มีในการเข้าจัดการปัญหา</small>
+                    </div>
+
+                    <div class="form-group row ">
+                        <label class="col-sm-3 col-form-label"></label>
+                        <div class="col-sm-8 col-form-label">
+                            <div class="checkbox-list">
+
+                                <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-success  mb-0">
+                                                            <input type="radio" name="type_manage_id" value="TL-000001" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        แก้ไขได้ด้วยตนเอง - เน้นการสื่อสาร
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">สามารถเคลียร์ได้เอง / ใช้การจัดเวทีชี้แจง / ให้ข้อมูลที่ถูกต้อง / ทำลายข่าวลือ</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-success  mb-0">
+                                                            <input type="radio" name="type_manage_id" value="TL-000002" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        แก้ไขได้ด้วยตนเอง - เน้นการประสานเชื่อมโยง
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">สามารถจัดการได้ โดยทำหน้าที่เป็นตัวกลาง (Bridge) นัดหมายคู่ขัดแย้งมาพูดคุยกันในพื้นที่ปลอดภัย</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-success  mb-0">
+                                                            <input type="radio" name="type_manage_id" value="TL-000003" checked="checked"/>
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        แก้ไขได้จำกัด - ต้องอาศัยภาคีร่วม
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">ไม่สามารถทำลำพังได้ แต่สามารถออกแบบโครงการเพื่อดึง "ผู้นำศาสนา" หรือ "ผู้ใหญ่บ้าน" มาร่วมเป็นแกนนำแก้ปัญหา</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-success  mb-0">
+                                                            <input type="radio" name="type_manage_id" value="TL-000004" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ส่งต่อเชิงระบบ
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">เกินกลไกของบัณฑิตอาสาฯ มีความเสี่ยงสูง ต้องส่งต่อข้อมูลให้ อำเภอ, ศอ.บต. หรือหน่วยงานเฉพาะทางเข้าจัดการ</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-column mb-3">
+                                            <div class="d-flex flex-row">
+                                                <div class="d-flex align-items-center pr-2">
+                                                    <label class="radio radio-lg radio-success  mb-0">
+                                                            <input type="radio" name="type_manage_id" value="TL-000005" />
+                                                            <span></span>
+                                                    </label>
+                                                </div>
+                                                <div>
+                                                    <div>
+                                                        ไม่สามารถแก้ไขได้ในปัจจุบัน
+                                                    </div>
+                                                    <div>
+                                                        <small class="text-muted">สถานการณ์อันตรายหรือซับซ้อนเกินไป ควรชะลอการทำกิจกรรมในประเด็นนี้ไว้ก่อน</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                                                    </div>
+                        </div>
+                    </div>
+
+
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder">
+                        เครื่องมือที่ 2: การวิเคราะห์ผู้มีส่วนได้ส่วนเสีย (Stakeholder Matrix Tool)
+                    </div>
+
+                    <div class="w-100" id="kt_repeater_3">
+                        <div  data-repeater-list="stkhldr" >
+                                                        <div class="p-3 border border-warning rounded mb-4" data-repeater-item>
+                                <div class="p-3 border rounded bg-gray-100 text-warning font-weight-bolder">ผู้ที่มีส่่วนเกี่ยวข้อง #<span name="no">0</span></div>
+                                <div class="w-100 pb-3 font-weight-bolder mt-5">
+                                    2.1 กลุ่มและสถานะบุคคล (Stakeholder Profile) 
+                                </div>
+                                <div class="form-group row mt-5">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-5">
+                                        กลุ่มคน <span class="text-danger">*</span>
+                                        <select class="form-control" name="group_psn_id"  style="width:100%">
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="GP-000001"  cnt="3">ผู้นำท้องที่</option>
+<option value="GP-000002" selected="selected" cnt="2">ผู้นำท้องถิ่น</option>
+</select>
+                                    </div>
+                                </div>
+                                <div name="type_psn">
+                                    <div class="form-group row mt-5">
+                                        <label class="col-sm-3 col-form-label"></label>
+                                        <div class="col-sm-5">
+                                            ประเภทคน <span class="text-danger">*</span>
+                                            <select class="form-control" name="group_psn_lst_id"  style="width:100%">
+<option value="">--กรุณาเลือกข้อมูล--</option>
+<option value="GPL-000004" >นายก อบต.หรือเทศบาล</option>
+<option value="GPL-000005" selected="selected">สมาชิก อบต.หรือเทศบาล</option>
+</select>
+                                        </div>
+                                    </div>
+                                    <div name="grp_psn_othr">
+                                        <div class="form-group row">
+                                            <label class="col-sm-3 col-form-label"></label>
+                                            <div class="col-sm-5">
+                                                อื่น ๆ ให้ระบุ <span class="text-danger">*</span> 
+                                                <input type="text" class="form-control" name="group_psn_othr" id="group_psn_othr" placeholder="--อื่น ๆ ให้ระบุ--" value=""/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                
+                                <div class="separator separator-dashed my-1"></div>
+                                <div class="w-100 pb-3 font-weight-bolder mt-5">
+                                    2.2 การประเมินอำนาจและผลประโยชน์ (Power vs Interest Grid)
+                                </div>
+
+                                <div class="w-100 pb-3 mt-5 w-100 pl-5">
+                                    2.2.1 ด้านอำนาจ อิทธิพล และบารมี (Power/Influence) <span class="text-danger">*</span>
+                                </div>
+                                <div class="form-group row mb-0">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-8 col-form-label">
+                                        <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="pwr_inflnc_id" value="H" checked="checked"/>
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                สูง
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">พูดแล้วคนฟัง, มีตำแหน่งเป็นทางการ, สามารถระดมคนหรือสั่งการชี้ขาดได้</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="pwr_inflnc_id" value="L" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                ต่ำ
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">ไม่มีตำแหน่ง, ไม่มีเสียงดังในชุมชน, พึ่งพาการตัดสินใจจากคนอื่น</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                                                    </div>
+                                </div>
+
+                                <div class="w-100 pb-3 mt-5 w-100 pl-5">
+                                    2.2.2 ด้านความสนใจ / ผลกระทบที่ได้รับจากประเด็นนั้น (Interest/Impact) <span class="text-danger">*</span>
+                                </div>
+                                <div class="form-group row mb-0">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-8 col-form-label">
+                                        <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="type_impct_id" value="H" checked="checked"/>
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                สูง
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">เป็นผู้ได้ประโยชน์หรือเสียประโยชน์โดยตรง, เดือดร้อนมาก, หรือมีความต้องการแรงกล้า</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="type_impct_id" value="L" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                ต่ำ
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">ไม่ค่อยได้รับผลกระทบ, เรื่องนี้จะเกิดหรือไม่เกิดก็ไม่มีผลกับวิถีชีวิตเขา</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                                                    </div>
+                                </div>
+
+                                <div class="separator separator-dashed my-1"></div>
+                                <div class="w-100 pb-3 font-weight-bolder mt-5">
+                                    2.3 จุดยืน/ทัศนคติต่อปัญหาหรือโครงการ (Stakeholder Attitude) <span class="text-danger">*</span>
+                                </div>
+                                <div class="form-group row mb-0">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-8 col-form-label">
+                                        <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="stkhldr_attd_id" value="C" checked="checked" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                สนับสนุนเต็มที่
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">เห็นด้วยกับการแก้ไข/อยากให้เกิดกิจกรรมสร้างความเข้าใจ</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="stkhldr_attd_id" value="N"  />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                เป็นกลาง / รอดูท่าที
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">ไม่แสดงออกชัดเจน พร้อมเปลี่ยนตามกระแสหลัก</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="stkhldr_attd_id" value="R"  />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                คัดค้าน / ไม่เห็นด้วย
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">มีแนวโน้มต่อต้าน ขัดขวาง หรือไม่ยอมรับข้อมูลใหม่</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                                                    </div>
+                                </div>
+
+                                <div class="separator separator-dashed my-1"></div>
+                                <div class="w-100 pb-3 font-weight-bolder mt-5">
+                                    2.4 การกำหนดระดับการมีส่วนร่วมในโครงการ (Level of Public Participation) <span class="text-danger">*</span>
+                                    <br/><small class="text-info font-italic">ในฐานะผู้ออกแบบโครงการ/กิจกรรม บัณฑิตอาสา ฯ จะดึงคนคนนี้เข้ามาอยู่ในระดับใด (เลือก 1 ข้อ)</small>
+                                </div>
+
+                                <div class="form-group row mb-0">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-8 col-form-label">
+                                        <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="level_pblc_id" value="P1" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                ให้ข้อมูล
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">กลุ่มที่ต้องคอยส่งข่าวสาร/ชี้แจงข้อเท็จจริงให้ทราบ เพื่อไม่ให้เกิดความระแวง</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="level_pblc_id" value="P2" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                รับฟัง
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">กลุ่มที่ต้องเข้าไปทำ ประชาคม/Focus Group เพื่อฟังเสียงสะท้อนและความต้องการก่อนเริ่มทำโครงการ</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="level_pblc_id" value="P3" />
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                
+ร่วมทำ
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">กลุ่มที่ต้องดึงเข้ามาร่วมกิจกรรม หรือเชิญมาเป็นวิทยากร/คณะทำงานร่วมกัน</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-column mb-3">
+                                                    <div class="d-flex flex-row">
+                                                        <div class="d-flex align-items-center pr-2">
+                                                            <label class="radio radio-lg radio-success  mb-0">
+                                                                    <input type="radio" name="level_pblc_id" value="P4" checked="checked"/>
+                                                                    <span></span>
+                                                            </label>
+                                                        </div>
+                                                        <div>
+                                                            <div>
+                                                                ร่วมคิดร่วมตัดสินใจ
+                                                            </div>
+                                                            <div>
+                                                                <small class="text-muted">กลุ่มที่เป็นแกนนำหลักร่วมกับบัณฑิตอาสาฯ ในการขับเคลื่อนโครงการทั้งหมด</small>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                                                    </div>
+                                </div>
+
+                                <div class="form-group row">
+                                    <label class="col-sm-3 col-form-label"></label>
+                                    <div class="col-sm-8">
+                                        หมายเหตุ / เงื่อนไขพิเศษในการเข้าหาคนคนนี้
+                                        <textarea class="form-control" name="level_pblc_decs" id="level_pblc_decs" rows="2" placeholder="--ระบุชื่อ-นามสกุล (ถ้าเปิดเผยได้), ความสัมพันธ์กับกลุ่มอื่น หรือเงื่อนไขพิเศษในการเข้าหาคนคนนี้ --"></textarea>
+                                    </div>
+                                </div>
+
+                                <div class="w-100 mb-6 d-flex justify-content-center" >
+                                    <a href="javascript:;" data-repeater-delete="" class="btn btn-sm font-weight-bolder btn-light-danger ml-2">
+                                        <i class="la la-trash-o"></i>ลบผู้มีส่่วนเกี่ยวข้อง #<span name="no_del">1</span></a>
+                                </div>
+                            </div>
+                                                    </div>
+                        <div class="w-100 mb-6 text-right" >
+                            <a data-repeater-create="" class="btn btn-sm font-weight-bold btn-light-warning">
+                                <i class="la la-plus"></i>
+                                เพิ่มผู้มีส่่วนเกี่ยวข้อง
+                            </a>
+                        </div>
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="form-group row mt-6">
+                      <label class="col-form-label col-sm-3 " >แนบไฟล์ </label>
+                      <div class="col-sm-5">
+                       <div class="input-group">
+                            <input type="file" name="file_attch" id="file_attch" class="border rounded p-1 w-100 file_upload" accept="application/pdf" />
+                            <small class="text-muted">แผนการดำเนินงานของบัณฑิตอาสา ฯ ที่จะแก้ไขความขัดแย้ง</small>
+                       </div>
+                       <a href="/preview/pdf_vw?file=%2Ffiles%2Fmission1%2FTEST-1.pdf" target="_blank" class="btn btn-xs btn-light-info mt-3"><i class="fas fa-file-pdf"></i> ไฟล์แนบ</a>                      </div>
+                    </div>
+
+
+                    <div class="separator separator-dashed my-3"></div>
+                    <div class="w-100 pb-3 font-weight-bolder ">
+                        ผู้รับรองการปฏิบัติงาน
+                    </div>
+                    <div class="separator separator-dashed my-1"></div>
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3 col-form-label">ชื่อ-นามสกุลผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_name" id="spvr_name" placeholder="--ชื่อ-นามสกุลผู้รับรอง--" value="ทดสอบ spvr_name" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-sm-3 col-form-label">ตำแหน่งผู้รับรอง <span class="text-danger">*</span></label>
+                        <div class="col-sm-5">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="spvr_pstn" id="spvr_pstn" placeholder="--ตำแหน่งผู้รับรอง--" value="ทดสอบ spvr_pstn" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="separator separator-dashed my-1"></div>
+
+
+                    <div class="form-group row mt-5">
+                        <label class="col-sm-3"></label>
+                        <div class="col-sm-5">
+                            <button type="button" name="add" value="add" class="btn btn-light-warning btn-edit"><i class="fas fa-save"></i> ยืนยันการแก้ไข</button>
+                        </div>
+                    </div>
+                    
+                </form>

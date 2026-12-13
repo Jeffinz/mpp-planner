@@ -1,4 +1,4 @@
-// ABOUTME: Browser client for the MPP relay Worker: form options, mission posts and reference lookups.
+// ABOUTME: Browser client for the MPP relay Worker: form options, mission create/edit/delete, reference lookups.
 // ABOUTME: Token source and fetch are injected, so nothing here stores credentials or retries.
 import { RELAY_URL } from "../mpp-relay-config.js";
 
@@ -58,6 +58,23 @@ export function createRelayClient({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ type, entries }),
+      });
+    },
+
+    // No content-type header: the browser writes the multipart boundary itself.
+    editMission({ type, id, entries }) {
+      const body = new FormData();
+      body.append("type", String(type));
+      body.append("id", id);
+      body.append("entries", JSON.stringify(entries));
+      return request("/missions/edit", { method: "POST", body });
+    },
+
+    deleteMission({ type, id }) {
+      return request("/missions/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type, id }),
       });
     },
 

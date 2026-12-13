@@ -213,6 +213,50 @@ export function assembleMission({ type, task = {}, values = {} }) {
   return { entries, missing };
 }
 
+/** The field that carries the task's title for this mission type, or undefined. */
+export function titleField(type) {
+  return Object.hasOwn(TITLE_FIELD, type) ? TITLE_FIELD[type] : undefined;
+}
+
+/**
+ * Assembles the entries of an edit to an existing mission.
+ * The task owns the schedule and title; every other schema field is sent only when values
+ * holds it, a cleared one as "" so MPP clears it. A schema field absent from values is left
+ * out, so the relay posts the edit page's current value. Keys of values outside the schema
+ * (fields only MPP's edit page has) follow in their own order. `missing` is as in assembleMission.
+ */
+export function assembleEdit({ type, task = {}, values = {} }) {
+  const fields = fieldsOf(type);
+  const auto = autoFieldNames(type);
+  const entries = [];
+  const missing = [];
+  const add = (name, raw, isGroup) => {
+    if (isGroup || Array.isArray(raw)) {
+      for (const value of [raw ?? []].flat()) entries.push([name, text(value)]);
+    } else {
+      entries.push([name, text(raw)]);
+    }
+  };
+
+  for (const field of fields.filter((candidate) => auto.has(candidate.name))) {
+    const submitted = submittedValues(fieldValue(field.name, { type, task, values }));
+    if (submitted.length === 0 && field.required) missing.push({ name: field.name, label: field.label });
+    for (const value of submitted) entries.push([field.name, value]);
+  }
+  for (const field of fields.filter((candidate) => !auto.has(candidate.name))) {
+    const raw = values[field.name];
+    if (field.required && submittedValues(raw ?? "").length === 0) {
+      missing.push({ name: field.name, label: field.label });
+    }
+    if (Object.hasOwn(values, field.name)) add(field.name, raw, field.name.endsWith("[]"));
+  }
+  const schemaNames = new Set(fields.map((field) => field.name));
+  for (const [name, raw] of Object.entries(values)) {
+    if (!schemaNames.has(name)) add(name, raw, name.endsWith("[]"));
+  }
+  return { entries, missing };
+}
+
 /** Field names a mission of this type may submit, for the relay's whitelist. */
 export function allowedFieldNames(type) {
   return new Set(fieldsOf(type).map((field) => field.name));

@@ -153,7 +153,26 @@ GET  /form/:type                    → ตัวเลือกของ select
 GET  /reference/:kind?id=<parent>   kind = district | tambon | moo | orgs
                                     → ผลของ api_core/get_district|get_tambon|get_moo|get_org_list
 POST /missions                      {type, entries: [[ชื่อฟิลด์, ค่า], ...]}
+POST /missions/edit                 multipart: type, id, entries (JSON) → {status, message?}
+POST /missions/delete               {type, id} → {status, message?}
 ```
+
+- `/missions/edit` และ `/missions/delete` อ่านหน้า `GET /mission/mission<N>_edit?id=<id>` ก่อนทุกครั้ง
+  - หน้า edit ที่ไม่มี `<input name="id">` และมีข้อความ "ไม่พบข้อมูลที่ต้องการดำเนินการ" (MPP ตอบ HTTP 200
+    ไม่มี `<form>` แล้ว redirect ไป list ด้วย JS) → ตอบ `{status: "not_found"}` โดยไม่ post อะไรต่อ
+  - หน้า login หรือหน้าที่ไม่มี id และไม่มีข้อความนั้น → 502 (ไม่ใช่ `not_found`) เพื่อไม่ให้ session ที่หลุด
+    ทำให้ planner ลบงานที่ภารกิจยังอยู่ใน MPP
+- edit post ไป `POST /api/mission/mission<N>_edit` เป็น multipart ไม่มี `token` (หน้า edit มี hidden แค่ `id`)
+  - allowlist ของ `entries` = ชื่อ control ในหน้า edit (ยกเว้น `id`, `token`, `type="file"`); ชื่ออื่นตอบ 400
+    `field <name> is not on the MPP edit form`; ยกเว้นฟิลด์ใน schema กลางที่หน้า edit ไม่มี
+    (ประเภท 3 `type_vlntr_id`) ถูกตัดทิ้งเงียบ ๆ เพราะ MPP ไม่มีที่เก็บ
+  - Worker เติมทุก control ในหน้า edit ที่ `entries` ไม่มี ด้วยค่าปัจจุบันของหน้า (checkbox/radio เฉพาะที่ checked,
+    select ตัวที่ `selected`, textarea ข้อความข้างใน) เพื่อไม่ให้ฟิลด์ที่ planner ไม่รู้จักถูกล้าง;
+    ชื่อใน `entries` ชนะเสมอ planner จึงส่ง `""` เพื่อล้างฟิลด์ได้
+  - ตาราง stakeholder ของประเภท 1 อยู่ใน `data-repeater-list="stkhldr"`; jquery.repeater ของ MPP เปลี่ยนชื่อ
+    control เป็น `stkhldr[<ลำดับเริ่ม 0>][field]` ก่อนส่ง Worker จึงอ่านด้วยชื่อแบบนั้น
+- delete post ไป `POST /api/mission/mission<N>_del` แบบ urlencoded `{id}` ไม่มี token
+- ไฟล์แนบยังไม่รับใน `/missions/edit` (part ที่มีชื่อไฟล์ตอบ 400)
 
 - `entries` เป็นคู่ `[name, value]` ตามลำดับ และถูกตรวจกับ schema กลาง (`js/domain/mpp-form.js`)
   ฟิลด์นอก schema ถูกปฏิเสธ
@@ -167,7 +186,8 @@ POST /missions                      {type, entries: [[ชื่อฟิลด�
 - ไฟล์แนบ: ฟอร์มส่งชื่อ `pic[]` (input ชื่อ `file_attch` แต่ไม่ถูกส่ง); กติกาต่อประเภท 1 = PDF ไฟล์เดียว,
   2–5 = รูปสูงสุด 2, 6 = วิดีโอไฟล์เดียว. **ห้ามส่ง `pic[]` ตอน edit ถ้ามีไฟล์เดิม** (MPP ทำรูปหายหรือแทนผิด
   ดูตารางใน spec รอบ 2); edit ที่ไม่ส่งไฟล์ไม่แตะไฟล์เดิม; ไม่มี endpoint ลบ/แทนไฟล์ทีละไฟล์
-- รอบ 1 เป็นการสร้างทางเดียว: ไม่มีการแก้หรือลบภารกิจใน MPP ตามการแก้/ลบงานใน planner
+- งานที่ผูก `mppId` แล้ว: แก้ใน planner → `/missions/edit`; ลบใน planner → ยืนยันแล้ว `/missions/delete`
+  ก่อนลบใน Firestore. งานที่ส่งแล้วแต่ไม่มี `mppId` (รอบ 1) แก้/ลบเฉพาะใน planner
 
 secrets ของ Worker (ตั้งด้วย `npx wrangler secret put <ชื่อ>` ใน `cloudflare/mpp-relay/`):
 `PROJECT_ID`, `ALLOWED_UID`, `MPP_USER`, `MPP_PASS` — ไม่เก็บในไฟล์หรือในแชท
