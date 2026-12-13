@@ -1,6 +1,7 @@
 // ABOUTME: MPP server-side client for the relay Worker: login, add-form token, mission post and lookup.
 // ABOUTME: Credentials arrive as constructor arguments and never appear in thrown messages or output.
-import { decodeEntities, parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
+import { parseMissionRows } from "../../../scripts/lib/mpp-parse.mjs";
+import { INPUT_RE, attributes, textOf } from "./edit-page.js";
 
 const LOGIN_PATH = "/api/login/check_login";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -15,25 +16,9 @@ const TITLE_FIELDS = ["topic", "prjct_name", "act_name"];
 // the mission may exist, so the caller must check MPP before sending again.
 const ADD_STATUSES = new Set(["success", "time_out", "dup_snd", "duplc"]);
 
-const ATTRIBUTE_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-const INPUT_RE = /<input\b([^>]*)>/gi;
 const SELECT_RE = /<select\b([^>]*)>([\s\S]*?)<\/select>/gi;
 const OPTION_RE = /<option\b([^>]*)>([\s\S]*?)(?=<option\b|<\/select\b|$)/gi;
 const LABEL_RE = /<label\b([^>]*)>([\s\S]*?)<\/label>/gi;
-
-function attributes(source) {
-  const attrs = {};
-  for (const match of source.matchAll(ATTRIBUTE_RE)) {
-    const name = match[1].toLowerCase();
-    if (Object.hasOwn(attrs, name)) continue;
-    attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "");
-  }
-  return attrs;
-}
-
-function textOf(html) {
-  return decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
-}
 
 function labelsIn(html) {
   const labels = [];
