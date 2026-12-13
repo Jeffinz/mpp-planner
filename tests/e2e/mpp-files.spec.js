@@ -298,6 +298,21 @@ test("re-picking the files of a reopened failed create sends them", async ({ pag
   expect(calls.creates[1].files.map((file) => file.filename)).toEqual(["b.png"]);
 });
 
+test("the files box hides when it offers no input, no file and no note", async ({ page }) => {
+  const { routes } = relayRoutes({ create: () => ({ status: "dup_snd", message: "ส่งซ้ำ" }) });
+  await stubRelay(page, routes);
+  await openTaskModal(page);
+  await expect(page.locator("#task-files-box")).toBeVisible();
+  await fillTaskAndMission(page, "งานรอตรวจ");
+  await save(page);
+  await expect(page.locator("#task-files")).toBeHidden();
+  await expect(page.locator("#task-files-box")).toBeHidden();
+  await closeModal(page);
+
+  await reopen(page, "งานรอตรวจ");
+  await expect(page.locator("#task-files-box")).toBeHidden();
+});
+
 test("re-saving a task whose create failed still offers files", async ({ page }) => {
   const { calls, routes } = relayRoutes({
     create: (n) => (n === 1 ? { status: "error", message: "MPP ปฏิเสธ" } : { status: "success", mppId: "mpp-1" }),

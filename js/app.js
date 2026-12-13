@@ -1569,6 +1569,8 @@ function renderAttachments(mpp, type) {
   else if (mpp?.mppId && attachments.length > 0) note = FILES_ATTACHED_NOTE;
   else if (mpp?.mppId && !EDIT_FILE_TYPES.has(type)) note = FILES_CREATE_ONLY_NOTE;
   $("task-files-note").textContent = note;
+  // A box with nothing to show or pick would be an empty frame.
+  $("task-files-box").hidden = input.hidden && attachments.length === 0 && note === "";
 }
 
 // A task node wears its effective status, so a send that never answered reads as needs_check.
