@@ -23,8 +23,8 @@ export const MPP_TYPES = {
 
 function toIso(y, m, d) {
   // Date rolls 31/04 over to 1/05, so a round trip exposes impossible days.
-  const date = new Date(y, m, d);
-  if (date.getFullYear() !== y || date.getMonth() !== m || date.getDate() !== d) return null;
+  const date = new Date(Date.UTC(y, m, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m || date.getUTCDate() !== d) return null;
   return ymd(y, m, d);
 }
 

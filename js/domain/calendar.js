@@ -59,9 +59,10 @@ export const formatThaiShort = (iso) => {
 export const thaiMonthYear = (year, month) => `${MONTHS[month]} ${year + 543}`;
 
 // Cells for a Sunday-first month grid: null for each blank before day 1, then ISO dates.
+// Calendar math reads UTC components, so the machine's zone never moves a day.
 export function monthCells(year, month) {
-  const lead = new Date(year, month, 1).getDay();
-  const days = new Date(year, month + 1, 0).getDate();
+  const lead = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return [
     ...Array(lead).fill(null),
     ...Array.from({ length: days }, (_, i) => ymd(year, month, i + 1)),
@@ -85,15 +86,15 @@ export function parseThaiDate(text) {
   if (be < 2400) return null;
   const y = be - 543;
   // Date rolls 31/04 over to 1/05, so a round trip exposes impossible days.
-  const date = new Date(y, m - 1, d);
-  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d)
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d)
     return null;
   return ymd(y, m - 1, d);
 }
 
 export function isWeekend(iso) {
   const [y, m, d] = iso.split("-").map(Number);
-  const weekday = new Date(y, m - 1, d).getDay();
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return weekday === 0 || weekday === 6;
 }
 
