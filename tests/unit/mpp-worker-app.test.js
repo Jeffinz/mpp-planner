@@ -660,3 +660,81 @@ test("a create with a PDF for type 1 is accepted", async () => {
   assert.equal(response.status, 200);
   assert.equal(calls.length, 1);
 });
+
+// A relay whose MPP client records every list and detail read.
+function listingApp() {
+  const calls = [];
+  const { app } = buildApp({
+    overrides: {
+      async listMissions(args) {
+        calls.push(args);
+        return { count: 1, rows: [{ id: "TEST-4=", title: "กิจกรรม", dateText: "5 พ.ย. 2569" }] };
+      },
+      async missionDetail(args) {
+        calls.push(args);
+        if (args.id === "gone") return { status: "not_found" };
+        return { status: "success", title: "กิจกรรม", values: { prjct_name: "กิจกรรม" }, attachments: [] };
+      },
+    },
+  });
+  return { app, calls };
+}
+
+test("GET /missions/list passes type, CE year and page to MPP and answers its rows", async () => {
+  const { app, calls } = listingApp();
+  const response = await app(getRequest("/missions/list?type=4&yr=2027&page=2"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), ALLOWED_ORIGIN);
+  assert.deepEqual(await response.json(), {
+    count: 1, rows: [{ id: "TEST-4=", title: "กิจกรรม", dateText: "5 พ.ย. 2569" }],
+  });
+  assert.deepEqual(calls, [{ type: 4, yr: 2027, page: 2 }]);
+});
+
+test("GET /missions/list refuses a BE year, a bad page and a bad type before MPP", async () => {
+  const { app, calls } = listingApp();
+  for (const query of [
+    "type=4&yr=2570&page=1", // a BE year sent by mistake reads 0 rows at MPP (gotcha 2026-12-03)
+    "type=4&yr=27&page=1",
+    "type=4&yr=2027&page=0",
+    "type=4&yr=2027&page=101",
+    "type=4&yr=2027&page=1.5",
+    "type=4&yr=2027",
+    "type=9&yr=2027&page=1",
+  ]) {
+    const response = await app(getRequest(`/missions/list?${query}`));
+    assert.equal(response.status, 400, query);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("GET /missions/detail answers MPP's values and files, and 404 for an id MPP lacks", async () => {
+  const { app } = listingApp();
+  const found = await app(getRequest("/missions/detail?type=4&id=TEST-4%3D"));
+  assert.equal(found.status, 200);
+  assert.deepEqual(await found.json(), {
+    status: "success", title: "กิจกรรม", values: { prjct_name: "กิจกรรม" }, attachments: [],
+  });
+  const gone = await app(getRequest("/missions/detail?type=4&id=gone"));
+  assert.equal(gone.status, 404);
+  assert.deepEqual(await gone.json(), { error: "not_found" });
+  const noId = await app(getRequest("/missions/detail?type=4"));
+  assert.equal(noId.status, 400);
+});
+
+test("the list and detail routes need a valid token", async () => {
+  const { app, calls } = listingApp();
+  const response = await app(getRequest("/missions/list?type=4&yr=2027&page=1", { token: null }));
+  assert.equal(response.status, 401);
+  const detail = await app(getRequest("/missions/detail?type=4&id=x", { token: "bad-token" }));
+  assert.equal(detail.status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test("an MPP failure while listing is a 502", async () => {
+  const { app } = buildApp({
+    overrides: { async listMissions() { throw new Error("MPP list failed: the answer is not a mission list"); } },
+  });
+  const response = await app(getRequest("/missions/list?type=4&yr=2027&page=1"));
+  assert.equal(response.status, 502);
+});
