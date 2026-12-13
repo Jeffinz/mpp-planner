@@ -7,6 +7,7 @@ import {
   parseMissionRows,
   parseRowCount,
 } from "./lib/mpp-parse.mjs";
+import { signIn } from "./lib/mpp-session.mjs";
 
 const BASE = process.env.MPP_BASE_URL ?? "https://mpp.sbpac.go.th";
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];
@@ -55,29 +56,6 @@ function requireEnv(name) {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set`);
   return value;
-}
-
-async function signIn(user, pass) {
-  const res = await fetch(`${BASE}/api/login/check_login`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      "x-requested-with": "XMLHttpRequest",
-    },
-    body: new URLSearchParams({ user, pass }),
-  });
-  const text = await res.text();
-  let payload;
-  try {
-    payload = JSON.parse(text);
-  } catch {
-    throw new Error(`sign-in returned non-JSON (HTTP ${res.status})`);
-  }
-  if (payload.status !== "success") throw new Error(`sign-in refused: ${payload.status ?? "unknown status"}`);
-  const cookies = res.headers.getSetCookie?.() ?? [];
-  const session = cookies.map((cookie) => cookie.split(";")[0]).filter((cookie) => cookie.includes("="));
-  if (session.length === 0) throw new Error("sign-in succeeded but set no session cookie");
-  return session.join("; ");
 }
 
 async function postForm(cookie, path, params) {
@@ -129,7 +107,7 @@ async function main() {
   const apiYear = beYear - 543;
 
   console.log(`MPP ${BASE}, ปีงบประมาณ ${beYear} (API yr_bg=${apiYear})`);
-  const cookie = await signIn(user, pass);
+  const cookie = await signIn({ base: BASE, user, pass });
   console.log("sign-in ok");
 
   const dump = {
