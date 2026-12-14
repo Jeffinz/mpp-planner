@@ -21,6 +21,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
+import { buildOperations } from "./domain/sync-writes.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
 import {
   assembleDevelopment,
@@ -940,23 +941,20 @@ function importProgressText({ type, done, total }) {
 }
 
 function importSummaryText(plan, holidayPlan) {
-  const { found, updated, created, missing, needsCheck, skipped } = plan.summary;
-  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · หาย ${missing} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
+  const { found, updated, created, deleted, needsCheck, skipped } = plan.summary;
+  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · ลบ ${deleted} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
 }
 
-// Writes the planned tasks and holidays in batches of 500, the most Firestore takes at once.
-// A batch is all-or-nothing, so `onCommitted` tells the caller how many writes are safe if a later batch fails.
-async function writeImport(plan, holidayPlan, onCommitted) {
-  const writes = [
-    ...plan.writes.map(({ id, data }) => {
-      const taskId = id ?? doc(collection(db, "tasks")).id;
-      return (batch) => batch.set(doc(db, "tasks", taskId), { ...data, id: taskId });
-    }),
-    ...holidayPlan.writes.map(({ iso, data }) => (batch) => batch.set(doc(db, "holidays", iso), data)),
-  ];
-  for (const group of chunk(writes, 500)) {
+// Applies the operations in batches of 500, the most Firestore takes at once.
+// A batch is all-or-nothing, so `onCommitted` tells the caller how many operations are safe if a later batch fails.
+async function writeImport(operations, onCommitted) {
+  for (const group of chunk(operations, 500)) {
     const batch = writeBatch(db);
-    group.forEach((write) => write(batch));
+    for (const { kind, collection: name, id, data } of group) {
+      const ref = doc(db, name, id);
+      if (kind === "delete") batch.delete(ref);
+      else batch.set(ref, data);
+    }
     await batch.commit();
     onCommitted(group.length);
   }
@@ -982,8 +980,9 @@ async function runImport() {
     const now = new Date().toISOString();
     const plan = planImport({ tasks: state.tasks, records, beYear, now });
     const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear, now });
-    total = plan.writes.length + holidayPlan.writes.length;
-    await writeImport(plan, holidayPlan, (count) => { written += count; });
+    const operations = buildOperations({ plan, holidayPlan, newTaskId: () => doc(collection(db, "tasks")).id });
+    total = operations.length;
+    await writeImport(operations, (count) => { written += count; });
     summary.textContent = importSummaryText(plan, holidayPlan);
   } catch (err) {
     console.error(err);
