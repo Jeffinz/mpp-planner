@@ -1,5 +1,5 @@
 // ABOUTME: Fiscal-year import from MPP: turns planner tasks plus MPP mission records into Firestore writes.
-// ABOUTME: Pure planning, no DOM or Firestore; MPP wins on bound tasks and nothing is ever deleted.
+// ABOUTME: Pure planning, no DOM or Firestore; MPP wins on bound tasks and deletes the ones it no longer lists.
 import { mergeTask } from "./calendar.js";
 import { fiscalYearRange } from "./bangkok-time.js";
 import { parseMppDate } from "./mpp.js";
@@ -96,6 +96,8 @@ function importedMpp(record, fields, stored, now) {
     status: missing.length > 0 ? "needs_check" : "sent",
     lastImportedAt: now,
   };
+  // The list row's signature lets a light run skip the detail read of an unchanged row.
+  if (record.listTitle !== undefined) mpp.listRow = { title: record.listTitle, dateText: record.dateText };
   if (missing.length > 0) mpp.message = `ข้อมูลจาก MPP ไม่ครบ: ${missing.map((field) => field.label).join(", ")}`;
   return mpp;
 }
@@ -110,22 +112,26 @@ function boundTaskData(task, record, fields, now) {
 /**
  * Plans one fiscal year's import. `tasks` are the planner's task docs, `records` every MPP
  * mission of the year (read completely before planning), `beYear` the Buddhist-era fiscal year,
- * `now` the import's ISO instant. Returns the writes, each a whole task doc (`id` null for a
- * new task, whose id the caller assigns), and the counts: found (records), updated (tasks bound
- * to a record), created, missing (newly marked), needsCheck (written tasks left needs_check),
- * skipped (records whose date or time cannot be read).
+ * `now` the import's ISO instant. `listed` is every `{ kind, mppId }` MPP's lists hold; it defaults
+ * to `records`, and a light run passes only its re-read rows as `records`. Returns the writes,
+ * each a whole task doc (`id` null for a new task, whose id the caller assigns), the `deletes`
+ * (task ids), and the counts: found (records), updated (tasks bound to a record), created,
+ * deleted, needsCheck (written tasks left needs_check), skipped (records whose date or time
+ * cannot be read).
  *
  * A task bound by `mpp.mppId` takes MPP's data. A round-1 task (sent or needs_check, no id) is
  * bound only when its exact title, date and type match one record and that record matches no
  * other task (a course without an id is matched the same way by title and start date); otherwise it is marked needs_check and its look-alike records are not created.
- * A bound task of the year whose id MPP no longer lists becomes missing. Planner-only tasks
- * are never written, and no task is ever deleted.
+ * A bound task of the year that MPP no longer lists is deleted. A bound task with a send in
+ * flight (`sending`) is never written or deleted. Planner-only tasks are never touched. An empty
+ * `listed` while bound tasks exist in the year throws: MPP then more likely failed than emptied.
  */
-export function planImport({ tasks, records, beYear, now }) {
+export function planImport({ tasks, records, listed = records, beYear, now }) {
   const { start, end } = fiscalYearRange(beYear);
   const inYear = (task) => typeof task.date === "string" && task.date >= start && task.date <= end;
-  const summary = { found: records.length, updated: 0, created: 0, missing: 0, needsCheck: 0, skipped: 0 };
+  const summary = { found: records.length, updated: 0, created: 0, deleted: 0, needsCheck: 0, skipped: 0 };
   const writes = [];
+  const deletes = [];
   const write = (id, data) => {
     writes.push({ id, data });
     if (data.mpp.status === "needs_check") summary.needsCheck += 1;
@@ -136,6 +142,10 @@ export function planImport({ tasks, records, beYear, now }) {
   for (const task of [...missionTasks, ...tasks.filter(isCourseTask)].filter((candidate) => candidate.mpp.mppId)) {
     const key = boundKey(task.mpp.kind, task.mpp.mppId);
     boundTasks.set(key, [...(boundTasks.get(key) ?? []), task]);
+  }
+  const sending = (task) => task.mpp.status === "sending";
+  if (listed.length === 0 && [...boundTasks.values()].flat().some(inYear)) {
+    throw new Error("MPP listed no rows although the planner holds bound tasks of this year");
   }
   // Tasks MPP may hold although the planner never learned their id: round-1 missions, and courses
   // whose id lookup after the create found no single row.
@@ -165,7 +175,7 @@ export function planImport({ tasks, records, beYear, now }) {
 
   const boundNow = new Set();
   for (const { record, fields } of readable) {
-    for (const task of boundTasks.get(boundKey(record.kind, record.mppId)) ?? []) {
+    for (const task of (boundTasks.get(boundKey(record.kind, record.mppId)) ?? []).filter((candidate) => !sending(candidate))) {
       write(task.id, boundTaskData(task, record, fields, now));
       summary.updated += 1;
     }
@@ -189,15 +199,15 @@ export function planImport({ tasks, records, beYear, now }) {
     write(task.id, mergeTask(task, { mpp: { ...task.mpp, status: "needs_check", message: MAYBE_AT_MPP } }));
   }
 
-  const listed = new Set(records.map((record) => boundKey(record.kind, record.mppId)));
+  const listedKeys = new Set(listed.map((row) => boundKey(row.kind, row.mppId)));
   for (const [key, bound] of boundTasks) {
-    if (listed.has(key)) continue;
-    for (const task of bound.filter((candidate) => inYear(candidate) && candidate.mpp.status !== "missing")) {
-      write(task.id, mergeTask(task, { mpp: { ...task.mpp, status: "missing" } }));
-      summary.missing += 1;
+    if (listedKeys.has(key)) continue;
+    for (const task of bound.filter((candidate) => inYear(candidate) && !sending(candidate))) {
+      deletes.push(task.id);
+      summary.deleted += 1;
     }
   }
-  return { writes, summary };
+  return { writes, deletes, summary };
 }
 
 const MISSION_TYPES = [1, 2, 3, 4, 5, 6];

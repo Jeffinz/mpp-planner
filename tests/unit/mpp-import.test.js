@@ -1,4 +1,4 @@
-// ABOUTME: Unit tests for the fiscal-year import: slots from MPP times, matching, missing marks, collection.
+// ABOUTME: Unit tests for the fiscal-year import: slots from MPP times, matching, deletes, collection.
 // ABOUTME: Records and tasks are synthetic or read from de-identified fixtures; no live MPP call.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -123,7 +123,7 @@ test("a new MPP record becomes a sent task", () => {
   assert.deepEqual(writes[0].data.mpp, {
     kind: "mission", type: 4, mppId: "m1", values: rec().values, attachments: [], status: "sent", lastImportedAt: NOW,
   });
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a record's file URLs become the task's attachments", () => {
@@ -155,7 +155,7 @@ test("MPP wins for a task bound by id and legacy fields survive", () => {
   assert.equal(Object.hasOwn(data.mpp, "message"), false);
   assert.equal(data.mpp.sentAt, "2026-11-01T00:00:00.000Z");
   assert.equal(data.mpp.lastImportedAt, NOW);
-  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a round-1 task is bound by exact title, date and type", () => {
@@ -229,23 +229,82 @@ test("a round-1 task of another fiscal year is not flagged", () => {
   assert.deepEqual(writes, []);
 });
 
-test("a bound task of the imported year that MPP lost becomes missing; other years are untouched", () => {
-  const lost = task({ id: "lost", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: { a: "1" } } });
-  const older = task({ id: "older", date: "2026-09-20", mpp: { kind: "mission", type: 4, mppId: "old", status: "sent", values: {} } });
-  const { writes, summary } = planImport({ tasks: [lost, older], records: [], beYear: 2570, now: NOW });
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].id, "lost");
-  assert.deepEqual(writes[0].data, { ...lost, mpp: { ...lost.mpp, status: "missing" } });
-  assert.equal(summary.missing, 1);
+const boundTask = (over = {}) =>
+  task({ id: "t1", mpp: { kind: "mission", type: 4, mppId: "m1", status: "sent", values: {} }, ...over });
+
+test("planImport deletes a bound task of the year that MPP no longer lists", () => {
+  const lost = boundTask({ id: "t1", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: {} } });
+  const kept = boundTask({ id: "t2" });
+  const { writes, deletes, summary } = planImport({ tasks: [lost, kept], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, ["t1"]);
+  assert.deepEqual(writes.map((write) => write.id), ["t2"]);
+  assert.equal(summary.deleted, 1);
+  assert.equal(Object.hasOwn(summary, "missing"), false);
 });
 
-test("a task already missing gets no write, and one MPP holds again is sent", () => {
-  const stillGone = task({ id: "g", mpp: { kind: "mission", type: 4, mppId: "gone", status: "missing", values: {} } });
+test("planImport keeps a bound task of another fiscal year", () => {
+  const older = boundTask({ id: "older", date: "2026-09-20", mpp: { kind: "mission", type: 4, mppId: "old", status: "sent", values: {} } });
+  const { writes, deletes } = planImport({ tasks: [older], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, []);
+  assert.equal(writes.some((write) => write.id === "older"), false);
+});
+
+test("planImport deletes a bound course that MPP no longer lists", () => {
+  const { writes, deletes, summary } = planImport({ tasks: [courseTask()], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, ["k1"]);
+  assert.equal(summary.deleted, 1);
+  assert.equal(writes.some((write) => write.id === "k1"), false);
+});
+
+test("planImport leaves a sending task alone", () => {
+  const sending = boundTask({ id: "s", mpp: { kind: "mission", type: 4, mppId: "m1", status: "sending", values: {} } });
+  const gone = boundTask({ id: "g", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sending", values: {} } });
+  const absent = planImport({ tasks: [gone, boundTask({ id: "other", mpp: { kind: "mission", type: 4, mppId: "m2", status: "sent", values: {} } })], records: [rec({ mppId: "m2" })], beYear: 2570, now: NOW });
+  assert.deepEqual(absent.deletes, []);
+  assert.equal(absent.writes.some((write) => write.id === "g"), false);
+  const present = planImport({ tasks: [sending], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(present.writes, []);
+  assert.deepEqual(present.deletes, []);
+});
+
+test("planImport throws when MPP lists nothing and bound tasks exist", () => {
+  assert.throws(() => planImport({ tasks: [boundTask()], records: [], beYear: 2570, now: NOW }), /MPP listed no rows/);
+  assert.throws(() => planImport({ tasks: [boundTask()], records: [], listed: [], beYear: 2570, now: NOW }), /MPP listed no rows/);
+});
+
+test("planImport does not throw for an empty planner, or when the only bound task is of another year", () => {
+  const empty = planImport({ tasks: [], records: [], beYear: 2570, now: NOW });
+  assert.deepEqual(empty.deletes, []);
+  const older = boundTask({ date: "2026-09-20" });
+  assert.deepEqual(planImport({ tasks: [older], records: [], beYear: 2570, now: NOW }).deletes, []);
+});
+
+test("planImport with listed keeps a bound task that is listed but not in records", () => {
+  const { writes, deletes } = planImport({
+    tasks: [boundTask()], records: [], listed: [{ kind: "mission", mppId: "m1" }], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(deletes, []);
+});
+
+test("planImport with listed deletes a bound task that the full list lacks", () => {
+  const { deletes } = planImport({
+    tasks: [boundTask()], records: [], listed: [{ kind: "mission", mppId: "other" }], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(deletes, ["t1"]);
+});
+
+test("planImport stores the list signature", () => {
+  const record = rec({ listTitle: "ชื่อในรายการ", dateText: "24 พ.ย. 2569" });
+  const { writes } = planImport({ tasks: [], records: [record], beYear: 2570, now: NOW });
+  assert.deepEqual(writes[0].data.mpp.listRow, { title: "ชื่อในรายการ", dateText: "24 พ.ย. 2569" });
+});
+
+test("a task MPP holds again after an old missing mark is sent", () => {
   const back = task({ id: "b", mpp: { kind: "mission", type: 4, mppId: "m1", status: "missing", values: {} } });
-  const { writes, summary } = planImport({ tasks: [stillGone, back], records: [rec()], beYear: 2570, now: NOW });
+  const { writes } = planImport({ tasks: [back], records: [rec()], beYear: 2570, now: NOW });
   assert.deepEqual(writes.map((write) => write.id), ["b"]);
   assert.equal(writes[0].data.mpp.status, "sent");
-  assert.equal(summary.missing, 0);
 });
 
 test("a skipped record still proves its mission exists, so its bound task is not missing", () => {
@@ -253,7 +312,7 @@ test("a skipped record still proves its mission exists, so its bound task is not
   const unreadable = rec({ dateText: "", values: { ...rec().values, date_work: "" } });
   const { writes, summary } = planImport({ tasks: [bound], records: [unreadable], beYear: 2570, now: NOW });
   assert.deepEqual(writes, []);
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 0, missing: 0, needsCheck: 0, skipped: 1 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 0, deleted: 0, needsCheck: 0, skipped: 1 });
 });
 
 test("an incomplete MPP record is imported as needs_check", () => {
@@ -302,9 +361,10 @@ test("planning twice gives the same writes apart from lastImportedAt", () => {
     const id = write.id ?? `new-${index}`;
     stored.set(id, { ...write.data, id });
   });
+  for (const id of first.deletes) stored.delete(id);
   const second = planImport({ tasks: [...stored.values()], records, beYear: 2570, now: LATER });
   assert.equal(second.summary.created, 0);
-  assert.equal(second.summary.missing, 0);
+  assert.equal(second.summary.deleted, 0);
   for (const write of second.writes) {
     const before = stored.get(write.id);
     const strip = (data) => ({ ...data, mpp: { ...data.mpp, lastImportedAt: undefined } });
@@ -430,7 +490,7 @@ test("a new MPP course becomes a sent band with an end date and no type", () => 
   assert.deepEqual(writes[0].data.mpp, {
     kind: "development", mppId: "c1", values: COURSE_VALUES, attachments: [], status: "sent", lastImportedAt: NOW,
   });
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a course's files become cert and image attachments", () => {
@@ -461,14 +521,6 @@ test("importing a course the planner already holds keeps it a band", () => {
   const { writes } = planImport({ tasks: [courseTask()], records: [course()], beYear: 2570, now: NOW });
   assert.equal(writes[0].data.endDate, "2026-11-05");
   assert.equal(writes[0].data.mpp.kind, "development");
-});
-
-test("a bound course of the year that MPP lost becomes missing", () => {
-  const { writes, summary } = planImport({ tasks: [courseTask()], records: [], beYear: 2570, now: NOW });
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].data.mpp.status, "missing");
-  assert.equal(writes[0].data.endDate, "2026-11-05");
-  assert.equal(summary.missing, 1);
 });
 
 test("a mission and a course with the same MPP id are different records", () => {
@@ -523,7 +575,7 @@ test("a sent course without an MPP id is bound by exact title and start date, no
   assert.equal(writes[0].data.mpp.mppId, "c1");
   assert.equal(writes[0].data.mpp.status, "sent");
   assert.equal(writes[0].data.endDate, "2026-11-05");
-  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("two look-alike MPP courses and one unbound course bind nothing and create nothing", () => {
