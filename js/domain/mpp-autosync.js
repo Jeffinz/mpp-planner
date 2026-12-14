@@ -13,8 +13,7 @@ async function applyWeekends({ relay, plan }) {
       const answer = await relay.addHoliday({ date: iso, detail: HOLIDAY_DETAIL });
       if (answer.status === "success") result.added += 1;
       else result.failed.push(iso);
-    } catch (error) {
-      console.error(error);
+    } catch {
       result.failed.push(iso);
     }
   }
@@ -23,8 +22,7 @@ async function applyWeekends({ relay, plan }) {
       const answer = await relay.deleteHoliday({ id });
       if (answer?.status === "success") result.removed += 1;
       else result.failed.push(iso);
-    } catch (error) {
-      console.error(error);
+    } catch {
       result.failed.push(iso);
     }
   }
