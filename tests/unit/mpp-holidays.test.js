@@ -72,7 +72,7 @@ test("import adds a new MPP holiday as source mpp", () => {
     now: NOW,
   });
   assert.deepEqual(writes, [{ iso: "2026-11-11", data: { date: "2026-11-11", source: "mpp", mpp: { id: "h-1=", status: "sent", lastImportedAt: NOW } } }]);
-  assert.deepEqual(summary, { found: 1, created: 1, bound: 0 });
+  assert.deepEqual(summary, { found: 1, created: 1, bound: 0, deleted: 0 });
 });
 
 test("import binds the id to the planner's own holiday and keeps its source", () => {
@@ -98,7 +98,7 @@ test("import writes nothing for a holiday already bound to that id", () => {
   const holidays = new Map([["2026-11-11", { date: "2026-11-11", source: "mpp", mpp: { id: "h-1=", status: "sent" } }]]);
   const { writes, summary } = planHolidayImport({ holidays, rows: [row("11/11/2569", "h-1=")], beYear: BE, now: NOW });
   assert.deepEqual(writes, []);
-  assert.deepEqual(summary, { found: 1, created: 0, bound: 0 });
+  assert.deepEqual(summary, { found: 1, created: 0, bound: 0, deleted: 0 });
 });
 
 test("import drops rows outside the fiscal year and unreadable dates", () => {
@@ -119,4 +119,44 @@ test("the status line says where a holiday stands with MPP", () => {
   assert.equal(holidayStatusText({ date: "d", source: "mpp", mpp: { status: "sent", id: "h" } }), "อยู่ใน MPP แล้ว · จาก MPP");
   assert.equal(holidayStatusText({ date: "d" }), "");
   assert.equal(holidayStatusText(undefined), "");
+});
+
+const bound = (iso, id, over = {}) => [iso, { date: iso, source: "mpp", mpp: { id, status: "sent" }, ...over }];
+
+test("import deletes a bound holiday MPP no longer lists", () => {
+  const holidays = new Map([bound("2026-11-11", "gone="), bound("2026-11-12", "h-2=")]);
+  const { writes, deletes, summary } = planHolidayImport({ holidays, rows: [row("12/11/2569", "h-2=")], beYear: BE, now: NOW });
+  assert.deepEqual(deletes, ["2026-11-11"]);
+  assert.deepEqual(writes, []);
+  assert.equal(summary.deleted, 1);
+});
+
+test("import keeps a holiday with no mpp id", () => {
+  const holidays = new Map([
+    ["2026-11-11", { date: "2026-11-11", source: "planner" }],
+    ["2026-11-13", { date: "2026-11-13", source: "planner", mpp: { status: "needs_check", message: "m" } }],
+  ]);
+  const { deletes } = planHolidayImport({ holidays, rows: [row("12/11/2569", "h-2=")], beYear: BE, now: NOW });
+  assert.deepEqual(deletes, []);
+});
+
+test("import keeps a bound holiday of another fiscal year", () => {
+  const holidays = new Map([bound("2026-09-30", "old="), bound("2027-10-01", "next=")]);
+  const { deletes } = planHolidayImport({ holidays, rows: [row("12/11/2569", "h-2=")], beYear: BE, now: NOW });
+  assert.deepEqual(deletes, []);
+});
+
+test("import rebinds a holiday whose MPP row got a new id instead of deleting it", () => {
+  const holidays = new Map([bound("2026-11-11", "old=")]);
+  const { writes, deletes } = planHolidayImport({ holidays, rows: [row("11/11/2569", "new=")], beYear: BE, now: NOW });
+  assert.deepEqual(deletes, []);
+  assert.equal(writes[0].data.mpp.id, "new=");
+});
+
+test("import throws when MPP lists no holidays but bound ones exist", () => {
+  const holidays = new Map([bound("2026-11-11", "h-1=")]);
+  assert.throws(() => planHolidayImport({ holidays, rows: [], beYear: BE, now: NOW }), /MPP listed no holidays/);
+  const unbound = new Map([["2026-11-11", { date: "2026-11-11", source: "planner" }]]);
+  assert.deepEqual(planHolidayImport({ holidays: unbound, rows: [], beYear: BE, now: NOW }).deletes, []);
+  assert.deepEqual(planHolidayImport({ holidays: new Map([bound("2026-09-30", "old=")]), rows: [], beYear: BE, now: NOW }).deletes, []);
 });

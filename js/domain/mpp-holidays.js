@@ -49,11 +49,19 @@ export function holidayRemovePlan(doc, iso, thaiDate) {
  * Plans the holiday part of a fiscal-year import. `holidays` maps ISO date to the planner's doc,
  * `rows` are MPP's holiday list rows. A new date becomes a source "mpp" holiday; a planner
  * holiday without that id gets it, keeping its source; one already bound is not written.
+ * A planner holiday of the year bound to an id that no row holds, on a date no row holds, is
+ * deleted; one with no id is kept. An empty `rows` with such a bound holiday throws, since an
+ * empty list more likely means MPP failed than emptied.
  */
 export function planHolidayImport({ holidays, rows, beYear, now }) {
   const { start, end } = fiscalYearRange(beYear);
   const writes = [];
-  const summary = { found: 0, created: 0, bound: 0 };
+  const deletes = [];
+  const summary = { found: 0, created: 0, bound: 0, deleted: 0 };
+  const boundInYear = [...holidays].filter(([iso, doc]) => doc.mpp?.id && iso >= start && iso <= end);
+  if (rows.length === 0 && boundInYear.length > 0) {
+    throw new Error("MPP listed no holidays although the planner holds bound ones of this year");
+  }
   for (const row of rows) {
     const iso = parseMppDate(row.holidayDate);
     if (!iso || iso < start || iso > end) continue;
@@ -67,5 +75,11 @@ export function planHolidayImport({ holidays, rows, beYear, now }) {
       summary.bound += 1;
     }
   }
-  return { writes, summary };
+  const rowDates = new Set(rows.map((row) => parseMppDate(row.holidayDate)));
+  for (const [iso, doc] of boundInYear) {
+    if (rows.some((row) => row.id === doc.mpp.id) || rowDates.has(iso)) continue;
+    deletes.push(iso);
+    summary.deleted += 1;
+  }
+  return { writes, deletes, summary };
 }
