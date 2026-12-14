@@ -2,7 +2,7 @@
 // ABOUTME: Pure data in, pure data out; the app applies the operations in batches of 500.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildOperations } from "../../js/domain/sync-writes.js";
+import { buildOperations, dropChangedDocs } from "../../js/domain/sync-writes.js";
 import { chunk } from "../../js/domain/chunk.js";
 
 const plan = {
@@ -27,4 +27,13 @@ test("501 operations split into batches of 500 and 1", () => {
   const operations = buildOperations({ plan: many, holidayPlan: { writes: [], deletes: [] }, newTaskId: () => "x" });
   assert.deepEqual(chunk(operations, 500).map((group) => group.length), [500, 1]);
   assert.equal(new Set(operations.map((operation) => operation.id)).size, 501);
+});
+
+test("dropChangedDocs removes planned writes and deletes of docs that changed since the snapshot", () => {
+  const before = new Map([["a", { id: "a", project: "เดิม" }], ["b", { id: "b", project: "เดิม" }], ["c", { id: "c", project: "เดิม" }]]);
+  const now = new Map([["a", { id: "a", project: "แก้ระหว่างรัน" }], ["b", { id: "b", project: "เดิม" }]]);
+  const plan = { writes: [{ id: "a", data: {} }, { id: "b", data: {} }, { id: null, data: {} }], deletes: ["c", "b"] };
+  const kept = dropChangedDocs({ plan, before, now });
+  assert.deepEqual(kept.writes.map((write) => write.id), ["b", null]);
+  assert.deepEqual(kept.deletes, ["b"]);
 });

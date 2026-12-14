@@ -16,3 +16,17 @@ export function buildOperations({ plan, holidayPlan, newTaskId }) {
     ...holidayPlan.deletes.map((iso) => ({ kind: "delete", collection: "holidays", id: iso })),
   ];
 }
+
+/**
+ * The task plan without the entries whose doc changed (or vanished) after the run read it.
+ * `before` and `now` map task id to doc. A run reads MPP for minutes; an edit the owner made
+ * meanwhile must not be overwritten or deleted from a stale plan, and the next run picks it up.
+ */
+export function dropChangedDocs({ plan, before, now }) {
+  const unchanged = (id) => JSON.stringify(now.get(id)) === JSON.stringify(before.get(id));
+  return {
+    ...plan,
+    writes: plan.writes.filter(({ id }) => id === null || unchanged(id)),
+    deletes: plan.deletes.filter(unchanged),
+  };
+}

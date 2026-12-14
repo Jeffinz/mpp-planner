@@ -22,10 +22,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
-import { buildOperations } from "./domain/sync-writes.js";
+import { buildOperations, dropChangedDocs } from "./domain/sync-writes.js";
 import { prepareSync } from "./domain/mpp-autosync.js";
 import { backupFileName, buildBackup } from "./domain/sync-backup.js";
-import { SYNC_INTERVAL_MS, claimLease, finishRecord } from "./domain/sync-lease.js";
+import { LEASE_MS, SYNC_INTERVAL_MS, claimLease, finishRecord } from "./domain/sync-lease.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
 import {
   assembleDevelopment,
@@ -943,7 +943,8 @@ function downloadBackup() {
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   const link = el("a", { href: URL.createObjectURL(blob), download: backupFileName(now) });
   link.click();
-  URL.revokeObjectURL(link.href);
+  // Some browsers start the download after click() returns, so the URL must outlive it.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   backupSaved = true;
   renderWipe();
 }
@@ -1062,13 +1063,15 @@ async function runSync(mode) {
   let leased = false;
   let written = 0;
   let total = 0;
+  let renewedAt = Date.now();
   try {
     leased = await takeLease();
     if (!leased) {
       showSyncBar("มีอีกหน้าซิงก์อยู่");
       return;
     }
-    const { plan, holidayPlan, weekend } = await prepareSync({
+    const tasksBefore = new Map(state.tasks.map((task) => [task.id, task]));
+    const prepared = await prepareSync({
       relay,
       tasks: state.tasks,
       holidays: state.holidays,
@@ -1079,8 +1082,15 @@ async function runSync(mode) {
       onProgress: (step) => {
         progress.textContent = importProgressText(step);
         showSyncBar(`กำลังซิงก์ ${step.doneAll}/${step.totalAll}`);
+        // A long run keeps its lease, or a second page could start a parallel sync.
+        if (Date.now() - renewedAt > LEASE_MS / 5) {
+          renewedAt = Date.now();
+          takeLease().catch(console.error);
+        }
       },
     });
+    const { holidayPlan, weekend } = prepared;
+    const plan = dropChangedDocs({ plan: prepared.plan, before: tasksBefore, now: new Map(state.tasks.map((task) => [task.id, task])) });
     const operations = buildOperations({ plan, holidayPlan, newTaskId: () => doc(collection(db, "tasks")).id });
     total = operations.length;
     await writeImport(operations, (count) => { written += count; });
@@ -2108,7 +2118,7 @@ function startRealtimeSync() {
     collection(db, "tasks"),
     (snapshot) => {
       state.tasks = snapshot.docs.map((d) => d.data());
-      markLoaded("tasks", true);
+      markLoaded("tasks", !snapshot.metadata.fromCache);
     },
     onError("tasks"),
   ));
@@ -2116,7 +2126,7 @@ function startRealtimeSync() {
     collection(db, "holidays"),
     (snapshot) => {
       state.holidays = new Map(snapshot.docs.map((d) => [d.id, d.data()]));
-      markLoaded("holidays", true);
+      markLoaded("holidays", !snapshot.metadata.fromCache);
     },
     onError("holidays"),
   ));
@@ -2124,7 +2134,7 @@ function startRealtimeSync() {
     collection(db, "workdays"),
     (snapshot) => {
       state.workdays = new Set(snapshot.docs.map((d) => d.id));
-      markLoaded("workdays", true);
+      markLoaded("workdays", !snapshot.metadata.fromCache);
     },
     onError("workdays"),
   ));

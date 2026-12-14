@@ -57,3 +57,9 @@ test("month boundary: Bangkok's last day of December plans December, the next da
   assert.equal(january.at(-1), "2027-01-31");
   assert.equal(january.length, 10);
 });
+
+test("a workday weekend row with another name is never removed", () => {
+  const rows = [row("12/12/2569", "h12", "วันหยุดราชการจริง")];
+  const { remove } = planWeekendHolidays({ today: "2026-12-14", rows, workdays: new Set(["2026-12-12"]) });
+  assert.deepEqual(remove, []);
+});
