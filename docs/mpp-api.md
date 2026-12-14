@@ -285,8 +285,8 @@ list คืน 20 แถวต่อหน้า และมี label `จำ�
 
 `scripts/mpp-sync.mjs` (`npm run mpp:sync`) ล็อกอินด้วย `MPP_USER`/`MPP_PASS`
 แล้วดึง mission ทุกประเภท + วันหยุด + การพัฒนาตนเองของปีงบประมาณ เขียน JSON ก้อนเดียวที่
-`backups/mpp/<timestamp>.json` และสำเนาที่ `mpp-data.json` ซึ่ง planner
-fetch จากโดเมนเดียวกัน (`js/domain/mpp.js` แปลงเป็นรายวัน):
+`backups/mpp/<timestamp>.json` เท่านั้น planner ไม่อ่านไฟล์นี้อีก
+(การนำเข้าเข้า planner ทำผ่านแผงซิงค์ในแอป โดยเรียก Worker `mpp-relay`):
 
 ```json
 {
