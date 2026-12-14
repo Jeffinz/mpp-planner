@@ -22,6 +22,8 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { buildOperations } from "./domain/sync-writes.js";
+import { prepareSync } from "./domain/mpp-autosync.js";
+import { SYNC_INTERVAL_MS, claimLease, finishRecord } from "./domain/sync-lease.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
 import {
   assembleDevelopment,
@@ -34,9 +36,8 @@ import {
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES } from "./domain/mpp.js";
-import { bangkokToday, bangkokYearMonth, fiscalYearBE, thaiStamp } from "./domain/bangkok-time.js";
-import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
-import { collectMppHolidays, collectMppRecords, lastImportedAt, planImport } from "./domain/mpp-import.js";
+import { bangkokToday, bangkokYearMonth, thaiStamp } from "./domain/bangkok-time.js";
+import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
 import {
   EDIT_FILE_TYPES,
   attachmentsFrom,
@@ -910,39 +911,44 @@ const relay = createRelayClient({
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
 
-const SYNC_YEARS_SHOWN = 4;
+// ---------- MPP sync ----------
 
-// The current fiscal year (Buddhist era, Bangkok's calendar) and the ones before it, newest first.
-function fillSyncYears() {
-  const current = fiscalYearBE(bangkokToday());
-  $("sync-year").replaceChildren(
-    ...Array.from({ length: SYNC_YEARS_SHOWN }, (_, back) => el("option", { value: current - back }, String(current - back))),
-  );
-}
+// One id per open page, so the lease tells this page's own renewals from another page's run.
+const TAB_ID = crypto.randomUUID();
+let syncRunning = false;
+let syncTimer = null;
+let syncRecord; // sync/state as last read: lease, last run, wipe marker
 
-// The newest import time among tasks and holidays: no separate record, so it follows the docs themselves.
 function renderSyncLast() {
-  const at = lastImportedAt([...state.tasks, ...state.holidays.values()]);
-  $("sync-last").textContent = at ? `นำเข้าล่าสุด ${thaiStamp(at)}` : "ยังไม่เคยนำเข้า";
+  const { lastRunAt, lastOk, lastSummary } = syncRecord ?? {};
+  $("sync-last").textContent = lastRunAt
+    ? `${lastOk ? "ซิงก์ล่าสุด" : "ซิงก์ล้มเหลว"} ${thaiStamp(lastRunAt)} · ${lastSummary}`
+    : "ยังไม่เคยซิงก์";
 }
 
 function openSettings() {
-  // Fill once: reopening the panel keeps the year the owner chose, so a retry runs for the same year.
-  if ($("sync-year").options.length === 0) fillSyncYears();
   renderSyncLast();
   showModal("settings-modal", true);
 }
 
-// ---------- MPP import ----------
+// The status bar never blocks editing: an empty text hides it.
+function showSyncBar(text, failed = false) {
+  const bar = $("sync-bar");
+  bar.textContent = text;
+  bar.hidden = text === "";
+  bar.classList.toggle("error", failed);
+}
 
 function importProgressText({ type, done, total }) {
   const what = type === "development" ? "หลักสูตรพัฒนาตนเอง" : `ประเภท ${type}`;
   return `กำลังอ่าน MPP ${what}: ${done}/${total}`;
 }
 
-function importSummaryText(plan, holidayPlan) {
+function importSummaryText(plan, holidayPlan, weekend) {
   const { found, updated, created, deleted, needsCheck, skipped } = plan.summary;
-  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · ลบ ${deleted} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
+  const holidays = holidayPlan.summary;
+  const text = `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · ลบ ${deleted} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidays.created} · ผูก id ${holidays.bound} · วันหยุดที่หาย ${holidays.deleted} · เพิ่มวันหยุด ${weekend.added} · ลบวันหยุด ${weekend.removed}`;
+  return weekend.failed.length > 0 ? `${text} · วันหยุดใน MPP ไม่สำเร็จ ${weekend.failed.length}` : text;
 }
 
 // Applies the operations in batches of 500, the most Firestore takes at once.
@@ -960,39 +966,81 @@ async function writeImport(operations, onCommitted) {
   }
 }
 
+const syncStateRef = () => doc(db, "sync", "state");
+
+// True when this page now holds the lease; false while another page's younger lease stands.
+function takeLease() {
+  return runTransaction(db, async (tx) => {
+    const { ok, next } = claimLease({ record: (await tx.get(syncStateRef())).data(), now: Date.now(), tabId: TAB_ID });
+    if (ok) tx.set(syncStateRef(), next);
+    return ok;
+  });
+}
+
+function releaseLease({ mode, ok, summary }) {
+  return runTransaction(db, async (tx) => {
+    const record = (await tx.get(syncStateRef())).data();
+    tx.set(syncStateRef(), finishRecord({ record, now: Date.now(), mode, ok, summary }));
+  });
+}
+
 // Every MPP read finishes before the first Firestore write, so a failed read leaves the planner as it was.
-async function runImport() {
-  const beYear = Number($("sync-year").value);
+async function runSync(mode) {
+  if (syncRunning) return;
+  syncRunning = true;
   const button = $("sync-import");
   const progress = $("sync-progress");
   const summary = $("sync-summary");
   button.disabled = true;
   summary.textContent = "";
+  showSyncBar("กำลังซิงก์");
+  let leased = false;
   let written = 0;
   let total = 0;
   try {
-    const records = await collectMppRecords({
+    leased = await takeLease();
+    if (!leased) {
+      showSyncBar("มีอีกหน้าซิงก์อยู่");
+      return;
+    }
+    const { plan, holidayPlan, weekend } = await prepareSync({
       relay,
-      beYear,
-      onProgress: (step) => { progress.textContent = importProgressText(step); },
+      tasks: state.tasks,
+      holidays: state.holidays,
+      workdays: state.workdays,
+      mode,
+      today: bangkokToday(),
+      now: new Date().toISOString(),
+      onProgress: (step) => {
+        progress.textContent = importProgressText(step);
+        showSyncBar(`กำลังซิงก์ ${step.doneAll}/${step.totalAll}`);
+      },
     });
-    const rows = await collectMppHolidays({ relay, beYear });
-    const now = new Date().toISOString();
-    const plan = planImport({ tasks: state.tasks, records, beYear, now });
-    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear, now });
     const operations = buildOperations({ plan, holidayPlan, newTaskId: () => doc(collection(db, "tasks")).id });
     total = operations.length;
     await writeImport(operations, (count) => { written += count; });
-    summary.textContent = importSummaryText(plan, holidayPlan);
+    summary.textContent = importSummaryText(plan, holidayPlan, weekend);
+    await releaseLease({ mode, ok: true, summary: summary.textContent });
+    showSyncBar("");
   } catch (err) {
     console.error(err);
     summary.textContent = written === 0
-      ? `นำเข้าไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
-      : `นำเข้าไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ นำเข้าอีกครั้งเพื่อทำต่อ: ${err.message}`;
+      ? `ซิงก์ไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
+      : `ซิงก์ไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ รอบหน้าจะทำต่อ: ${err.message}`;
+    showSyncBar("ซิงก์ล้มเหลว รอบหน้าจะลองใหม่", true);
+    if (leased) await releaseLease({ mode, ok: false, summary: summary.textContent }).catch(console.error);
   } finally {
     progress.textContent = "";
     button.disabled = false;
+    syncRunning = false;
   }
+}
+
+// A full run once the planner's own data has loaded, then a light run every 30 minutes while signed in.
+function startAutoSync() {
+  if (syncTimer) return;
+  syncTimer = setInterval(() => runSync("light"), SYNC_INTERVAL_MS);
+  runSync("full");
 }
 
 // ---------- MPP send ----------
@@ -1956,7 +2004,7 @@ function bindEvents() {
   );
 
   $("btn-settings").addEventListener("click", openSettings);
-  $("sync-import").addEventListener("click", runImport);
+  $("sync-import").addEventListener("click", () => runSync("full"));
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
@@ -1973,9 +2021,14 @@ function bindEvents() {
 
 // Returns a function that stops all three listeners.
 function startRealtimeSync() {
-  const markLoaded = (name) => {
+  // Only a collection that answered without error counts toward the first sync: a failed one shows
+  // as empty, and syncing from an empty planner would create every MPP row again.
+  const answered = new Set();
+  const markLoaded = (name, ok = false) => {
     state.loaded.add(name);
+    if (ok) answered.add(name);
     render();
+    if (answered.size === COLLECTIONS.length) startAutoSync();
   };
   const onError = (name) => (err) => {
     console.error(err);
@@ -1987,7 +2040,7 @@ function startRealtimeSync() {
     collection(db, "tasks"),
     (snapshot) => {
       state.tasks = snapshot.docs.map((d) => d.data());
-      markLoaded("tasks");
+      markLoaded("tasks", true);
     },
     onError("tasks"),
   ));
@@ -1995,7 +2048,7 @@ function startRealtimeSync() {
     collection(db, "holidays"),
     (snapshot) => {
       state.holidays = new Map(snapshot.docs.map((d) => [d.id, d.data()]));
-      markLoaded("holidays");
+      markLoaded("holidays", true);
     },
     onError("holidays"),
   ));
@@ -2003,9 +2056,17 @@ function startRealtimeSync() {
     collection(db, "workdays"),
     (snapshot) => {
       state.workdays = new Set(snapshot.docs.map((d) => d.id));
-      markLoaded("workdays");
+      markLoaded("workdays", true);
     },
     onError("workdays"),
+  ));
+  stops.push(onSnapshot(
+    syncStateRef(),
+    (snapshot) => {
+      syncRecord = snapshot.data();
+      renderSyncLast();
+    },
+    (err) => console.error(err),
   ));
   return () => stops.forEach((stop) => stop());
 }
@@ -2017,6 +2078,9 @@ let stopSync = null;
 function onAuthChange(user) {
   stopSync?.();
   stopSync = null;
+  clearInterval(syncTimer);
+  syncTimer = null;
+  syncRecord = undefined;
   state.tasks = [];
   state.holidays = new Map();
   state.workdays = new Set();

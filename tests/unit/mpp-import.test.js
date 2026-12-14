@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  collectMppHolidays, collectMppRecords, hhmm, lastImportedAt, listMppRows, planImport, readMppRecords, rowsToRead, slotForTimes,
+  collectMppHolidays, collectMppRecords, hhmm, listMppRows, planImport, readMppRecords, rowsToRead, slotForTimes,
   taskFieldsFromRecord,
 } from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
@@ -452,9 +452,9 @@ test("collect reports progress after every detail", async () => {
   const progress = [];
   await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
   assert.deepEqual(progress, [
-    { type: 1, done: 1, total: 1 },
-    { type: 4, done: 1, total: 2 },
-    { type: 4, done: 2, total: 2 },
+    { type: 1, done: 1, total: 1, doneAll: 1, totalAll: 3 },
+    { type: 4, done: 1, total: 2, doneAll: 2, totalAll: 3 },
+    { type: 4, done: 2, total: 2, doneAll: 3, totalAll: 3 },
   ]);
 });
 
@@ -567,7 +567,7 @@ test("collect reports a course's progress under the type 'development'", async (
   const relay = fakeRelay({ courses: [[row("c1")]] });
   const progress = [];
   await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
-  assert.deepEqual(progress, [{ type: "development", done: 1, total: 1 }]);
+  assert.deepEqual(progress, [{ type: "development", done: 1, total: 1, doneAll: 1, totalAll: 1 }]);
 });
 
 test("a sent course without an MPP id is bound by exact title and start date, not created twice", () => {
@@ -595,26 +595,6 @@ test("a failed course create is never bound to an MPP course", () => {
   const { writes, summary } = planImport({ tasks: [failed], records: [course()], beYear: 2570, now: NOW });
   assert.deepEqual(writes.map((write) => write.id), [null]);
   assert.equal(summary.created, 1);
-});
-
-test("lastImportedAt is null for no tasks and for tasks never imported", () => {
-  assert.equal(lastImportedAt([]), null);
-  assert.equal(lastImportedAt([task(), task({ mpp: { status: "sent" } })]), null);
-});
-
-test("lastImportedAt is the newest import instant among tasks", () => {
-  const tasks = [
-    task({ mpp: { lastImportedAt: NOW } }),
-    task({ mpp: { lastImportedAt: LATER } }),
-    task(),
-    task({ mpp: { lastImportedAt: "2026-12-01T03:00:00.000Z" } }),
-  ];
-  assert.equal(lastImportedAt(tasks), LATER);
-});
-
-test("lastImportedAt reads any docs, so imported holidays count too", () => {
-  const docs = [task({ mpp: { lastImportedAt: NOW } }), { date: "2026-11-11", mpp: { lastImportedAt: LATER } }];
-  assert.equal(lastImportedAt(docs), LATER);
 });
 
 const rowOf = (kind, id, over = {}) => ({ kind, ...(kind === "mission" ? { type: 4 } : {}), id, title: `แถว ${id}`, dateText: "5 พ.ย. 2569", ...over });
@@ -665,5 +645,8 @@ test("readMppRecords makes one detail call per given row only", async () => {
   assert.deepEqual(relay.calls.detail, [{ type: 4, id: "b" }]);
   assert.deepEqual(relay.calls.courseForm, [{ id: "c1" }]);
   assert.deepEqual(records.map((r) => [r.kind, r.mppId, r.listTitle]), [["mission", "b", "แถว b"], ["development", "c1", "แถว c1"]]);
-  assert.deepEqual(progress, [{ type: 4, done: 1, total: 1 }, { type: "development", done: 1, total: 1 }]);
+  assert.deepEqual(progress, [
+    { type: 4, done: 1, total: 1, doneAll: 1, totalAll: 2 },
+    { type: "development", done: 1, total: 1, doneAll: 2, totalAll: 2 },
+  ]);
 });

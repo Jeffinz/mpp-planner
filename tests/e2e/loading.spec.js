@@ -1,7 +1,7 @@
 // ABOUTME: End-to-end test that the app shows a loading message until Firestore data arrives.
 // ABOUTME: Delays emulator traffic so the loading state is observable.
 import { test, expect } from "@playwright/test";
-import { resetEmulators, signInAsOwner } from "./helpers.js";
+import { resetEmulators, signInOnly } from "./helpers.js";
 
 test("shows a loading message until tasks, holidays and workdays have loaded", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-11-10T09:00:00"));
@@ -13,7 +13,7 @@ test("shows a loading message until tasks, holidays and workdays have loaded", a
     await route.continue();
   });
   await page.goto("/?emulators");
-  await signInAsOwner(page);
+  await signInOnly(page);
 
   await expect(page.locator("#loading")).toBeVisible();
   await expect(page.locator("#grid")).toBeHidden();

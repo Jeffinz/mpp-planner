@@ -53,16 +53,6 @@ function courseFields(record, values) {
   return fields;
 }
 
-/** The newest `mpp.lastImportedAt` among tasks and holidays (ISO instants compare as text), or null when none was imported. */
-export function lastImportedAt(docs) {
-  let newest = null;
-  for (const doc of docs) {
-    const at = doc.mpp?.lastImportedAt;
-    if (at && (newest === null || at > newest)) newest = at;
-  }
-  return newest;
-}
-
 function isMissionTask(task) {
   return Boolean(task.mpp) && (task.mpp.kind === undefined || task.mpp.kind === "mission");
 }
@@ -260,13 +250,14 @@ const groupOf = (row) => (row.kind === "development" ? "development" : row.type)
 /**
  * Reads the edit-page values and files of the given list rows. A record deleted between its list
  * row and its detail is left out. Any relay failure rejects the whole read, so the caller writes
- * nothing. `onProgress({type, done, total})` follows each detail; `total` counts the given rows
- * of that group. Each record keeps its list row's title as `listTitle`.
+ * nothing. `onProgress({type, done, total, doneAll, totalAll})` follows each detail; `total` counts
+ * the given rows of that group, `totalAll` all of them. Each record keeps its list row's title as `listTitle`.
  */
 export async function readMppRecords({ relay, rows, onProgress = () => {} }) {
   const totals = new Map();
   for (const row of rows) totals.set(groupOf(row), (totals.get(groupOf(row)) ?? 0) + 1);
   const done = new Map();
+  let doneAll = 0;
   const records = [];
   for (const row of rows) {
     const course = row.kind === "development";
@@ -287,7 +278,8 @@ export async function readMppRecords({ relay, rows, onProgress = () => {} }) {
     }
     const group = groupOf(row);
     done.set(group, (done.get(group) ?? 0) + 1);
-    onProgress({ type: group, done: done.get(group), total: totals.get(group) });
+    doneAll += 1;
+    onProgress({ type: group, done: done.get(group), total: totals.get(group), doneAll, totalAll: rows.length });
   }
   return records;
 }

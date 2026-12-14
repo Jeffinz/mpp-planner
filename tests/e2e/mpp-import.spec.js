@@ -7,7 +7,8 @@ import {
   importRoutes,
   openSyncPanel,
   resetEmulators,
-  runImport,
+  runSyncNow,
+  seedDoc,
   signInAsOwner,
   stubRelay,
   taskDocs,
@@ -23,12 +24,11 @@ test.beforeEach(async ({ page }) => {
   await signInAsOwner(page);
 });
 
-test("import creates bound tasks for the chosen fiscal year", async ({ page }) => {
+test("a run creates bound tasks for the current fiscal year", async ({ page }) => {
   const { routes } = importRoutes();
   await stubRelay(page, routes);
   await openSyncPanel(page);
-  await expect(page.locator("#sync-year")).toHaveValue("2570");
-  await runImport(page);
+  await runSyncNow(page);
 
   await expect(page.locator("#sync-summary")).toContainText(/^พบ 1 · อัปเดต 0 · สร้าง 1 /);
   await expect(badgeOf(page, "ประชุมนำเข้า")).toHaveClass(/mpp-sent/);
@@ -41,7 +41,7 @@ test("import creates a band for a multi-day course", async ({ page }) => {
   const { routes } = importRoutes({ missions: [], courses: [COURSE_ROW] });
   await stubRelay(page, routes);
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
 
   await expect(page.locator("#sync-summary")).toContainText("สร้าง 1");
   await expect(page.locator("#course-bands .course-band")).toHaveCount(1);
@@ -62,11 +62,11 @@ test("import adds MPP holidays and binds the planner's own", async ({ page }) =>
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^11$/ }) })).toHaveCount(1);
 
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText("วันหยุดใหม่ 1 · ผูก id 1");
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^26$/ }) })).toHaveCount(1);
 
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText("วันหยุดใหม่ 0 · ผูก id 0");
 });
 
@@ -74,10 +74,10 @@ test("running the import twice creates nothing new", async ({ page }) => {
   const { routes } = importRoutes();
   await stubRelay(page, routes);
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText("สร้าง 1");
 
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText(/^พบ 1 · อัปเดต 1 · สร้าง 0 /);
   expect(await taskDocs()).toHaveLength(1);
 });
@@ -89,9 +89,10 @@ test("a relay failure mid-import writes nothing", async ({ page }) => {
   });
   await stubRelay(page, routes);
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
 
-  await expect(page.locator("#sync-summary")).toContainText("นำเข้าไม่สำเร็จ ยังไม่ได้บันทึกอะไร");
+  await expect(page.locator("#sync-summary")).toContainText("ซิงก์ไม่สำเร็จ ยังไม่ได้บันทึกอะไร");
+  await expect(page.locator("#sync-bar")).toHaveText("ซิงก์ล้มเหลว รอบหน้าจะลองใหม่");
   expect(await taskDocs()).toHaveLength(0);
   await expect(page.locator("#sync-import")).toBeEnabled();
 });
@@ -122,7 +123,7 @@ test("an imported task on a holiday is written and marked", async ({ page }) => 
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^5$/ }) })).toHaveCount(1);
 
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText("สร้าง 1");
   expect(await taskDocs()).toHaveLength(1);
   const badge = badgeOf(page, "ประชุมนำเข้า");
@@ -134,7 +135,7 @@ test("an imported task opens for editing and a later edit goes to /missions/edit
   const { calls, routes } = importRoutes();
   await stubRelay(page, routes);
   await openSyncPanel(page);
-  await runImport(page);
+  await runSyncNow(page);
   await expect(page.locator("#sync-summary")).toContainText("สร้าง 1");
   await page.locator("#settings-close").click();
 
@@ -146,4 +147,33 @@ test("an imported task opens for editing and a later edit goes to /missions/edit
 
   await expect.poll(() => calls.edits.length).toBe(1);
   expect(calls.edits[0]).toMatchObject({ type: 4, id: "m-1" });
+});
+
+const MISSING_TASK = {
+  id: "gone-task", date: "2026-11-20", slot: "AFTERNOON", timeStart: "13:00", timeEnd: "16:30", project: "งานที่ MPP ไม่มีแล้ว",
+  mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: {} },
+};
+
+test("a full run on open mirrors MPP: a bound task MPP lacks is deleted, a missing one is created", async ({ page }) => {
+  const { routes } = importRoutes();
+  await stubRelay(page, routes);
+  await seedDoc(`tasks/${MISSING_TASK.id}`, MISSING_TASK);
+  await page.reload();
+
+  await expect.poll(async () => (await taskDocs()).map((doc) => doc.fields.project.stringValue)).toEqual(["ประชุมนำเข้า"]);
+  await expect(page.locator("#sync-bar")).toBeHidden();
+});
+
+test("a run adds this month's weekends to MPP and not the ones MPP has", async ({ page }) => {
+  const { calls, routes } = importRoutes({
+    missions: [],
+    holidayRows: [{ id: "h-1", holidayDate: "01/11/2569", detail: "วันหยุด" }, { id: "h-7", holidayDate: "07/11/2569", detail: "อื่น" }],
+  });
+  await stubRelay(page, routes);
+  await openSyncPanel(page);
+  await runSyncNow(page);
+
+  const added = calls.holidayAdds.map((body) => body.date).sort();
+  expect(added).toEqual(["2026-11-08", "2026-11-14", "2026-11-15", "2026-11-21", "2026-11-22", "2026-11-28", "2026-11-29"]);
+  expect(calls.holidayAdds.every((body) => body.detail === "วันหยุด")).toBe(true);
 });
