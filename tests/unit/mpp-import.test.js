@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { collectMppHolidays, collectMppRecords, hhmm, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import { collectMppHolidays, collectMppRecords, hhmm, lastImportedAt, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 
 const NOW = "2026-12-13T03:00:00.000Z";
@@ -540,4 +540,24 @@ test("a failed course create is never bound to an MPP course", () => {
   const { writes, summary } = planImport({ tasks: [failed], records: [course()], beYear: 2570, now: NOW });
   assert.deepEqual(writes.map((write) => write.id), [null]);
   assert.equal(summary.created, 1);
+});
+
+test("lastImportedAt is null for no tasks and for tasks never imported", () => {
+  assert.equal(lastImportedAt([]), null);
+  assert.equal(lastImportedAt([task(), task({ mpp: { status: "sent" } })]), null);
+});
+
+test("lastImportedAt is the newest import instant among tasks", () => {
+  const tasks = [
+    task({ mpp: { lastImportedAt: NOW } }),
+    task({ mpp: { lastImportedAt: LATER } }),
+    task(),
+    task({ mpp: { lastImportedAt: "2026-12-01T03:00:00.000Z" } }),
+  ];
+  assert.equal(lastImportedAt(tasks), LATER);
+});
+
+test("lastImportedAt reads any docs, so imported holidays count too", () => {
+  const docs = [task({ mpp: { lastImportedAt: NOW } }), { date: "2026-11-11", mpp: { lastImportedAt: LATER } }];
+  assert.equal(lastImportedAt(docs), LATER);
 });

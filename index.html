@@ -16,7 +16,7 @@
         </div>
         <div class="actions" id="actions" hidden>
             <button id="btn-holidays" class="ghost" type="button">วันหยุด</button>
-            <button id="btn-settings" class="ghost" type="button">จัดการข้อมูล</button>
+            <button id="btn-settings" class="ghost" type="button">ซิงก์ MPP</button>
             <button id="btn-signout" class="ghost" type="button">ออกจากระบบ</button>
         </div>
     </header>
@@ -144,12 +144,15 @@
     <dialog id="settings-modal" aria-labelledby="settings-title">
         <div class="sheet">
             <header class="sheet-head">
-                <h2 id="settings-title">จัดการข้อมูล</h2>
+                <h2 id="settings-title">ซิงก์กับ MPP</h2>
                 <button id="settings-close" class="icon" type="button" aria-label="ปิด">×</button>
             </header>
             <div class="stack">
-                <button id="btn-clear-all" class="danger wide" type="button">ล้างข้อมูลงานทั้งหมด</button>
-                <p>วันหยุดพิเศษจะไม่ถูกลบ</p>
+                <label>ปีงบประมาณ <select id="sync-year"></select></label>
+                <button id="sync-import" class="primary wide" type="button">นำเข้าจาก MPP</button>
+                <p id="sync-progress" role="status"></p>
+                <p id="sync-summary"></p>
+                <p id="sync-last" class="muted"></p>
             </div>
         </div>
     </dialog>
@@ -172,7 +175,7 @@
         </div>
     </dialog>
 
-    <!-- Confirm dialog — replaces browser confirm() for delete and clear-all actions -->
+    <!-- Confirm dialog — replaces browser confirm() for delete actions -->
     <dialog id="confirm-modal" aria-labelledby="confirm-msg">
         <div class="sheet">
             <div class="stack">

@@ -1,64 +1,62 @@
-# Handoff: MPP sync round 2 on the vanilla planner (plans 1–6 merged; plan 7 sync panel next)
+# Handoff: MPP sync round 2, plan 7 (import UI + sync panel) tasks 0–3 done, task 4 (docs) left
 
-Written: 2026-12-14 · Working directory: D:\mpp-planner (branch `main`, no other worktree)
+Written: 2026-12-14 05:02 · Working directory: D:\mpp-planner-plan7 (git worktree, branch `feat/mpp-import-ui`; the main checkout is D:\mpp-planner on `main`)
 
 ## Goal
-นายท่านชาโดว์ wants the planner (vanilla ES-module app + Cloudflare Worker relay `mpp-relay` + Firestore) to become the working place for MPP missions: edit, delete, attach files, Thai option labels, import by fiscal year, two-way holidays, self-development courses, and a sync panel replacing "จัดการข้อมูล". Binding design: `D:\mpp-planner\docs\superpowers\specs\2026-12-05-mpp-sync-and-redesign-design.md`. Plan index: `D:\mpp-planner\docs\superpowers\plans\2026-12-13-mpp-sync-round2-index.md`. Done = plan 7 merged and the owner has clicked through the live acceptance steps in the UI.
+นายท่านชาโดว์ wants the vanilla planner (ES modules + Cloudflare Worker relay `mpp-relay` + Firestore) to be the working place for MPP missions. Plan 7 turns the old "จัดการข้อมูล" panel into a sync panel: fiscal-year import of missions, self-development courses and holidays, last import time, no clear-all, no read-only rows from `mpp-data.json`. Binding design: `D:\mpp-planner\docs\superpowers\specs\2026-12-05-mpp-sync-and-redesign-design.md`. Plan: `D:\mpp-planner-plan7\docs\superpowers\plans\2026-12-13-07-sync-panel.md`. Done = plan 7 merged and the owner has run the first real import in the UI.
 
 ## Where things stand
-Plans 1–6 are merged on `main` (`ffd2ad8`, pushed to `origin/main`). Worker `mpp-relay` is deployed at version `006a1ff9-4aff-4682-8d80-7e5f6e5265af` and matches `main`. Plan 6 (self-development courses: schema, relay routes, calendar bands, modal, import planning, docs) is complete and was checked live against MPP through the relay's client, not through the planner UI. Plan 7 (`D:\mpp-planner\docs\superpowers\plans\2026-12-13-07-sync-panel.md`) is not started; its premise was wrong (import UI never shipped) and the plan now opens with a Task 0 that builds it.
+Plan 7 Tasks 0, 1, 2 and 3 are committed on `feat/mpp-import-ui` (4 commits ahead of `main` `22cb40e`, not pushed, not merged). Task 4 (README, `docs/mpp-api.md`, `gotchas.md`) has not started. After Task 4: one code review, merge, then the first real import into production Firestore with the owner. Plans 1–6 are merged on `main`; Worker `mpp-relay` version `006a1ff9-4aff-4682-8d80-7e5f6e5265af` is deployed. Plan 7 needs no Worker change and no deploy.
 
 ## Verified facts
-- `git log --oneline -1` on `main` is `ffd2ad8 Merge branch 'feat/mpp-self-development'`; `node --test tests/unit/*.test.js` on `main`: 438 pass, 0 fail. The last full `sh scripts/check` (88 e2e pass, "all checks passed") ran on the branch before the journal/docs-only commit `cde3ae3`; it was not rerun after the merge.
-- No import UI exists. `grep -n "runImport\|collectMppRecords\|planImport" js/app.js` finds nothing; `js/domain/mpp-import.js` (`collectMppRecords`, `planImport`, `taskFieldsFromRecord`, `collectMppHolidays`, `planHolidayImport`) is unit-tested but no UI calls it. `index.html:144` has `#settings-modal` (the old "จัดการข้อมูล" panel); `js/app.js:963` `clearAllTasks`, bound at `:1955` to `#btn-clear-all`; `js/app.js:2008` still fetches `mpp-data.json`.
-- Plan 4's Task 6 (import controls) never shipped; the old plan 7 text assumed it had. Plan 7 now says so and carries the work as Task 0.
-- Live check 2026-12-14 against real MPP through `createMppClient` (script was a throwaway, now gone): `HH:mm` times accepted by add and edit; add with `file_cert` + `file_pic` succeeds, files under `/files/devslf_cert/DS-<n>.pdf` and `/files/devslf_pic/DS-<n>.png`; edit without files keeps both; edit adding `file_cert` to a course holding only a picture succeeds and keeps the picture; a 3-day course shows start and end as sent, `end_date` is editable; the id lookup after create found one-day and 3-day courses; delete gives `not_found` on the edit page; MPP reuses an id after a delete. Every test course was deleted; the FY2570 list (`yr: 2027`) held 1 course afterwards, not a test one. Results are recorded in `docs/mpp-api.md`, `gotchas.md`, `journal/2026-12-14.md`.
-- Code review (medium) of the plan 6 branch: two real bugs found and fixed (`7b773ce` relay refuses a course file only when MPP holds a file of that kind; `e72ee80` import binds a sent course with no `mppId` by exact title and start date). Three nits not fixed: (a) `js/app.js` around line 674 runs `addBlockReason` only when there is no `endDate`, so a multi-day course may start on a rest day or holiday; (b) `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`; (c) two same-titled courses starting the same day leave `mppId` unset.
-- `gotchas.md` is 26,653 bytes, over the ~20 KB rule.
-- `MPP_USER`/`MPP_PASS` are set in the machine environment; never print them. Run the capture tool with `MSYS_NO_PATHCONV=1`. In Node, `fetch` with a stream body needs `duplex: "half"` (the Worker runtime does not).
+- Branch history (`git log --oneline main..HEAD` in the worktree): `0f36be7` drop read-only MPP rows, `4ee3f7d` sync panel + clear-all removed, `b22c81f` `lastImportedAt`, `724bb24` import UI.
+- Full `sh scripts/check` ran after each of Tasks 0, 2 and 3 and ended "== all checks passed ==" (logs: `D:\check-task0.log`, `D:\check-task2.log`, `D:\check-task3.log`; Task 3 log: 99 e2e passed). Unit tests: 436 pass, 0 fail (`node --test tests/unit/*.test.js`); the drop from 440 is the four deleted `mppDayMap` tests. eslint clean on `js tests scripts`.
+- Import UI lives in `js/app.js` (`fillSyncYears`, `renderSyncLast`, `openSettings`, `runImport`, `writeImport`, `conflictReason`). Every MPP read (missions, courses, holidays) finishes before the first Firestore write; a read failure writes nothing. A later batch failing after an earlier one committed reports `บันทึกไปแล้ว X จาก Y รายการ นำเข้าอีกครั้งเพื่อทำต่อ` instead of "ยังไม่ได้บันทึกอะไร".
+- A task that the day rules would refuse (e.g. imported onto a holiday) gets class `conflict` and a `title` with the reason (badge and list row); a multi-day course gets none.
+- `lastImportedAt(tasks)` is in `js/domain/mpp-import.js`; the panel shows `นำเข้าล่าสุด <thaiStamp>` or `ยังไม่เคยนำเข้า`.
+- `clearAllTasks`, `#btn-clear-all`, the `getDocs` import, `state.mpp`, `loadMppData`, `mppDayMap`, `.mpp-item`/`.row.mpp` CSS and `tests/e2e/mpp.spec.js` are gone. The planner no longer requests `mpp-data.json` (test `the planner never asks for mpp-data.json`). `scripts/mpp-sync.mjs` writes only `backups/mpp/<timestamp>.json`.
+- The import stubs (`importRoutes`, `openSyncPanel`, `runImport`, `MISSION_ROW`, `COURSE_ROW`) are in `tests/e2e/helpers.js`; `stubRelay` routes `missionList`, `missionDetail`, `developmentList` were added.
+- Still true from before: `MPP_USER`/`MPP_PASS` are in the machine environment (never print them); run the capture tool with `MSYS_NO_PATHCONV=1`; `node --test tests/unit/` fails, use `tests/unit/*.test.js`.
 
 ## Guesses, not yet proven
-- The click-through in the planner UI works against the deployed Worker as the e2e stubs say it does. Settle with the owner's live acceptance 10–11 (plan 6 lines 177–183) in a browser signed in with the owner's Google account.
-- Plan 5 guesses still open: `holiday_add` takes BE `dd/mm/yyyy`; the answer of `holiday_del` for an unknown id; whether MPP rate-limits a full-year import.
-- A file near the size limits (PDF near 60 MB, picture near 10 MB) uploads through the Worker. Untested.
+- Import against real MPP works end to end in the UI. Settle: owner's first real import (Next step 4). Only stubs were used so far.
+- Plan 5 guesses still open: `holiday_add` takes BE `dd/mm/yyyy`; the answer of `holiday_del` for an unknown id; whether MPP rate-limits a full-year import (the import makes one detail request per mission, in series).
+- A year with over 500 writes splits into several Firestore batches; no test covers two batches (only the message path is reasoned).
+- A file near the size limits (PDF ~60 MB, picture ~10 MB) uploads through the Worker. Untested.
 
 ## Ruled out and wrong turns
-- React rewrite: cancelled.
-- Plan 6 text said `spvr_pstn` optional and `file_pic` 10 MB `image/*`: both wrong against MPP's validator; code follows MPP (`spvr_pstn` required, jpeg/jpg/png only), plan text not edited.
-- My first "left over" check after the live test listed the wrong fiscal year (`yr: 2026`) and reported 0. A December 2569 course belongs to FY2570 = `yr_bg` 2027. Check cleanup against the year the data belongs to.
-- Python/Bash heredocs with Thai text were mangled earlier on this machine: write Thai-bearing files with the Write or Edit tool, run Python with `PYTHONUTF8=1`. A short Thai heredoc appended to a test file survived this session, but do not rely on it.
-- `node --test tests/unit/` (a directory) fails; use `tests/unit/*.test.js`.
-- `npm ci` fails; in a worktree run `npm install` then `git checkout package-lock.json`.
-- A background `sh scripts/check > file; tail file` reports exit 0 from `tail`, not from the check; read the log for "failed" or "== all checks passed ==" (the full run takes about 9–11 minutes).
-- An e2e test that waits for `#task-mpp-status` to read "ส่งเข้า MPP แล้ว" after re-saving a sent task passes at once (old status); poll the stub's call list first.
+- My first progress test failed because progress shows after a detail finishes and the stub gate held the first detail; the app was right, the test was wrong. Fixed by gating from the second detail.
+- `node -e` string replace on a CRLF file (`scripts/mpp-sync.mjs`) failed on `\n` patterns; use the Edit tool for CRLF files.
+- A background run written as `sh scripts/check > log; echo "EXIT $?" >> log` reports the exit of the command; still read the log for "all checks passed". Editing files in the worktree while `sh scripts/check` runs corrupts the run: wait for it.
+- React rewrite: cancelled. Plan 6 text: `spvr_pstn` required and course picture jpeg/jpg/png only (code follows MPP, plan text not edited). Python or Bash heredocs with Thai text can be mangled here: write Thai with the Write or Edit tool. `npm ci` fails: use `npm install` then `git checkout package-lock.json`.
+- A December 2569 course belongs to FY2570 = `yr_bg` 2027; check cleanup against that year.
 
 ## Next step
-Plan 7 now has a Task 0 that builds the missing import UI (decided by นายท่านชาโดว์ 2026-12-14; plan edited, committed with this handoff). Start Task 0 in `D:\mpp-planner\docs\superpowers\plans\2026-12-13-07-sync-panel.md`:
-1. Create a worktree and task branch (`git worktree add`), run `npm install` then `git checkout package-lock.json`.
-2. Task 0, test first: write `tests/e2e/mpp-import.spec.js` (seven cases listed in the plan), extend `stubRelay` in `tests/e2e/helpers.js` with `/missions/list`, `/missions/detail`, `/development/list`, run it red, then build `runImport()`, the markup, the `conflict` mark and CSS. Run `sh scripts/check` with `run_in_background`, read the diff, commit.
-3. Tasks 1–4 of plan 7 in order (last import time, panel markup and clear-all removal, remove the `mpp-data.json` rows, docs). Decided: `scripts/mpp-sync.mjs` stops writing the root `mpp-data.json` and keeps `backups/mpp/<timestamp>.json`.
-4. (Decided 2026-12-14: no marker on the days under a multi-day course; the band is enough.) One `/code-review medium <branch>` before the merge; then ask นายท่านชาโดว์ for a Firestore export and run the first real import together (writes production Firestore: confirm first).
-5. Optional afterwards: the three plan 6 nits above, the `gotchas.md` split.
+1. Task 4 in `D:\mpp-planner-plan7\docs\superpowers\plans\2026-12-13-07-sync-panel.md` (docs only): `README.md` — replace the clear-all line with the sync panel, delete the MPP-read-only-rows line, say `mpp:sync` is a backup only, update the status section and the `js/domain/` tree; `docs/mpp-api.md` — "สคริปต์ที่มีในโปรเจ็ค": the planner no longer reads `mpp-data.json`; `gotchas.md` — edit the 2026-12-04 `mpp-data.json` entry (now false) instead of adding one. Line numbers in the plan are old: search for the text. Then `npm run check`, commit `docs: describe the sync panel and the end of mpp-data.json rows`.
+2. One `/code-review medium feat/mpp-import-ui` over the branch; fix real findings.
+3. Merge to `main` (PR or explicit merge, after owner OK), push.
+4. With นายท่านชาโดว์: get a recent Firestore export first (`npm run backup` fails under the owner-only rules), then run one real import for the current fiscal year in the live app and read the summary together. This writes production Firestore: confirm before running.
+5. Optional: the three plan 6 nits (see Waiting), the `gotchas.md` split.
 
 ## Waiting on the user
-- Click through live acceptance 10–11 of plan 6 in the planner UI (titles `ทดสอบหลักสูตร planner — ลบได้`; delete each right after its check).
-- Live acceptance for plan 5 (holiday add/cancel on `http://localhost:4173`) and the other live write tests: type 1 create/edit/delete; type 4 with 1 image; PDF near 60 MB; video type 6; type 3 create; live import and any write to production Firestore.
-- Decide: delete or keep the untracked `D:\mpp-planner\.taste-skill\` and `D:\mpp-planner\shots\`; delete the remote branch `origin/feat/mpp-import` (still on GitHub); the empty folder `D:\mpp-planner-round2` needs manual deletion.
-- Split `gotchas.md` into `gotchas\<area>.md` (over the size rule).
-- A recent Firestore export before the first real import (`npm run backup` fails under the owner-only rules).
+- Go-ahead to merge the branch and, later, the first real import (writes production Firestore); a Firestore export before it.
+- Click through live acceptance 10–11 of plan 6 and the plan 5 holiday acceptance in the planner UI (titles `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
+- Decide: keep or delete the untracked `D:\mpp-planner\.taste-skill\` and `D:\mpp-planner\shots\`; delete remote branch `origin/feat/mpp-import`; delete the empty folder `D:\mpp-planner-round2` by hand; keep or drop the `mpp-data.json` line in `.gitignore` (kept for now).
+- `gotchas.md` is over the 20 KB rule; split into `gotchas\<area>.md`.
+- Plan 6 nits not fixed: (a) `js/app.js` skips `addBlockReason` for a multi-day course, so it may start on a rest day or holiday; (b) `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`; (c) two same-titled courses starting the same day leave `mppId` unset.
 
 ## Files and places
-- `D:\mpp-planner\js\app.js` — UI and Firestore wiring; `js\domain\` pure logic (`mpp-form.js`, `mpp-files.js`, `mpp-sync.js`, `development.js`, `calendar.js`, `mpp-import.js`, `mpp-relay-client.js`).
-- `D:\mpp-planner\cloudflare\mpp-relay\` — Worker (`src\index.js` routes, `src\mpp.js` MPP client); deploy with `npx wrangler deploy` from there (owner go-ahead).
-- `D:\mpp-planner\tests\unit\`, `tests\e2e\` (`helpers.js` has `stubRelay`), `tests\fixtures\mpp\` — de-identified MPP pages.
-- `D:\mpp-planner\backups\mpp-fixtures\devslf\` — raw self-development captures (gitignored; copied here from the removed plan 6 worktree).
-- `D:\mpp-planner\docs\mpp-api.md`, `D:\mpp-planner\gotchas.md` (read first), `D:\mpp-planner\journal\2026-12-14.md`.
-- `D:\mpp-planner\docs\superpowers\plans\2026-12-13-07-sync-panel.md` — the next plan.
+- `D:\mpp-planner-plan7\` — worktree for this work; `D:\mpp-planner\` — main checkout, its `HANDOFF.md` is stale until the branch merges.
+- `D:\mpp-planner-plan7\js\app.js` — UI and Firestore wiring; `js\domain\mpp-import.js` (`collectMppRecords`, `planImport`, `collectMppHolidays`, `lastImportedAt`), `js\domain\mpp-holidays.js` (`planHolidayImport`), `js\domain\mpp.js` (`MPP_TYPES`, `parseMppDate`).
+- `D:\mpp-planner-plan7\tests\e2e\mpp-import.spec.js` (8 tests), `sync-panel.spec.js` (5 tests), `helpers.js`; `tests\unit\mpp-import.test.js`, `mpp-domain.test.js`.
+- `D:\mpp-planner-plan7\scripts\check` — canonical check (10–11 minutes; run with `run_in_background`); `scripts\test-e2e <spec>` — one spec against the emulators.
+- `D:\check-task0.log`, `D:\check-task2.log`, `D:\check-task3.log` — check logs outside the repo.
+- `D:\mpp-planner-plan7\cloudflare\mpp-relay\` — Worker; `docs\mpp-api.md`; `gotchas.md` (read first); `journal\2026-12-14.md`.
 - Production app: https://jeffinz.github.io/mpp-planner/ ; Worker: https://mpp-relay.k-khemkhao.workers.dev.
 
 ## Changes made
-- Merged to `main` and pushed: all of plan 6 (eight feature, fix and docs commits, merge `ffd2ad8`), including `journal/2026-12-14.md` and the live results in `docs/mpp-api.md` and `gotchas.md`.
-- Deployed: Worker version `006a1ff9-4aff-4682-8d80-7e5f6e5265af`.
-- Removed: worktree `D:\mpp-planner-plan6` and local branch `feat/mpp-self-development` (merged).
-- Uncommitted in `D:\mpp-planner`: this `HANDOFF.md` (replaces the tracked one); untracked `.taste-skill\` and `shots\`.
-- Throwaway scripts used for the live check were in the session scratchpad and are gone; the results are in the docs listed above.
+- Committed on `feat/mpp-import-ui` (local only): the four commits above, including `tests/e2e/sync-panel.spec.js` (new), `tests/e2e/mpp-import.spec.js` (new), deletion of `tests/e2e/mpp.spec.js`.
+- Committed after this handoff is written: `HANDOFF.md`, a `gotchas.md` entry, a `journal/2026-12-14.md` section.
+- Not changed: `main`, the Worker, Firestore, MPP. Untracked in `D:\mpp-planner`: `.taste-skill\`, `shots\`.
+
+Start the next session with: `Read D:\mpp-planner-plan7\HANDOFF.md and continue from "Next step".`

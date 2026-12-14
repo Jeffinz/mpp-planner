@@ -1,5 +1,5 @@
-// ABOUTME: Turns the MPP sync dump into per-day mission and holiday entries.
-// ABOUTME: Pure data only: no DOM, no network, so the calendar can show MPP rows read-only.
+// ABOUTME: MPP vocabulary the planner shares: the six mission types and the reader of MPP list dates.
+// ABOUTME: Pure data and parsing only: no DOM, no network.
 
 import { MONTHS, MONTHS_SHORT, ymd } from "./calendar.js";
 
@@ -49,57 +49,4 @@ export function parseMppDate(text) {
     return toIso(be - 543, month, Number(named[1]));
   }
   return null;
-}
-
-function push(map, iso, entry) {  const list = map.get(iso);
-  if (list) list.push(entry);
-  else map.set(iso, [entry]);
-}
-
-/**
- * Builds {missions, holidays} maps keyed by ISO date from one mpp-sync dump.
- * Rows whose date cannot be read are dropped; the rest keep the order MPP returned.
- */
-export function mppDayMap(dump) {
-  const missions = new Map();
-  const holidays = new Map();
-
-  const types = Object.keys(dump?.missions ?? {})
-    .map((key) => ({ key, type: /^mission(\d+)$/.exec(key) }))
-    .filter((entry) => entry.type)
-    .sort((a, b) => Number(a.type[1]) - Number(b.type[1]));
-
-  for (const { key, type } of types) {
-    for (const row of dump.missions[key] ?? []) {
-      const iso = parseMppDate(row.workDate);
-      if (!iso) continue;
-      push(missions, iso, {
-        type: Number(type[1]),
-        topic: row.topic ?? "",
-        conflictType: row.conflictType ?? "",
-        status: row.status ?? "",
-        id: row.id ?? "",
-      });
-    }
-  }
-
-  for (const row of dump?.holidays ?? []) {
-    const iso = parseMppDate(row.holidayDate);
-    if (!iso) continue;
-    push(holidays, iso, { detail: row.detail ?? "", id: row.id ?? "" });
-  }
-
-  // Self-development records are a separate MPP section ("การพัฒนาตนเอง"), not a mission type.
-  const development = new Map();
-  for (const row of dump?.development ?? []) {
-    const iso = parseMppDate(row.date);
-    if (!iso) continue;
-    push(development, iso, {
-      title: row.title ?? "",
-      category: row.category ?? "",
-      id: row.id ?? "",
-    });
-  }
-
-  return { missions, holidays, development };
 }

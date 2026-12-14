@@ -50,7 +50,7 @@ export function holidayRemovePlan(doc, iso, thaiDate) {
  * `rows` are MPP's holiday list rows. A new date becomes a source "mpp" holiday; a planner
  * holiday without that id gets it, keeping its source; one already bound is not written.
  */
-export function planHolidayImport({ holidays, rows, beYear }) {
+export function planHolidayImport({ holidays, rows, beYear, now }) {
   const { start, end } = fiscalYearRange(beYear);
   const writes = [];
   const summary = { found: 0, created: 0, bound: 0 };
@@ -60,10 +60,10 @@ export function planHolidayImport({ holidays, rows, beYear }) {
     summary.found += 1;
     const doc = holidays.get(iso);
     if (!doc) {
-      writes.push({ iso, data: { date: iso, source: "mpp", mpp: { id: row.id, status: "sent" } } });
+      writes.push({ iso, data: { date: iso, source: "mpp", mpp: { id: row.id, status: "sent", lastImportedAt: now } } });
       summary.created += 1;
     } else if (doc.mpp?.id !== row.id) {
-      writes.push({ iso, data: { ...doc, source: doc.source ?? "planner", mpp: { ...doc.mpp, id: row.id, status: "sent" } } });
+      writes.push({ iso, data: { ...doc, source: doc.source ?? "planner", mpp: { ...doc.mpp, id: row.id, status: "sent", lastImportedAt: now } } });
       summary.bound += 1;
     }
   }

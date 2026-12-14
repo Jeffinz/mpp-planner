@@ -8,7 +8,6 @@ import {
   deleteDoc,
   deleteField,
   onSnapshot,
-  getDocs,
   runTransaction,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -33,9 +32,10 @@ import {
 } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
-import { MPP_TYPES, mppDayMap } from "./domain/mpp.js";
-import { bangkokToday, bangkokYearMonth } from "./domain/bangkok-time.js";
-import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
+import { MPP_TYPES } from "./domain/mpp.js";
+import { bangkokToday, bangkokYearMonth, fiscalYearBE, thaiStamp } from "./domain/bangkok-time.js";
+import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
+import { collectMppHolidays, collectMppRecords, lastImportedAt, planImport } from "./domain/mpp-import.js";
 import {
   EDIT_FILE_TYPES,
   attachmentsFrom,
@@ -92,7 +92,6 @@ const state = {
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
-  mpp: { missions: new Map(), holidays: new Map(), development: new Map() }, // read-only rows from the MPP sync file
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
 
@@ -186,6 +185,7 @@ function render() {
   renderGrid();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
+  if ($("settings-modal").open) renderSyncLast();
 }
 
 // A course of several days has no slot, so it shows as one strip above the grid, in every month it touches.
@@ -224,9 +224,6 @@ function renderGrid() {
     const morning = bySlot("MORNING");
     const afternoon = bySlot("AFTERNOON");
     const dayHasFullDay = full.length > 0;
-    const mppHolidays = state.mpp.holidays.get(iso) ?? [];
-    const mppMissions = state.mpp.missions.get(iso) ?? [];
-    const mppDevelopment = state.mpp.development.get(iso) ?? [];
 
     grid.append(
       el(
@@ -248,9 +245,6 @@ function renderGrid() {
         el(
           "div",
           { class: "items" },
-          ...mppHolidays.map(mppHolidayNode),
-          ...mppMissions.map(mppMissionNode),
-          ...mppDevelopment.map(mppDevelopmentNode),
           ...full.map(badge),
           ...slotBlock(
             iso,
@@ -279,44 +273,22 @@ function dayToggleLabel(iso) {
   return "ตั้งเป็นวันหยุด";
 }
 
-// Read-only rows from MPP: no click target, no slot, never written back.
-function mppMissionNode(entry) {
-  return el(
-    "div",
-    {
-      class: "mpp-item",
-      title: `${MPP_TYPES[entry.type] ?? "ภารกิจ"} · ${entry.status}`,
-    },
-    `MPP · ${entry.topic}`,
-  );
-}
-
-function mppHolidayNode(entry) {
-  return el(
-    "div",
-    { class: "mpp-item holiday", title: "วันหยุดจาก MPP" },
-    `MPP · ${entry.detail}`,
-  );
-}
-
-// Self-development ("การพัฒนาตนเอง") is a separate MPP section, not one of the six missions.
-function mppDevelopmentNode(entry) {
-  return el(
-    "div",
-    { class: "mpp-item development", title: entry.category },
-    `MPP · ${entry.title}`,
-  );
+// Why the day rules would refuse this task today: an import may land a task on a holiday. A
+// course of several days is a band and takes no slot, so it has none.
+function conflictReason(task) {
+  return task.endDate ? null : addBlockReason(task.date, task.slot, task.id);
 }
 
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
+  const conflict = conflictReason(task);
   return el(
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}`,
-      title: task.project,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      title: conflict ?? task.project,
       onclick: () => openTaskModal(task.id),
     },
     el("span", { class: "time" }, thaiTimeRange(task)),
@@ -351,23 +323,6 @@ function renderList() {
   for (let d = 1; d <= days; d++) {
     const iso = ymd(state.year, state.month, d);
     const items = tasksOn(iso);
-
-    for (const entry of state.mpp.holidays.get(iso) ?? []) {
-      list.append(mppListRow(iso, "MPP · วันหยุด", entry.detail));
-    }
-    for (const entry of state.mpp.missions.get(iso) ?? []) {
-      list.append(
-        mppListRow(
-          iso,
-          `MPP · ${MPP_TYPES[entry.type] ?? "ภารกิจ"} · ${entry.status}`,
-          entry.topic,
-        ),
-      );
-    }
-
-    for (const entry of state.mpp.development.get(iso) ?? []) {
-      list.append(mppListRow(iso, `MPP · พัฒนาตนเอง · ${entry.category}`, entry.title));
-    }
 
     if (items.length > 0) {
       items.forEach((task) => list.append(listRow(iso, task)));
@@ -412,11 +367,13 @@ function renderList() {
 function listRow(iso, task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
+  const conflict = conflictReason(task);
   return el(
     "button",
     {
       type: "button",
-      class: `row ${slot.cls}${marker ? ` ${marker}` : ""}`,
+      class: `row ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      title: conflict,
       onclick: () => openTaskModal(task.id),
     },
     el(
@@ -433,19 +390,6 @@ function listRow(iso, task) {
   );
 }
 
-// Read-only row for an MPP entry; static, so it never opens the task modal.
-function mppListRow(iso, meta, title) {
-  return el(
-    "div",
-    { class: "row mpp" },
-    el(
-      "div",
-      {},
-      el("small", {}, `${thaiDate(iso)} · ${meta}`),
-      el("strong", {}, title),
-    ),
-  );
-}
 
 function populateYears() {
   const select = $("select-year");
@@ -958,25 +902,6 @@ function renderHolidayList() {
   });
 }
 
-// ---------- settings ----------
-
-async function clearAllTasks() {
-  if (!await confirmDialog("ต้องการลบงานทั้งหมดบน Cloud ใช่หรือไม่?")) return;
-  await persist(
-    async () => {
-      // Each batch is all-or-nothing; Firestore caps a batch at 500 writes.
-      const snapshot = await getDocs(collection(db, "tasks"));
-      for (const group of chunk(snapshot.docs, 500)) {
-        const batch = writeBatch(db);
-        group.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-    },
-    "ลบงานทั้งหมดแล้ว",
-    () => showModal("settings-modal", false),
-  );
-}
-
 // ---------- MPP relay ----------
 
 // The client awaits the getter, so it must hand back a token string, never the User object.
@@ -984,8 +909,91 @@ const relay = createRelayClient({
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
 
+const SYNC_YEARS_SHOWN = 4;
+
+// The current fiscal year (Buddhist era, Bangkok's calendar) and the ones before it, newest first.
+function fillSyncYears() {
+  const current = fiscalYearBE(bangkokToday());
+  $("sync-year").replaceChildren(
+    ...Array.from({ length: SYNC_YEARS_SHOWN }, (_, back) => el("option", { value: current - back }, String(current - back))),
+  );
+}
+
+// The newest import time among tasks and holidays: no separate record, so it follows the docs themselves.
+function renderSyncLast() {
+  const at = lastImportedAt([...state.tasks, ...state.holidays.values()]);
+  $("sync-last").textContent = at ? `นำเข้าล่าสุด ${thaiStamp(at)}` : "ยังไม่เคยนำเข้า";
+}
+
 function openSettings() {
+  // Fill once: reopening the panel keeps the year the owner chose, so a retry runs for the same year.
+  if ($("sync-year").options.length === 0) fillSyncYears();
+  renderSyncLast();
   showModal("settings-modal", true);
+}
+
+// ---------- MPP import ----------
+
+function importProgressText({ type, done, total }) {
+  const what = type === "development" ? "หลักสูตรพัฒนาตนเอง" : `ประเภท ${type}`;
+  return `กำลังอ่าน MPP ${what}: ${done}/${total}`;
+}
+
+function importSummaryText(plan, holidayPlan) {
+  const { found, updated, created, missing, needsCheck, skipped } = plan.summary;
+  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · หาย ${missing} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
+}
+
+// Writes the planned tasks and holidays in batches of 500, the most Firestore takes at once.
+// A batch is all-or-nothing, so `onCommitted` tells the caller how many writes are safe if a later batch fails.
+async function writeImport(plan, holidayPlan, onCommitted) {
+  const writes = [
+    ...plan.writes.map(({ id, data }) => {
+      const taskId = id ?? doc(collection(db, "tasks")).id;
+      return (batch) => batch.set(doc(db, "tasks", taskId), { ...data, id: taskId });
+    }),
+    ...holidayPlan.writes.map(({ iso, data }) => (batch) => batch.set(doc(db, "holidays", iso), data)),
+  ];
+  for (const group of chunk(writes, 500)) {
+    const batch = writeBatch(db);
+    group.forEach((write) => write(batch));
+    await batch.commit();
+    onCommitted(group.length);
+  }
+}
+
+// Every MPP read finishes before the first Firestore write, so a failed read leaves the planner as it was.
+async function runImport() {
+  const beYear = Number($("sync-year").value);
+  const button = $("sync-import");
+  const progress = $("sync-progress");
+  const summary = $("sync-summary");
+  button.disabled = true;
+  summary.textContent = "";
+  let written = 0;
+  let total = 0;
+  try {
+    const records = await collectMppRecords({
+      relay,
+      beYear,
+      onProgress: (step) => { progress.textContent = importProgressText(step); },
+    });
+    const rows = await collectMppHolidays({ relay, beYear });
+    const now = new Date().toISOString();
+    const plan = planImport({ tasks: state.tasks, records, beYear, now });
+    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear, now });
+    total = plan.writes.length + holidayPlan.writes.length;
+    await writeImport(plan, holidayPlan, (count) => { written += count; });
+    summary.textContent = importSummaryText(plan, holidayPlan);
+  } catch (err) {
+    console.error(err);
+    summary.textContent = written === 0
+      ? `นำเข้าไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
+      : `นำเข้าไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ นำเข้าอีกครั้งเพื่อทำต่อ: ${err.message}`;
+  } finally {
+    progress.textContent = "";
+    button.disabled = false;
+  }
 }
 
 // ---------- MPP send ----------
@@ -1949,10 +1957,10 @@ function bindEvents() {
   );
 
   $("btn-settings").addEventListener("click", openSettings);
+  $("sync-import").addEventListener("click", runImport);
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
-  $("btn-clear-all").addEventListener("click", clearAllTasks);
 
   // Backdrop click and Escape are handled natively by <dialog>.
   // For backdrop click: clicks on the dialog element itself (outside the .sheet) close it.
@@ -2003,21 +2011,6 @@ function startRealtimeSync() {
   return () => stops.forEach((stop) => stop());
 }
 
-// ---------- MPP data ----------
-
-// `npm run mpp:sync` writes mpp-data.json next to the app. It holds real names, so the
-// file stays local and gitignored. A missing file simply means no MPP rows are shown.
-async function loadMppData() {
-  try {
-    const res = await fetch("mpp-data.json", { cache: "no-store" });
-    if (!res.ok) return;
-    state.mpp = mppDayMap(await res.json());
-    render();
-  } catch (err) {
-    console.warn("MPP data not loaded", err);
-  }
-}
-
 // ---------- sign-in ----------
 
 // Firestore rules admit only the owner, so data loads only after sign-in.
@@ -2053,7 +2046,6 @@ async function signIn() {
 
 syncMonthControls();
 bindEvents();
-loadMppData();
 $("btn-signin").addEventListener("click", signIn);
 $("btn-signout").addEventListener("click", () => signOut(auth));
 onAuthStateChanged(auth, onAuthChange);

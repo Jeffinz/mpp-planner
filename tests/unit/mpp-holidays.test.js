@@ -62,22 +62,24 @@ test("a legacy holiday is removed in the planner with the plain confirm", () => 
 });
 
 const BE = 2570; // 2026-10-01 .. 2027-09-30
+const NOW = "2026-12-13T03:00:00.000Z";
 
 test("import adds a new MPP holiday as source mpp", () => {
   const { writes, summary } = planHolidayImport({
     holidays: new Map(),
     rows: [row("11/11/2569", "h-1=")],
     beYear: BE,
+    now: NOW,
   });
-  assert.deepEqual(writes, [{ iso: "2026-11-11", data: { date: "2026-11-11", source: "mpp", mpp: { id: "h-1=", status: "sent" } } }]);
+  assert.deepEqual(writes, [{ iso: "2026-11-11", data: { date: "2026-11-11", source: "mpp", mpp: { id: "h-1=", status: "sent", lastImportedAt: NOW } } }]);
   assert.deepEqual(summary, { found: 1, created: 1, bound: 0 });
 });
 
 test("import binds the id to the planner's own holiday and keeps its source", () => {
   const holidays = new Map([["2026-11-11", { date: "2026-11-11", source: "planner", mpp: { status: "needs_check", message: "m" } }]]);
-  const { writes, summary } = planHolidayImport({ holidays, rows: [row("11/11/2569", "h-1=")], beYear: BE });
+  const { writes, summary } = planHolidayImport({ holidays, rows: [row("11/11/2569", "h-1=")], beYear: BE, now: NOW });
   assert.deepEqual(writes, [
-    { iso: "2026-11-11", data: { date: "2026-11-11", source: "planner", mpp: { status: "sent", message: "m", id: "h-1=" } } },
+    { iso: "2026-11-11", data: { date: "2026-11-11", source: "planner", mpp: { status: "sent", message: "m", id: "h-1=", lastImportedAt: NOW } } },
   ]);
   assert.equal(summary.bound, 1);
 });
@@ -87,13 +89,14 @@ test("import gives a legacy holiday source planner when it binds an id", () => {
     holidays: new Map([["2026-11-11", { date: "2026-11-11" }]]),
     rows: [row("11/11/2569", "h-1=")],
     beYear: BE,
+    now: NOW,
   });
   assert.equal(writes[0].data.source, "planner");
 });
 
 test("import writes nothing for a holiday already bound to that id", () => {
   const holidays = new Map([["2026-11-11", { date: "2026-11-11", source: "mpp", mpp: { id: "h-1=", status: "sent" } }]]);
-  const { writes, summary } = planHolidayImport({ holidays, rows: [row("11/11/2569", "h-1=")], beYear: BE });
+  const { writes, summary } = planHolidayImport({ holidays, rows: [row("11/11/2569", "h-1=")], beYear: BE, now: NOW });
   assert.deepEqual(writes, []);
   assert.deepEqual(summary, { found: 1, created: 0, bound: 0 });
 });
@@ -103,6 +106,7 @@ test("import drops rows outside the fiscal year and unreadable dates", () => {
     holidays: new Map(),
     rows: [row("30/09/2569", "a="), row("01/10/2569", "b="), row("30/09/2570", "c="), row("01/10/2570", "d="), row("", "e=")],
     beYear: BE,
+    now: NOW,
   });
   assert.deepEqual(writes.map((write) => write.iso), ["2026-10-01", "2027-09-30"]);
   assert.equal(summary.found, 2);

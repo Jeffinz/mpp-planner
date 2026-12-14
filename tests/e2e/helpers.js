@@ -260,8 +260,8 @@ function requestBody(request) {
 }
 
 // Stubs every request to the relay Worker, so e2e runs never reach the live MPP.
-// `routes` may hold `form`, `reference`, `missions`, `edit`, `delete`, `holidays`, `holidayDelete`, `development`,
-// `developmentEdit`, `developmentDelete` and `developmentForm` handlers; each
+// `routes` may hold `form`, `reference`, `missions`, `missionList`, `missionDetail`, `edit`, `delete`, `holidays`,
+// `holidayDelete`, `development`, `developmentList`, `developmentEdit`, `developmentDelete` and `developmentForm` handlers; each
 // receives {url, method, body} and returns a JSON value, or {status, body} for a non-200 answer.
 export async function stubRelay(page, routes = {}) {
   await page.route(`${RELAY_URL}/**`, async (route) => {
@@ -292,11 +292,14 @@ export async function stubRelay(page, routes = {}) {
 
 function relayRoute(routes, pathname) {
   if (pathname === "/missions") return routes.missions;
+  if (pathname === "/missions/list") return routes.missionList;
+  if (pathname === "/missions/detail") return routes.missionDetail;
   if (pathname === "/missions/edit") return routes.edit;
   if (pathname === "/missions/delete") return routes.delete;
   if (pathname === "/holidays") return routes.holidays;
   if (pathname === "/holidays/delete") return routes.holidayDelete;
   if (pathname === "/development") return routes.development;
+  if (pathname === "/development/list") return routes.developmentList;
   if (pathname === "/development/edit") return routes.developmentEdit;
   if (pathname === "/development/delete") return routes.developmentDelete;
   if (pathname === "/development/form") return routes.developmentForm;
@@ -312,4 +315,95 @@ function relayAnswer(answer) {
     return { status: answer.status, body: answer.body };
   }
   return { status: 200, body: answer };
+}
+
+// Every value a type 4 mission needs besides its schedule and title, so the import marks it sent.
+const TYPE4_VALUES = {
+  province_id: "94",
+  district_id: "9401",
+  tambon_id: "940101",
+  mcode: "94010101",
+  spvr_name: "ผู้รับรอง ทดสอบ",
+  spvr_pstn: "ตำแหน่งทดสอบ",
+  type_org_id: "1",
+  obj_prjct: "วัตถุประสงค์",
+  msn_vlntr: "ภารกิจ",
+  rslt_act: "ผล",
+  num_prtcpnt: "10",
+  yr_bg: "2027",
+};
+
+// A saved course as MPP's edit page reads it: 3 to 5 November 2569, dates in Buddhist-era dd/mm/yyyy.
+const COURSE_VALUES = {
+  yr_bg: "2027",
+  dev_name: "อบรมนำเข้า",
+  time_b: "08:30:00",
+  time_e: "16:30:00",
+  agncy: "หน่วยงานทดสอบ",
+  dev_type_id: "1",
+  start_date: "03/11/2569",
+  end_date: "05/11/2569",
+  location: "สถานที่ทดสอบ",
+  benefit: "ประโยชน์",
+  spvr_name: "ผู้รับรอง ทดสอบ",
+  spvr_pstn: "ตำแหน่งทดสอบ",
+};
+
+export const MISSION_ROW = { id: "m-1", title: "ประชุมนำเข้า", dateText: "5 พ.ย. 2569" };
+export const COURSE_ROW = { id: "c-1", title: "อบรมนำเข้า", dateText: "3 พ.ย. 2569" };
+const ATTACHMENT_URL = "https://mpp.example/files/pic/M-1.jpg";
+
+function missionValues(title) {
+  return { prjct_name: title, date_work: "05/11/2569", time_b: "13:00:00", time_e: "16:30:00", ...TYPE4_VALUES };
+}
+
+// Relay stubs for one import: `missions` and `courses` are the list rows (type 4 only), `holidayRows` the
+// holiday list. `failDetailOn` makes the nth mission detail answer 502; `gate` holds every detail after the
+// first until it settles, so the first one's progress shows while the import is still running.
+export function importRoutes({ missions = [MISSION_ROW], courses = [], holidayRows = [], failDetailOn = 0, gate } = {}) {
+  const calls = { details: 0, edits: [], holidayAdds: [] };
+  const base = missionRoutes([], () => ({ status: "success", mppId: "unused" }));
+  const routes = {
+    form: base.form,
+    reference: base.reference,
+    missionList: ({ url }) => {
+      const rows = url.searchParams.get("type") === "4" && url.searchParams.get("page") === "1" ? missions : [];
+      return { count: url.searchParams.get("type") === "4" ? missions.length : 0, rows };
+    },
+    missionDetail: async ({ url }) => {
+      calls.details += 1;
+      if (calls.details > 1) await gate;
+      if (calls.details === failDetailOn) return { status: 502, body: { error: "mpp request failed" } };
+      const row = missions.find((candidate) => candidate.id === url.searchParams.get("id"));
+      return { status: "success", title: row.title, values: missionValues(row.title), attachments: [ATTACHMENT_URL] };
+    },
+    developmentList: ({ url }) => ({
+      count: courses.length,
+      rows: url.searchParams.get("page") === "1" ? courses : [],
+    }),
+    developmentForm: () => ({ status: "success", values: COURSE_VALUES, attachments: [] }),
+    holidays: ({ method, body }) => {
+      if (method === "POST") {
+        calls.holidayAdds.push(body);
+        return { status: "needs_check", message: "เพิ่มใน MPP แล้วแต่หา id ไม่ได้ (none)" };
+      }
+      return { rows: holidayRows };
+    },
+    edit: ({ body }) => {
+      calls.edits.push(body);
+      return { status: "success" };
+    },
+  };
+  return { calls, routes };
+}
+
+export async function openSyncPanel(page) {
+  await page.locator("#btn-settings").click();
+  await expect(page.locator("#settings-modal")).toBeVisible();
+}
+
+// Starts an import from the panel and waits for the button to come back.
+export async function runImport(page) {
+  await page.locator("#sync-import").click();
+  await expect(page.locator("#sync-import")).toBeEnabled();
 }
