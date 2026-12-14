@@ -239,48 +239,83 @@ async function listAll(list, type, yr) {
 }
 
 /**
- * Reads every mission of a Buddhist-era fiscal year from MPP through the relay: types 1 to 6,
- * then the self-development courses, every list page, then each record's edit-page values and
- * files. A record deleted between its list row and its detail is left out. Any relay failure
- * rejects the whole read, so the caller writes nothing. `onProgress({type, done, total})` follows each detail.
+ * Every row of MPP's lists for a Buddhist-era fiscal year: missions of types 1 to 6, then the
+ * self-development courses, every list page and no detail. Any relay failure rejects.
  */
-export async function collectMppRecords({ relay, beYear, onProgress = () => {} }) {
+export async function listMppRows({ relay, beYear }) {
   const yr = beYear - 543;
-  const records = [];
+  const rows = [];
   for (const type of MISSION_TYPES) {
-    const rows = await listAll((query) => relay.listMissions({ type, ...query }), type, yr);
-    for (const [index, row] of rows.entries()) {
-      const detail = await relay.missionDetail({ type, id: row.id });
-      if (detail.status !== "not_found") {
-        records.push({
-          kind: "mission",
-          type,
-          mppId: row.id,
-          title: detail.title || row.title,
-          dateText: row.dateText,
-          values: detail.values,
-          attachments: detail.attachments,
-        });
-      }
-      onProgress({ type, done: index + 1, total: rows.length });
-    }
+    const missions = await listAll((query) => relay.listMissions({ type, ...query }), type, yr);
+    for (const row of missions) rows.push({ kind: "mission", type, id: row.id, title: row.title, dateText: row.dateText });
   }
   const courses = await listAll((query) => relay.listDevelopment(query), "development", yr);
-  for (const [index, row] of courses.entries()) {
-    const detail = await relay.developmentForm({ id: row.id });
+  for (const row of courses) rows.push({ kind: "development", id: row.id, title: row.title, dateText: row.dateText });
+  return rows;
+}
+
+// Progress groups: a mission type, or "development".
+const groupOf = (row) => (row.kind === "development" ? "development" : row.type);
+
+/**
+ * Reads the edit-page values and files of the given list rows. A record deleted between its list
+ * row and its detail is left out. Any relay failure rejects the whole read, so the caller writes
+ * nothing. `onProgress({type, done, total})` follows each detail; `total` counts the given rows
+ * of that group. Each record keeps its list row's title as `listTitle`.
+ */
+export async function readMppRecords({ relay, rows, onProgress = () => {} }) {
+  const totals = new Map();
+  for (const row of rows) totals.set(groupOf(row), (totals.get(groupOf(row)) ?? 0) + 1);
+  const done = new Map();
+  const records = [];
+  for (const row of rows) {
+    const course = row.kind === "development";
+    const detail = course
+      ? await relay.developmentForm({ id: row.id })
+      : await relay.missionDetail({ type: row.type, id: row.id });
     if (detail.status !== "not_found") {
       records.push({
-        kind: "development",
+        kind: row.kind,
+        ...(course ? {} : { type: row.type }),
         mppId: row.id,
-        title: row.title,
+        title: course ? row.title : detail.title || row.title,
+        listTitle: row.title,
         dateText: row.dateText,
         values: detail.values,
         attachments: detail.attachments,
       });
     }
-    onProgress({ type: "development", done: index + 1, total: courses.length });
+    const group = groupOf(row);
+    done.set(group, (done.get(group) ?? 0) + 1);
+    onProgress({ type: group, done: done.get(group), total: totals.get(group) });
   }
   return records;
+}
+
+/**
+ * The list rows whose detail a light run must read: a row no task is bound to, or one whose
+ * bound task has no stored list signature or a different one (title or date text changed).
+ */
+export function rowsToRead({ rows, tasks }) {
+  const boundTasks = new Map();
+  for (const task of tasks.filter((candidate) => candidate.mpp?.mppId)) {
+    const key = boundKey(task.mpp.kind, task.mpp.mppId);
+    boundTasks.set(key, [...(boundTasks.get(key) ?? []), task]);
+  }
+  return rows.filter((row) => {
+    const bound = boundTasks.get(boundKey(row.kind, row.id));
+    if (!bound) return true;
+    return bound.some(({ mpp }) => mpp.listRow?.title !== row.title || mpp.listRow?.dateText !== row.dateText);
+  });
+}
+
+/**
+ * Reads every mission of a Buddhist-era fiscal year from MPP through the relay: the lists, then
+ * each record's edit-page values and files. See `listMppRows` and `readMppRecords`.
+ */
+export async function collectMppRecords({ relay, beYear, onProgress = () => {} }) {
+  const rows = await listMppRows({ relay, beYear });
+  return readMppRecords({ relay, rows, onProgress });
 }
 
 /**

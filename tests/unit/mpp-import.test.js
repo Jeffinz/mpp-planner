@@ -3,7 +3,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { collectMppHolidays, collectMppRecords, hhmm, lastImportedAt, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import {
+  collectMppHolidays, collectMppRecords, hhmm, lastImportedAt, listMppRows, planImport, readMppRecords, rowsToRead, slotForTimes,
+  taskFieldsFromRecord,
+} from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 
 const NOW = "2026-12-13T03:00:00.000Z";
@@ -410,7 +413,7 @@ test("collect reads every page until the count, for each type, with the CE year"
   assert.deepEqual(relay.calls.list.filter((call) => call.type === 4).map((call) => call.page), [1, 2]);
   assert.deepEqual(relay.calls.list.map((call) => call.type), [1, 2, 3, 4, 4, 5, 6]);
   assert.deepEqual(records[0], {
-    kind: "mission", type: 4, mppId: "a", title: "ชื่อ a", dateText: "5 พ.ย. 2569",
+    kind: "mission", type: 4, mppId: "a", title: "ชื่อ a", listTitle: "แถว a", dateText: "5 พ.ย. 2569",
     values: { date_work: "05/11/2569" }, attachments: [],
   });
 });
@@ -544,7 +547,7 @@ test("collect reads the course list with the CE year and each course's form", as
   assert.deepEqual(records.map((record) => [record.kind, record.mppId]), [["development", "c1"], ["development", "c2"], ["development", "c3"]]);
   assert.deepEqual(relay.calls.courseList, [{ yr: 2027, page: 1 }, { yr: 2027, page: 2 }]);
   assert.deepEqual(records[0], {
-    kind: "development", mppId: "c1", title: "แถว c1", dateText: "5 พ.ย. 2569", values: COURSE_VALUES, attachments: [],
+    kind: "development", mppId: "c1", title: "แถว c1", listTitle: "แถว c1", dateText: "5 พ.ย. 2569", values: COURSE_VALUES, attachments: [],
   });
 });
 
@@ -612,4 +615,55 @@ test("lastImportedAt is the newest import instant among tasks", () => {
 test("lastImportedAt reads any docs, so imported holidays count too", () => {
   const docs = [task({ mpp: { lastImportedAt: NOW } }), { date: "2026-11-11", mpp: { lastImportedAt: LATER } }];
   assert.equal(lastImportedAt(docs), LATER);
+});
+
+const rowOf = (kind, id, over = {}) => ({ kind, ...(kind === "mission" ? { type: 4 } : {}), id, title: `แถว ${id}`, dateText: "5 พ.ย. 2569", ...over });
+const boundTo = (kind, id, listRow) =>
+  task({ id: `t-${id}`, mpp: { kind, type: 4, mppId: id, status: "sent", values: {}, ...(listRow ? { listRow } : {}) } });
+
+test("rowsToRead skips a row whose list signature is unchanged", () => {
+  const tasks = [boundTo("mission", "a", { title: "แถว a", dateText: "5 พ.ย. 2569" })];
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks }), []);
+});
+
+test("rowsToRead reads a new row", () => {
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks: [] }).map((r) => r.id), ["a"]);
+});
+
+test("rowsToRead reads a row whose title or date changed", () => {
+  const signature = { title: "แถว a", dateText: "5 พ.ย. 2569" };
+  const tasks = [boundTo("mission", "a", { ...signature, title: "ชื่อเก่า" }), boundTo("mission", "b", { ...signature, dateText: "6 พ.ย. 2569" })];
+  const rows = [rowOf("mission", "a"), rowOf("mission", "b", { title: "แถว b" })];
+  assert.deepEqual(rowsToRead({ rows, tasks }).map((r) => r.id), ["a", "b"]);
+});
+
+test("rowsToRead reads a bound task without listRow", () => {
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks: [boundTo("mission", "a")] }).map((r) => r.id), ["a"]);
+});
+
+test("rowsToRead keeps a mission and a course with the same id apart", () => {
+  const tasks = [boundTo("mission", "x", { title: "แถว x", dateText: "5 พ.ย. 2569" })];
+  const rows = [rowOf("mission", "x"), rowOf("development", "x")];
+  assert.deepEqual(rowsToRead({ rows, tasks }).map((r) => r.kind), ["development"]);
+});
+
+test("listMppRows makes no detail call", async () => {
+  const relay = fakeRelay({ lists: { 1: [[row("a")]], 4: [[row("b")]] }, courses: [[row("c1")]] });
+  const rows = await listMppRows({ relay, beYear: 2570 });
+  assert.deepEqual(rows.map((r) => [r.kind, r.type, r.id, r.title]), [
+    ["mission", 1, "a", "แถว a"], ["mission", 4, "b", "แถว b"], ["development", undefined, "c1", "แถว c1"],
+  ]);
+  assert.equal(rows[0].dateText, "5 พ.ย. 2569");
+  assert.deepEqual([relay.calls.detail.length, relay.calls.courseForm.length], [0, 0]);
+});
+
+test("readMppRecords makes one detail call per given row only", async () => {
+  const relay = fakeRelay();
+  const progress = [];
+  const rows = [rowOf("mission", "b"), rowOf("development", "c1")];
+  const records = await readMppRecords({ relay, rows, onProgress: (step) => progress.push(step) });
+  assert.deepEqual(relay.calls.detail, [{ type: 4, id: "b" }]);
+  assert.deepEqual(relay.calls.courseForm, [{ id: "c1" }]);
+  assert.deepEqual(records.map((r) => [r.kind, r.mppId, r.listTitle]), [["mission", "b", "แถว b"], ["development", "c1", "แถว c1"]]);
+  assert.deepEqual(progress, [{ type: 4, done: 1, total: 1 }, { type: "development", done: 1, total: 1 }]);
 });
