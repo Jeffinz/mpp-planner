@@ -73,6 +73,8 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--space-lg); }
   gap: var(--space-md);
 }
 .actions { display: flex; gap: var(--space-sm); }
+.sync-bar { max-width: 1200px; margin: 0 auto; padding: 0.4rem var(--space-lg) 0; font-size: 0.85rem; }
+.sync-bar.error { color: var(--danger); }
 
 .toolbar {
   display: flex;

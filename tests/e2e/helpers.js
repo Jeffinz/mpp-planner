@@ -45,6 +45,15 @@ export async function resetEmulators() {
 // unpkg.com and Google Fonts from the real internet; slow loads there are the likely cause,
 // but no failing run's network trace has been captured to prove it.
 export async function signInAsOwner(page, attempts = 3) {
+  // The page syncs on open. With no stub every relay call aborts, so that run fails fast and writes
+  // nothing; a test that stubs the relay afterwards gets a settled page and its own answers.
+  await page.route(`${RELAY_URL}/**`, (route) => route.abort());
+  await signInOnly(page, attempts);
+  await expect(page.locator("#sync-bar")).toContainText("ซิงก์ล้มเหลว");
+}
+
+// Signs in without waiting for the run on open, for a test that holds the emulator back on purpose.
+export async function signInOnly(page, attempts = 3) {
   await page.goto("/?emulators");
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) await page.reload();
@@ -169,18 +178,38 @@ export const STAKEHOLDER_CELLS = {
   type_impct_id: "L", stkhldr_attd_id: "C", level_pblc_id: "P4",
 };
 
-// Reads the task documents the planner wrote, straight from the Firestore emulator.
-export async function taskDocs() {
+// Reads the documents of one collection the planner wrote, straight from the Firestore emulator.
+export async function listDocs(collection) {
   const res = await fetch(
-    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/tasks`,
+    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/${collection}`,
     { headers: { Authorization: "Bearer owner" } },
   );
-  if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`list ${collection} -> ${res.status} ${await res.text()}`);
   return (await res.json()).documents ?? [];
 }
 
+export const taskDocs = () => listDocs("tasks");
+
 // Deletes fields of one stored document (its full `name` from taskDocs), as an older app
 // version or an import would have left it. A path segment outside [A-Za-z0-9_] is backtick-quoted.
+// Writes one document straight into the Firestore emulator, as a past run or another page left it.
+// `fields` holds strings, numbers, booleans, arrays and plain objects.
+export async function seedDoc(path, fields) {
+  await call(`${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typedValue(value)])) }),
+  });
+}
+
+function typedValue(value) {
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "number") return { integerValue: String(value) };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(typedValue) } };
+  return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, typedValue(inner)])) } };
+}
+
 export async function deleteDocFields(name, fieldPaths) {
   const query = new URLSearchParams();
   for (const path of fieldPaths) query.append("updateMask.fieldPaths", path);
@@ -402,8 +431,8 @@ export async function openSyncPanel(page) {
   await expect(page.locator("#settings-modal")).toBeVisible();
 }
 
-// Starts an import from the panel and waits for the button to come back.
-export async function runImport(page) {
+// Starts a full run from the panel and waits for the button to come back.
+export async function runSyncNow(page) {
   await page.locator("#sync-import").click();
   await expect(page.locator("#sync-import")).toBeEnabled();
 }

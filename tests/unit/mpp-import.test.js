@@ -1,9 +1,12 @@
-// ABOUTME: Unit tests for the fiscal-year import: slots from MPP times, matching, missing marks, collection.
+// ABOUTME: Unit tests for the fiscal-year import: slots from MPP times, matching, deletes, collection.
 // ABOUTME: Records and tasks are synthetic or read from de-identified fixtures; no live MPP call.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { collectMppHolidays, collectMppRecords, hhmm, lastImportedAt, planImport, slotForTimes, taskFieldsFromRecord } from "../../js/domain/mpp-import.js";
+import {
+  collectMppHolidays, collectMppRecords, hhmm, listMppRows, planImport, readMppRecords, rowsToRead, slotForTimes,
+  taskFieldsFromRecord,
+} from "../../js/domain/mpp-import.js";
 import { parseEditForm } from "../../cloudflare/mpp-relay/src/edit-page.js";
 
 const NOW = "2026-12-13T03:00:00.000Z";
@@ -123,7 +126,7 @@ test("a new MPP record becomes a sent task", () => {
   assert.deepEqual(writes[0].data.mpp, {
     kind: "mission", type: 4, mppId: "m1", values: rec().values, attachments: [], status: "sent", lastImportedAt: NOW,
   });
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a record's file URLs become the task's attachments", () => {
@@ -155,7 +158,7 @@ test("MPP wins for a task bound by id and legacy fields survive", () => {
   assert.equal(Object.hasOwn(data.mpp, "message"), false);
   assert.equal(data.mpp.sentAt, "2026-11-01T00:00:00.000Z");
   assert.equal(data.mpp.lastImportedAt, NOW);
-  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a round-1 task is bound by exact title, date and type", () => {
@@ -229,23 +232,82 @@ test("a round-1 task of another fiscal year is not flagged", () => {
   assert.deepEqual(writes, []);
 });
 
-test("a bound task of the imported year that MPP lost becomes missing; other years are untouched", () => {
-  const lost = task({ id: "lost", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: { a: "1" } } });
-  const older = task({ id: "older", date: "2026-09-20", mpp: { kind: "mission", type: 4, mppId: "old", status: "sent", values: {} } });
-  const { writes, summary } = planImport({ tasks: [lost, older], records: [], beYear: 2570, now: NOW });
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].id, "lost");
-  assert.deepEqual(writes[0].data, { ...lost, mpp: { ...lost.mpp, status: "missing" } });
-  assert.equal(summary.missing, 1);
+const boundTask = (over = {}) =>
+  task({ id: "t1", mpp: { kind: "mission", type: 4, mppId: "m1", status: "sent", values: {} }, ...over });
+
+test("planImport deletes a bound task of the year that MPP no longer lists", () => {
+  const lost = boundTask({ id: "t1", date: "2026-11-20", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sent", values: {} } });
+  const kept = boundTask({ id: "t2" });
+  const { writes, deletes, summary } = planImport({ tasks: [lost, kept], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, ["t1"]);
+  assert.deepEqual(writes.map((write) => write.id), ["t2"]);
+  assert.equal(summary.deleted, 1);
+  assert.equal(Object.hasOwn(summary, "missing"), false);
 });
 
-test("a task already missing gets no write, and one MPP holds again is sent", () => {
-  const stillGone = task({ id: "g", mpp: { kind: "mission", type: 4, mppId: "gone", status: "missing", values: {} } });
+test("planImport keeps a bound task of another fiscal year", () => {
+  const older = boundTask({ id: "older", date: "2026-09-20", mpp: { kind: "mission", type: 4, mppId: "old", status: "sent", values: {} } });
+  const { writes, deletes } = planImport({ tasks: [older], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, []);
+  assert.equal(writes.some((write) => write.id === "older"), false);
+});
+
+test("planImport deletes a bound course that MPP no longer lists", () => {
+  const { writes, deletes, summary } = planImport({ tasks: [courseTask()], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(deletes, ["k1"]);
+  assert.equal(summary.deleted, 1);
+  assert.equal(writes.some((write) => write.id === "k1"), false);
+});
+
+test("planImport leaves a sending task alone", () => {
+  const sending = boundTask({ id: "s", mpp: { kind: "mission", type: 4, mppId: "m1", status: "sending", values: {} } });
+  const gone = boundTask({ id: "g", mpp: { kind: "mission", type: 4, mppId: "gone", status: "sending", values: {} } });
+  const absent = planImport({ tasks: [gone, boundTask({ id: "other", mpp: { kind: "mission", type: 4, mppId: "m2", status: "sent", values: {} } })], records: [rec({ mppId: "m2" })], beYear: 2570, now: NOW });
+  assert.deepEqual(absent.deletes, []);
+  assert.equal(absent.writes.some((write) => write.id === "g"), false);
+  const present = planImport({ tasks: [sending], records: [rec()], beYear: 2570, now: NOW });
+  assert.deepEqual(present.writes, []);
+  assert.deepEqual(present.deletes, []);
+});
+
+test("planImport throws when MPP lists nothing and bound tasks exist", () => {
+  assert.throws(() => planImport({ tasks: [boundTask()], records: [], beYear: 2570, now: NOW }), /MPP listed no rows/);
+  assert.throws(() => planImport({ tasks: [boundTask()], records: [], listed: [], beYear: 2570, now: NOW }), /MPP listed no rows/);
+});
+
+test("planImport does not throw for an empty planner, or when the only bound task is of another year", () => {
+  const empty = planImport({ tasks: [], records: [], beYear: 2570, now: NOW });
+  assert.deepEqual(empty.deletes, []);
+  const older = boundTask({ date: "2026-09-20" });
+  assert.deepEqual(planImport({ tasks: [older], records: [], beYear: 2570, now: NOW }).deletes, []);
+});
+
+test("planImport with listed keeps a bound task that is listed but not in records", () => {
+  const { writes, deletes } = planImport({
+    tasks: [boundTask()], records: [], listed: [{ kind: "mission", mppId: "m1" }], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(deletes, []);
+});
+
+test("planImport with listed deletes a bound task that the full list lacks", () => {
+  const { deletes } = planImport({
+    tasks: [boundTask()], records: [], listed: [{ kind: "mission", mppId: "other" }], beYear: 2570, now: NOW,
+  });
+  assert.deepEqual(deletes, ["t1"]);
+});
+
+test("planImport stores the list signature", () => {
+  const record = rec({ listTitle: "ชื่อในรายการ", dateText: "24 พ.ย. 2569" });
+  const { writes } = planImport({ tasks: [], records: [record], beYear: 2570, now: NOW });
+  assert.deepEqual(writes[0].data.mpp.listRow, { title: "ชื่อในรายการ", dateText: "24 พ.ย. 2569" });
+});
+
+test("a task MPP holds again after an old missing mark is sent", () => {
   const back = task({ id: "b", mpp: { kind: "mission", type: 4, mppId: "m1", status: "missing", values: {} } });
-  const { writes, summary } = planImport({ tasks: [stillGone, back], records: [rec()], beYear: 2570, now: NOW });
+  const { writes } = planImport({ tasks: [back], records: [rec()], beYear: 2570, now: NOW });
   assert.deepEqual(writes.map((write) => write.id), ["b"]);
   assert.equal(writes[0].data.mpp.status, "sent");
-  assert.equal(summary.missing, 0);
 });
 
 test("a skipped record still proves its mission exists, so its bound task is not missing", () => {
@@ -253,7 +315,7 @@ test("a skipped record still proves its mission exists, so its bound task is not
   const unreadable = rec({ dateText: "", values: { ...rec().values, date_work: "" } });
   const { writes, summary } = planImport({ tasks: [bound], records: [unreadable], beYear: 2570, now: NOW });
   assert.deepEqual(writes, []);
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 0, missing: 0, needsCheck: 0, skipped: 1 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 0, deleted: 0, needsCheck: 0, skipped: 1 });
 });
 
 test("an incomplete MPP record is imported as needs_check", () => {
@@ -302,9 +364,10 @@ test("planning twice gives the same writes apart from lastImportedAt", () => {
     const id = write.id ?? `new-${index}`;
     stored.set(id, { ...write.data, id });
   });
+  for (const id of first.deletes) stored.delete(id);
   const second = planImport({ tasks: [...stored.values()], records, beYear: 2570, now: LATER });
   assert.equal(second.summary.created, 0);
-  assert.equal(second.summary.missing, 0);
+  assert.equal(second.summary.deleted, 0);
   for (const write of second.writes) {
     const before = stored.get(write.id);
     const strip = (data) => ({ ...data, mpp: { ...data.mpp, lastImportedAt: undefined } });
@@ -350,7 +413,7 @@ test("collect reads every page until the count, for each type, with the CE year"
   assert.deepEqual(relay.calls.list.filter((call) => call.type === 4).map((call) => call.page), [1, 2]);
   assert.deepEqual(relay.calls.list.map((call) => call.type), [1, 2, 3, 4, 4, 5, 6]);
   assert.deepEqual(records[0], {
-    kind: "mission", type: 4, mppId: "a", title: "ชื่อ a", dateText: "5 พ.ย. 2569",
+    kind: "mission", type: 4, mppId: "a", title: "ชื่อ a", listTitle: "แถว a", dateText: "5 พ.ย. 2569",
     values: { date_work: "05/11/2569" }, attachments: [],
   });
 });
@@ -389,9 +452,9 @@ test("collect reports progress after every detail", async () => {
   const progress = [];
   await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
   assert.deepEqual(progress, [
-    { type: 1, done: 1, total: 1 },
-    { type: 4, done: 1, total: 2 },
-    { type: 4, done: 2, total: 2 },
+    { type: 1, done: 1, total: 1, doneAll: 1, totalAll: 3 },
+    { type: 4, done: 1, total: 2, doneAll: 2, totalAll: 3 },
+    { type: 4, done: 2, total: 2, doneAll: 3, totalAll: 3 },
   ]);
 });
 
@@ -430,7 +493,7 @@ test("a new MPP course becomes a sent band with an end date and no type", () => 
   assert.deepEqual(writes[0].data.mpp, {
     kind: "development", mppId: "c1", values: COURSE_VALUES, attachments: [], status: "sent", lastImportedAt: NOW,
   });
-  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 0, created: 1, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("a course's files become cert and image attachments", () => {
@@ -463,14 +526,6 @@ test("importing a course the planner already holds keeps it a band", () => {
   assert.equal(writes[0].data.mpp.kind, "development");
 });
 
-test("a bound course of the year that MPP lost becomes missing", () => {
-  const { writes, summary } = planImport({ tasks: [courseTask()], records: [], beYear: 2570, now: NOW });
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].data.mpp.status, "missing");
-  assert.equal(writes[0].data.endDate, "2026-11-05");
-  assert.equal(summary.missing, 1);
-});
-
 test("a mission and a course with the same MPP id are different records", () => {
   const sameId = course({ mppId: "m1" });
   const { writes, summary } = planImport({ tasks: [task({ mpp: { kind: "mission", type: 4, mppId: "m1", status: "sent", values: {} } })], records: [rec(), sameId], beYear: 2570, now: NOW });
@@ -492,7 +547,7 @@ test("collect reads the course list with the CE year and each course's form", as
   assert.deepEqual(records.map((record) => [record.kind, record.mppId]), [["development", "c1"], ["development", "c2"], ["development", "c3"]]);
   assert.deepEqual(relay.calls.courseList, [{ yr: 2027, page: 1 }, { yr: 2027, page: 2 }]);
   assert.deepEqual(records[0], {
-    kind: "development", mppId: "c1", title: "แถว c1", dateText: "5 พ.ย. 2569", values: COURSE_VALUES, attachments: [],
+    kind: "development", mppId: "c1", title: "แถว c1", listTitle: "แถว c1", dateText: "5 พ.ย. 2569", values: COURSE_VALUES, attachments: [],
   });
 });
 
@@ -512,7 +567,7 @@ test("collect reports a course's progress under the type 'development'", async (
   const relay = fakeRelay({ courses: [[row("c1")]] });
   const progress = [];
   await collectMppRecords({ relay, beYear: 2570, onProgress: (step) => progress.push(step) });
-  assert.deepEqual(progress, [{ type: "development", done: 1, total: 1 }]);
+  assert.deepEqual(progress, [{ type: "development", done: 1, total: 1, doneAll: 1, totalAll: 1 }]);
 });
 
 test("a sent course without an MPP id is bound by exact title and start date, not created twice", () => {
@@ -523,7 +578,7 @@ test("a sent course without an MPP id is bound by exact title and start date, no
   assert.equal(writes[0].data.mpp.mppId, "c1");
   assert.equal(writes[0].data.mpp.status, "sent");
   assert.equal(writes[0].data.endDate, "2026-11-05");
-  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, missing: 0, needsCheck: 0, skipped: 0 });
+  assert.deepEqual(summary, { found: 1, updated: 1, created: 0, deleted: 0, needsCheck: 0, skipped: 0 });
 });
 
 test("two look-alike MPP courses and one unbound course bind nothing and create nothing", () => {
@@ -542,22 +597,56 @@ test("a failed course create is never bound to an MPP course", () => {
   assert.equal(summary.created, 1);
 });
 
-test("lastImportedAt is null for no tasks and for tasks never imported", () => {
-  assert.equal(lastImportedAt([]), null);
-  assert.equal(lastImportedAt([task(), task({ mpp: { status: "sent" } })]), null);
+const rowOf = (kind, id, over = {}) => ({ kind, ...(kind === "mission" ? { type: 4 } : {}), id, title: `แถว ${id}`, dateText: "5 พ.ย. 2569", ...over });
+const boundTo = (kind, id, listRow) =>
+  task({ id: `t-${id}`, mpp: { kind, type: 4, mppId: id, status: "sent", values: {}, ...(listRow ? { listRow } : {}) } });
+
+test("rowsToRead skips a row whose list signature is unchanged", () => {
+  const tasks = [boundTo("mission", "a", { title: "แถว a", dateText: "5 พ.ย. 2569" })];
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks }), []);
 });
 
-test("lastImportedAt is the newest import instant among tasks", () => {
-  const tasks = [
-    task({ mpp: { lastImportedAt: NOW } }),
-    task({ mpp: { lastImportedAt: LATER } }),
-    task(),
-    task({ mpp: { lastImportedAt: "2026-12-01T03:00:00.000Z" } }),
-  ];
-  assert.equal(lastImportedAt(tasks), LATER);
+test("rowsToRead reads a new row", () => {
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks: [] }).map((r) => r.id), ["a"]);
 });
 
-test("lastImportedAt reads any docs, so imported holidays count too", () => {
-  const docs = [task({ mpp: { lastImportedAt: NOW } }), { date: "2026-11-11", mpp: { lastImportedAt: LATER } }];
-  assert.equal(lastImportedAt(docs), LATER);
+test("rowsToRead reads a row whose title or date changed", () => {
+  const signature = { title: "แถว a", dateText: "5 พ.ย. 2569" };
+  const tasks = [boundTo("mission", "a", { ...signature, title: "ชื่อเก่า" }), boundTo("mission", "b", { ...signature, dateText: "6 พ.ย. 2569" })];
+  const rows = [rowOf("mission", "a"), rowOf("mission", "b", { title: "แถว b" })];
+  assert.deepEqual(rowsToRead({ rows, tasks }).map((r) => r.id), ["a", "b"]);
+});
+
+test("rowsToRead reads a bound task without listRow", () => {
+  assert.deepEqual(rowsToRead({ rows: [rowOf("mission", "a")], tasks: [boundTo("mission", "a")] }).map((r) => r.id), ["a"]);
+});
+
+test("rowsToRead keeps a mission and a course with the same id apart", () => {
+  const tasks = [boundTo("mission", "x", { title: "แถว x", dateText: "5 พ.ย. 2569" })];
+  const rows = [rowOf("mission", "x"), rowOf("development", "x")];
+  assert.deepEqual(rowsToRead({ rows, tasks }).map((r) => r.kind), ["development"]);
+});
+
+test("listMppRows makes no detail call", async () => {
+  const relay = fakeRelay({ lists: { 1: [[row("a")]], 4: [[row("b")]] }, courses: [[row("c1")]] });
+  const rows = await listMppRows({ relay, beYear: 2570 });
+  assert.deepEqual(rows.map((r) => [r.kind, r.type, r.id, r.title]), [
+    ["mission", 1, "a", "แถว a"], ["mission", 4, "b", "แถว b"], ["development", undefined, "c1", "แถว c1"],
+  ]);
+  assert.equal(rows[0].dateText, "5 พ.ย. 2569");
+  assert.deepEqual([relay.calls.detail.length, relay.calls.courseForm.length], [0, 0]);
+});
+
+test("readMppRecords makes one detail call per given row only", async () => {
+  const relay = fakeRelay();
+  const progress = [];
+  const rows = [rowOf("mission", "b"), rowOf("development", "c1")];
+  const records = await readMppRecords({ relay, rows, onProgress: (step) => progress.push(step) });
+  assert.deepEqual(relay.calls.detail, [{ type: 4, id: "b" }]);
+  assert.deepEqual(relay.calls.courseForm, [{ id: "c1" }]);
+  assert.deepEqual(records.map((r) => [r.kind, r.mppId, r.listTitle]), [["mission", "b", "แถว b"], ["development", "c1", "แถว c1"]]);
+  assert.deepEqual(progress, [
+    { type: 4, done: 1, total: 1, doneAll: 1, totalAll: 2 },
+    { type: "development", done: 1, total: 1, doneAll: 2, totalAll: 2 },
+  ]);
 });

@@ -4,6 +4,7 @@ import {
   connectFirestoreEmulator,
   collection,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   deleteField,
@@ -21,6 +22,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
+import { buildOperations, dropChangedDocs } from "./domain/sync-writes.js";
+import { prepareSync } from "./domain/mpp-autosync.js";
+import { backupFileName, buildBackup } from "./domain/sync-backup.js";
+import { LEASE_MS, SYNC_INTERVAL_MS, claimLease, finishRecord } from "./domain/sync-lease.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
 import {
   assembleDevelopment,
@@ -33,9 +38,8 @@ import {
 import * as calendar from "./domain/calendar.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES } from "./domain/mpp.js";
-import { bangkokToday, bangkokYearMonth, fiscalYearBE, thaiStamp } from "./domain/bangkok-time.js";
-import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText, planHolidayImport } from "./domain/mpp-holidays.js";
-import { collectMppHolidays, collectMppRecords, lastImportedAt, planImport } from "./domain/mpp-import.js";
+import { bangkokToday, bangkokYearMonth, thaiStamp } from "./domain/bangkok-time.js";
+import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
 import {
   EDIT_FILE_TYPES,
   attachmentsFrom,
@@ -909,91 +913,210 @@ const relay = createRelayClient({
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
 
-const SYNC_YEARS_SHOWN = 4;
+// ---------- MPP sync ----------
 
-// The current fiscal year (Buddhist era, Bangkok's calendar) and the ones before it, newest first.
-function fillSyncYears() {
-  const current = fiscalYearBE(bangkokToday());
-  $("sync-year").replaceChildren(
-    ...Array.from({ length: SYNC_YEARS_SHOWN }, (_, back) => el("option", { value: current - back }, String(current - back))),
-  );
+// One id per open page, so the lease tells this page's own renewals from another page's run.
+const TAB_ID = crypto.randomUUID();
+let syncRunning = false;
+let syncTimer = null;
+let syncRecord; // sync/state as last read: lease, last run, wipe marker
+let backupSaved = false; // the owner downloaded a backup in this page, which unlocks the wipe
+
+function renderSyncLast() {
+  const { lastRunAt, lastOk, lastSummary } = syncRecord ?? {};
+  $("sync-last").textContent = lastRunAt
+    ? `${lastOk ? "ซิงก์ล่าสุด" : "ซิงก์ล้มเหลว"} ${thaiStamp(lastRunAt)} · ${lastSummary}`
+    : "ยังไม่เคยซิงก์";
+  renderWipe();
 }
 
-// The newest import time among tasks and holidays: no separate record, so it follows the docs themselves.
-function renderSyncLast() {
-  const at = lastImportedAt([...state.tasks, ...state.holidays.values()]);
-  $("sync-last").textContent = at ? `นำเข้าล่าสุด ${thaiStamp(at)}` : "ยังไม่เคยนำเข้า";
+// The wipe is one-time: it shows until `wipedAt` is set, and works only after a backup download.
+function renderWipe() {
+  const button = $("sync-wipe");
+  button.hidden = Boolean(syncRecord?.wipedAt);
+  button.disabled = !backupSaved || syncRunning;
+}
+
+function downloadBackup() {
+  const now = new Date();
+  const backup = buildBackup({ tasks: state.tasks, holidays: state.holidays, workdays: state.workdays, now });
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: backupFileName(now) });
+  link.click();
+  // Some browsers start the download after click() returns, so the URL must outlive it.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  backupSaved = true;
+  renderWipe();
+}
+
+// Deletes every task and holiday (workdays stay), marks the wipe done, then syncs from MPP.
+// The lease keeps another open page from syncing in between.
+async function wipeAndSync() {
+  if (syncRunning || !backupSaved) return;
+  const message = `จะลบ ${state.tasks.length} งาน และ ${state.holidays.size} วันหยุด ออกจาก planner แล้วซิงก์ใหม่จาก MPP (ดาวน์โหลดสำรองข้อมูลแล้ว) ยืนยันหรือไม่?`;
+  if (!await confirmDialog(message)) return;
+  syncRunning = true;
+  renderWipe();
+  let wiped = false;
+  let leased = false;
+  try {
+    if ((await getDoc(syncStateRef())).data()?.wipedAt) {
+      toast("ล้างข้อมูลไปแล้ว", "error");
+      return;
+    }
+    leased = await takeLease();
+    if (!leased) {
+      toast("มีอีกหน้าซิงก์อยู่", "error");
+      return;
+    }
+    const summary = `ล้างแล้ว ${state.tasks.length} งาน ${state.holidays.size} วันหยุด`;
+    const operations = [
+      ...state.tasks.map((task) => ({ kind: "delete", collection: "tasks", id: task.id })),
+      ...[...state.holidays.keys()].map((iso) => ({ kind: "delete", collection: "holidays", id: iso })),
+    ];
+    await writeImport(operations, () => {});
+    await runTransaction(db, async (tx) => {
+      const record = (await tx.get(syncStateRef())).data();
+      tx.set(syncStateRef(), { ...finishRecord({ record, now: Date.now(), mode: "wipe", ok: true, summary }), wipedAt: new Date().toISOString() });
+    });
+    wiped = true;
+  } catch (err) {
+    console.error(err);
+    toast(`ล้างข้อมูลไม่สำเร็จ: ${err.message}`, "error");
+    if (leased) await releaseLease({ mode: "wipe", ok: false, summary: `ล้างไม่สำเร็จ: ${err.message}` }).catch(console.error);
+  } finally {
+    syncRunning = false;
+    renderWipe();
+  }
+  if (wiped) await runSync("full");
 }
 
 function openSettings() {
-  // Fill once: reopening the panel keeps the year the owner chose, so a retry runs for the same year.
-  if ($("sync-year").options.length === 0) fillSyncYears();
   renderSyncLast();
   showModal("settings-modal", true);
 }
 
-// ---------- MPP import ----------
+// The status bar never blocks editing: an empty text hides it.
+function showSyncBar(text, failed = false) {
+  const bar = $("sync-bar");
+  bar.textContent = text;
+  bar.hidden = text === "";
+  bar.classList.toggle("error", failed);
+}
 
 function importProgressText({ type, done, total }) {
   const what = type === "development" ? "หลักสูตรพัฒนาตนเอง" : `ประเภท ${type}`;
   return `กำลังอ่าน MPP ${what}: ${done}/${total}`;
 }
 
-function importSummaryText(plan, holidayPlan) {
-  const { found, updated, created, missing, needsCheck, skipped } = plan.summary;
-  return `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · หาย ${missing} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidayPlan.summary.created} · ผูก id ${holidayPlan.summary.bound}`;
+function importSummaryText(plan, holidayPlan, weekend) {
+  const { found, updated, created, deleted, needsCheck, skipped } = plan.summary;
+  const holidays = holidayPlan.summary;
+  const text = `พบ ${found} · อัปเดต ${updated} · สร้าง ${created} · ลบ ${deleted} · ต้องตรวจ ${needsCheck} · อ่านวันที่ไม่ได้ ${skipped} · วันหยุดใหม่ ${holidays.created} · ผูก id ${holidays.bound} · วันหยุดที่หาย ${holidays.deleted} · เพิ่มวันหยุด ${weekend.added} · ลบวันหยุด ${weekend.removed}`;
+  return weekend.failed.length > 0 ? `${text} · วันหยุดใน MPP ไม่สำเร็จ ${weekend.failed.length}` : text;
 }
 
-// Writes the planned tasks and holidays in batches of 500, the most Firestore takes at once.
-// A batch is all-or-nothing, so `onCommitted` tells the caller how many writes are safe if a later batch fails.
-async function writeImport(plan, holidayPlan, onCommitted) {
-  const writes = [
-    ...plan.writes.map(({ id, data }) => {
-      const taskId = id ?? doc(collection(db, "tasks")).id;
-      return (batch) => batch.set(doc(db, "tasks", taskId), { ...data, id: taskId });
-    }),
-    ...holidayPlan.writes.map(({ iso, data }) => (batch) => batch.set(doc(db, "holidays", iso), data)),
-  ];
-  for (const group of chunk(writes, 500)) {
+// Applies the operations in batches of 500, the most Firestore takes at once.
+// A batch is all-or-nothing, so `onCommitted` tells the caller how many operations are safe if a later batch fails.
+async function writeImport(operations, onCommitted) {
+  for (const group of chunk(operations, 500)) {
     const batch = writeBatch(db);
-    group.forEach((write) => write(batch));
+    for (const { kind, collection: name, id, data } of group) {
+      const ref = doc(db, name, id);
+      if (kind === "delete") batch.delete(ref);
+      else batch.set(ref, data);
+    }
     await batch.commit();
     onCommitted(group.length);
   }
 }
 
+const syncStateRef = () => doc(db, "sync", "state");
+
+// True when this page now holds the lease; false while another page's younger lease stands.
+function takeLease() {
+  return runTransaction(db, async (tx) => {
+    const { ok, next } = claimLease({ record: (await tx.get(syncStateRef())).data(), now: Date.now(), tabId: TAB_ID });
+    if (ok) tx.set(syncStateRef(), next);
+    return ok;
+  });
+}
+
+function releaseLease({ mode, ok, summary }) {
+  return runTransaction(db, async (tx) => {
+    const record = (await tx.get(syncStateRef())).data();
+    tx.set(syncStateRef(), finishRecord({ record, now: Date.now(), mode, ok, summary }));
+  });
+}
+
 // Every MPP read finishes before the first Firestore write, so a failed read leaves the planner as it was.
-async function runImport() {
-  const beYear = Number($("sync-year").value);
+async function runSync(mode) {
+  if (syncRunning) return;
+  syncRunning = true;
+  renderWipe();
   const button = $("sync-import");
   const progress = $("sync-progress");
   const summary = $("sync-summary");
   button.disabled = true;
   summary.textContent = "";
+  showSyncBar("กำลังซิงก์");
+  let leased = false;
   let written = 0;
   let total = 0;
+  let renewedAt = Date.now();
   try {
-    const records = await collectMppRecords({
+    leased = await takeLease();
+    if (!leased) {
+      showSyncBar("มีอีกหน้าซิงก์อยู่");
+      return;
+    }
+    const tasksBefore = new Map(state.tasks.map((task) => [task.id, task]));
+    const prepared = await prepareSync({
       relay,
-      beYear,
-      onProgress: (step) => { progress.textContent = importProgressText(step); },
+      tasks: state.tasks,
+      holidays: state.holidays,
+      workdays: state.workdays,
+      mode,
+      today: bangkokToday(),
+      now: new Date().toISOString(),
+      onProgress: (step) => {
+        progress.textContent = importProgressText(step);
+        showSyncBar(`กำลังซิงก์ ${step.doneAll}/${step.totalAll}`);
+        // A long run keeps its lease, or a second page could start a parallel sync.
+        if (Date.now() - renewedAt > LEASE_MS / 5) {
+          renewedAt = Date.now();
+          takeLease().catch(console.error);
+        }
+      },
     });
-    const rows = await collectMppHolidays({ relay, beYear });
-    const now = new Date().toISOString();
-    const plan = planImport({ tasks: state.tasks, records, beYear, now });
-    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear, now });
-    total = plan.writes.length + holidayPlan.writes.length;
-    await writeImport(plan, holidayPlan, (count) => { written += count; });
-    summary.textContent = importSummaryText(plan, holidayPlan);
+    const { holidayPlan, weekend } = prepared;
+    const plan = dropChangedDocs({ plan: prepared.plan, before: tasksBefore, now: new Map(state.tasks.map((task) => [task.id, task])) });
+    const operations = buildOperations({ plan, holidayPlan, newTaskId: () => doc(collection(db, "tasks")).id });
+    total = operations.length;
+    await writeImport(operations, (count) => { written += count; });
+    summary.textContent = importSummaryText(plan, holidayPlan, weekend);
+    await releaseLease({ mode, ok: true, summary: summary.textContent });
+    showSyncBar("");
   } catch (err) {
     console.error(err);
     summary.textContent = written === 0
-      ? `นำเข้าไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
-      : `นำเข้าไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ นำเข้าอีกครั้งเพื่อทำต่อ: ${err.message}`;
+      ? `ซิงก์ไม่สำเร็จ ยังไม่ได้บันทึกอะไร: ${err.message}`
+      : `ซิงก์ไม่สำเร็จ บันทึกไปแล้ว ${written} จาก ${total} รายการ รอบหน้าจะทำต่อ: ${err.message}`;
+    showSyncBar("ซิงก์ล้มเหลว รอบหน้าจะลองใหม่", true);
+    if (leased) await releaseLease({ mode, ok: false, summary: summary.textContent }).catch(console.error);
   } finally {
     progress.textContent = "";
     button.disabled = false;
+    syncRunning = false;
+    renderWipe();
   }
+}
+
+// A full run once the planner's own data has loaded, then a light run every 30 minutes while signed in.
+function startAutoSync() {
+  if (syncTimer) return;
+  syncTimer = setInterval(() => runSync("light"), SYNC_INTERVAL_MS);
+  runSync("full");
 }
 
 // ---------- MPP send ----------
@@ -1957,7 +2080,9 @@ function bindEvents() {
   );
 
   $("btn-settings").addEventListener("click", openSettings);
-  $("sync-import").addEventListener("click", runImport);
+  $("sync-import").addEventListener("click", () => runSync("full"));
+  $("sync-backup").addEventListener("click", downloadBackup);
+  $("sync-wipe").addEventListener("click", wipeAndSync);
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );
@@ -1974,9 +2099,14 @@ function bindEvents() {
 
 // Returns a function that stops all three listeners.
 function startRealtimeSync() {
-  const markLoaded = (name) => {
+  // Only a collection that answered without error counts toward the first sync: a failed one shows
+  // as empty, and syncing from an empty planner would create every MPP row again.
+  const answered = new Set();
+  const markLoaded = (name, ok = false) => {
     state.loaded.add(name);
+    if (ok) answered.add(name);
     render();
+    if (answered.size === COLLECTIONS.length) startAutoSync();
   };
   const onError = (name) => (err) => {
     console.error(err);
@@ -1988,7 +2118,7 @@ function startRealtimeSync() {
     collection(db, "tasks"),
     (snapshot) => {
       state.tasks = snapshot.docs.map((d) => d.data());
-      markLoaded("tasks");
+      markLoaded("tasks", !snapshot.metadata.fromCache);
     },
     onError("tasks"),
   ));
@@ -1996,7 +2126,7 @@ function startRealtimeSync() {
     collection(db, "holidays"),
     (snapshot) => {
       state.holidays = new Map(snapshot.docs.map((d) => [d.id, d.data()]));
-      markLoaded("holidays");
+      markLoaded("holidays", !snapshot.metadata.fromCache);
     },
     onError("holidays"),
   ));
@@ -2004,9 +2134,17 @@ function startRealtimeSync() {
     collection(db, "workdays"),
     (snapshot) => {
       state.workdays = new Set(snapshot.docs.map((d) => d.id));
-      markLoaded("workdays");
+      markLoaded("workdays", !snapshot.metadata.fromCache);
     },
     onError("workdays"),
+  ));
+  stops.push(onSnapshot(
+    syncStateRef(),
+    (snapshot) => {
+      syncRecord = snapshot.data();
+      renderSyncLast();
+    },
+    (err) => console.error(err),
   ));
   return () => stops.forEach((stop) => stop());
 }
@@ -2018,6 +2156,9 @@ let stopSync = null;
 function onAuthChange(user) {
   stopSync?.();
   stopSync = null;
+  clearInterval(syncTimer);
+  syncTimer = null;
+  syncRecord = undefined;
   state.tasks = [];
   state.holidays = new Map();
   state.workdays = new Set();

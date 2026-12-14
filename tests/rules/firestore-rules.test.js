@@ -89,3 +89,15 @@ test("owner can write an imported task and an MPP holiday shape", async () => {
     mpp: { id: "TEST-H=", status: "sent" },
   }));
 });
+
+test("the owner may read and write sync/state", async () => {
+  await assertSucceeds(setDoc(doc(owner(), "sync/state"), { leaseBy: "a", leaseUntil: 1 }));
+  await assertSucceeds(getDoc(doc(owner(), "sync/state")));
+});
+
+test("signed-out visitors and other users cannot touch sync/state", async () => {
+  await assertFails(getDoc(doc(anonymous(), "sync/state")));
+  await assertFails(setDoc(doc(anonymous(), "sync/state"), { leaseBy: "a" }));
+  await assertFails(getDoc(doc(stranger(), "sync/state")));
+  await assertFails(setDoc(doc(stranger(), "sync/state"), { leaseBy: "a" }));
+});
