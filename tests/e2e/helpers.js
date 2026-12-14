@@ -178,15 +178,17 @@ export const STAKEHOLDER_CELLS = {
   type_impct_id: "L", stkhldr_attd_id: "C", level_pblc_id: "P4",
 };
 
-// Reads the task documents the planner wrote, straight from the Firestore emulator.
-export async function taskDocs() {
+// Reads the documents of one collection the planner wrote, straight from the Firestore emulator.
+export async function listDocs(collection) {
   const res = await fetch(
-    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/tasks`,
+    `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/${collection}`,
     { headers: { Authorization: "Bearer owner" } },
   );
-  if (!res.ok) throw new Error(`list tasks -> ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`list ${collection} -> ${res.status} ${await res.text()}`);
   return (await res.json()).documents ?? [];
 }
+
+export const taskDocs = () => listDocs("tasks");
 
 // Deletes fields of one stored document (its full `name` from taskDocs), as an older app
 // version or an import would have left it. A path segment outside [A-Za-z0-9_] is backtick-quoted.

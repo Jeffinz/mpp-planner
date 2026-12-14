@@ -4,6 +4,7 @@ import {
   connectFirestoreEmulator,
   collection,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   deleteField,
@@ -23,6 +24,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { chunk } from "./domain/chunk.js";
 import { buildOperations } from "./domain/sync-writes.js";
 import { prepareSync } from "./domain/mpp-autosync.js";
+import { backupFileName, buildBackup } from "./domain/sync-backup.js";
 import { SYNC_INTERVAL_MS, claimLease, finishRecord } from "./domain/sync-lease.js";
 import { createRelayClient } from "./domain/mpp-relay-client.js";
 import {
@@ -918,12 +920,74 @@ const TAB_ID = crypto.randomUUID();
 let syncRunning = false;
 let syncTimer = null;
 let syncRecord; // sync/state as last read: lease, last run, wipe marker
+let backupSaved = false; // the owner downloaded a backup in this page, which unlocks the wipe
 
 function renderSyncLast() {
   const { lastRunAt, lastOk, lastSummary } = syncRecord ?? {};
   $("sync-last").textContent = lastRunAt
     ? `${lastOk ? "ซิงก์ล่าสุด" : "ซิงก์ล้มเหลว"} ${thaiStamp(lastRunAt)} · ${lastSummary}`
     : "ยังไม่เคยซิงก์";
+  renderWipe();
+}
+
+// The wipe is one-time: it shows until `wipedAt` is set, and works only after a backup download.
+function renderWipe() {
+  const button = $("sync-wipe");
+  button.hidden = Boolean(syncRecord?.wipedAt);
+  button.disabled = !backupSaved || syncRunning;
+}
+
+function downloadBackup() {
+  const now = new Date();
+  const backup = buildBackup({ tasks: state.tasks, holidays: state.holidays, workdays: state.workdays, now });
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: backupFileName(now) });
+  link.click();
+  URL.revokeObjectURL(link.href);
+  backupSaved = true;
+  renderWipe();
+}
+
+// Deletes every task and holiday (workdays stay), marks the wipe done, then syncs from MPP.
+// The lease keeps another open page from syncing in between.
+async function wipeAndSync() {
+  if (syncRunning || !backupSaved) return;
+  const message = `จะลบ ${state.tasks.length} งาน และ ${state.holidays.size} วันหยุด ออกจาก planner แล้วซิงก์ใหม่จาก MPP (ดาวน์โหลดสำรองข้อมูลแล้ว) ยืนยันหรือไม่?`;
+  if (!await confirmDialog(message)) return;
+  syncRunning = true;
+  renderWipe();
+  let wiped = false;
+  let leased = false;
+  try {
+    if ((await getDoc(syncStateRef())).data()?.wipedAt) {
+      toast("ล้างข้อมูลไปแล้ว", "error");
+      return;
+    }
+    leased = await takeLease();
+    if (!leased) {
+      toast("มีอีกหน้าซิงก์อยู่", "error");
+      return;
+    }
+    const summary = `ล้างแล้ว ${state.tasks.length} งาน ${state.holidays.size} วันหยุด`;
+    const operations = [
+      ...state.tasks.map((task) => ({ kind: "delete", collection: "tasks", id: task.id })),
+      ...[...state.holidays.keys()].map((iso) => ({ kind: "delete", collection: "holidays", id: iso })),
+    ];
+    await writeImport(operations, () => {});
+    await runTransaction(db, async (tx) => {
+      const record = (await tx.get(syncStateRef())).data();
+      tx.set(syncStateRef(), { ...finishRecord({ record, now: Date.now(), mode: "wipe", ok: true, summary }), wipedAt: new Date().toISOString() });
+    });
+    wiped = true;
+  } catch (err) {
+    console.error(err);
+    toast(`ล้างข้อมูลไม่สำเร็จ: ${err.message}`, "error");
+    if (leased) await releaseLease({ mode: "wipe", ok: false, summary: `ล้างไม่สำเร็จ: ${err.message}` }).catch(console.error);
+  } finally {
+    syncRunning = false;
+    renderWipe();
+  }
+  if (wiped) await runSync("full");
 }
 
 function openSettings() {
@@ -988,6 +1052,7 @@ function releaseLease({ mode, ok, summary }) {
 async function runSync(mode) {
   if (syncRunning) return;
   syncRunning = true;
+  renderWipe();
   const button = $("sync-import");
   const progress = $("sync-progress");
   const summary = $("sync-summary");
@@ -1033,6 +1098,7 @@ async function runSync(mode) {
     progress.textContent = "";
     button.disabled = false;
     syncRunning = false;
+    renderWipe();
   }
 }
 
@@ -2005,6 +2071,8 @@ function bindEvents() {
 
   $("btn-settings").addEventListener("click", openSettings);
   $("sync-import").addEventListener("click", () => runSync("full"));
+  $("sync-backup").addEventListener("click", downloadBackup);
+  $("sync-wipe").addEventListener("click", wipeAndSync);
   $("settings-close").addEventListener("click", () =>
     showModal("settings-modal", false),
   );

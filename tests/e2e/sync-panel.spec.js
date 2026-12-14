@@ -1,7 +1,8 @@
 // ABOUTME: End-to-end tests for the MPP sync panel and status bar: its contents, the run on open, the lease.
 // ABOUTME: The relay is stubbed, so no live MPP request or real credential is used.
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
-import { importRoutes, openSyncPanel, resetEmulators, runSyncNow, seedDoc, signInAsOwner, stubRelay, taskDocs } from "./helpers.js";
+import { importRoutes, listDocs, openSyncPanel, resetEmulators, runSyncNow, seedDoc, signInAsOwner, stubRelay, taskDocs } from "./helpers.js";
 
 const FIXED = new Date("2026-11-10T09:00:00+07:00");
 
@@ -85,4 +86,68 @@ test("a run that brings only holidays still shows the sync time", async ({ page 
   await openSyncPanel(page);
   await runSyncNow(page);
   await expect(page.locator("#sync-last")).toHaveText(/^ซิงก์ล่าสุด /);
+});
+
+const PLANNER_TASK = (id, project) => ({ id, date: "2026-11-12", slot: "MORNING", timeStart: "08:30", timeEnd: "12:00", project });
+
+async function seedOldPlanner(page) {
+  await seedDoc("tasks/old-1", PLANNER_TASK("old-1", "งานเก่า หนึ่ง"));
+  await seedDoc("tasks/old-2", PLANNER_TASK("old-2", "งานเก่า สอง"));
+  await seedDoc("holidays/2026-11-11", { date: "2026-11-11", source: "planner" });
+  await seedDoc("workdays/2026-11-14", {});
+  await page.reload();
+  await expect(page.locator("#sync-last")).toHaveText(/^ซิงก์ล่าสุด /);
+}
+
+async function downloadBackup(page) {
+  const download = page.waitForEvent("download");
+  await page.locator("#sync-backup").click();
+  return download;
+}
+
+test("the wipe button is disabled until a backup is downloaded, and the backup holds the old data", async ({ page }) => {
+  const { routes } = importRoutes({ missions: [] });
+  await stubRelay(page, routes);
+  await seedOldPlanner(page);
+  await openSyncPanel(page);
+  await expect(page.locator("#sync-wipe")).toBeDisabled();
+
+  const download = await downloadBackup(page);
+  expect(download.suggestedFilename()).toBe("mpp-planner-backup-2026-11-10-0900.json");
+  const backup = JSON.parse(await readFile(await download.path(), "utf8"));
+  expect(backup.tasks.map((task) => task.id).sort()).toEqual(["old-1", "old-2"]);
+  expect(backup.holidays.map((holiday) => holiday.date)).toEqual(["2026-11-11"]);
+  expect(backup.workdays).toEqual(["2026-11-14"]);
+  await expect(page.locator("#sync-wipe")).toBeEnabled();
+});
+
+test("the wipe deletes tasks and holidays but keeps workdays, then syncs from MPP", async ({ page }) => {
+  const { routes } = importRoutes();
+  await stubRelay(page, routes);
+  await seedOldPlanner(page);
+  await openSyncPanel(page);
+  await downloadBackup(page);
+  await page.locator("#sync-wipe").click();
+  await expect(page.locator("#confirm-msg")).toHaveText(/จะลบ 3 งาน และ 1 วันหยุด/);
+  await page.locator("#confirm-ok").click();
+
+  await expect.poll(async () => (await taskDocs()).map((doc) => doc.fields.project.stringValue)).toEqual(["ประชุมนำเข้า"]);
+  expect(await listDocs("holidays")).toHaveLength(0);
+  expect(await listDocs("workdays")).toHaveLength(1);
+  await expect(page.locator("#sync-last")).toHaveText(/^ซิงก์ล่าสุด /);
+});
+
+test("the wipe button disappears after the wipe and stays gone after a reload", async ({ page }) => {
+  const { routes } = importRoutes({ missions: [] });
+  await stubRelay(page, routes);
+  await seedOldPlanner(page);
+  await openSyncPanel(page);
+  await downloadBackup(page);
+  await page.locator("#sync-wipe").click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#sync-wipe")).toBeHidden();
+
+  await page.reload();
+  await openSyncPanel(page);
+  await expect(page.locator("#sync-wipe")).toBeHidden();
 });
