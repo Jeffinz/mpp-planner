@@ -1,4 +1,4 @@
-# Handoff: auto sync built and merged to main — live rollout (Task 10) is next, with the owner
+# Handoff: auto sync live; wipe and first full run done — waiting to see the 30-minute light run
 
 Written: 2026-12-14 · Working directory: D:\mpp-planner (branch `main`)
 
@@ -37,15 +37,13 @@ Plan `docs/superpowers/plans/2026-12-14-auto-sync.md` Tasks 0–9 are done and m
 - The holiday plan has no stale-edit guard (tasks have one).
 
 ## Next step
-Task 10, live rollout, production writes, confirm each step with the owner:
-1. Push is done or not? Check `git status -sb`; the deployed app updates from `main` via GitHub Pages.
-2. Owner opens the app, downloads the JSON backup, reads the wipe counts, approves the wipe.
-3. Read the first full-run summary; watch the first 30-minute light run.
-4. Check January 2027 weekends are absent until January and December weekends are not duplicated.
-5. Record results in `journal/` and `gotchas.md`.
+Done live (2026-12-14): rules deployed, first full run (70 tasks, 48 holidays), wipe run, calendar and December holidays checked by the owner.
+1. Owner keeps the page open; confirm the "ซิงก์ล่าสุด" line moves about 30 minutes later with mode light.
+2. In January 2570 confirm the weekends of January are added to MPP once (first real test of `holiday_add`; `holiday_del` for unknown ids still unproven).
+3. Record both in `journal/` and the gotchas.
+Rules or Worker changes need a manual deploy (see gotchas), not just a push.
 
 ## Waiting on the user
-- Go-ahead for the live wipe and first full sync.
 - Decide: keep or delete untracked `.taste-skill\` and `shots\`; delete remote branch `origin/feat/mpp-import`; delete the empty folder `D:\mpp-planner-round2`.
 - Plan 6 nits not fixed: (a) `js/app.js` skips `addBlockReason` for a multi-day course; (b) `mppTypeOf` NaN for an `mpp` with neither `kind` nor `type`; (c) two same-titled courses starting the same day leave `mppId` unset.
 - `gotchas.md` is over 20 KB; split into `gotchas/<area>.md` still open.
