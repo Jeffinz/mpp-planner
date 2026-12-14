@@ -57,3 +57,22 @@ test("an MPP holiday from the import is a rest day without an MPP row", async ({
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^26$/ }) })).toHaveCount(1);
   await expect(page.locator(".mpp-item")).toHaveCount(0);
 });
+
+test("an import that brings only holidays still shows the import time", async ({ page }) => {
+  const { routes } = importRoutes({
+    missions: [],
+    holidayRows: [{ id: "h-26", holidayDate: "26/11/2569", detail: "วันหยุดจาก MPP" }],
+  });
+  await stubRelay(page, routes);
+  await openSyncPanel(page);
+  await runImport(page);
+  await expect(page.locator("#sync-last")).toHaveText(/^นำเข้าล่าสุด /);
+});
+
+test("reopening the panel keeps the fiscal year the owner chose", async ({ page }) => {
+  await openSyncPanel(page);
+  await page.locator("#sync-year").selectOption("2568");
+  await page.locator("#settings-close").click();
+  await openSyncPanel(page);
+  await expect(page.locator("#sync-year")).toHaveValue("2568");
+});

@@ -556,3 +556,8 @@ test("lastImportedAt is the newest import instant among tasks", () => {
   ];
   assert.equal(lastImportedAt(tasks), LATER);
 });
+
+test("lastImportedAt reads any docs, so imported holidays count too", () => {
+  const docs = [task({ mpp: { lastImportedAt: NOW } }), { date: "2026-11-11", mpp: { lastImportedAt: LATER } }];
+  assert.equal(lastImportedAt(docs), LATER);
+});

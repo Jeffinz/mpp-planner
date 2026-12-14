@@ -919,14 +919,15 @@ function fillSyncYears() {
   );
 }
 
-// The newest import time among the tasks: no separate record, so it follows the tasks themselves.
+// The newest import time among tasks and holidays: no separate record, so it follows the docs themselves.
 function renderSyncLast() {
-  const at = lastImportedAt(state.tasks);
+  const at = lastImportedAt([...state.tasks, ...state.holidays.values()]);
   $("sync-last").textContent = at ? `นำเข้าล่าสุด ${thaiStamp(at)}` : "ยังไม่เคยนำเข้า";
 }
 
 function openSettings() {
-  fillSyncYears();
+  // Fill once: reopening the panel keeps the year the owner chose, so a retry runs for the same year.
+  if ($("sync-year").options.length === 0) fillSyncYears();
   renderSyncLast();
   showModal("settings-modal", true);
 }
@@ -978,8 +979,9 @@ async function runImport() {
       onProgress: (step) => { progress.textContent = importProgressText(step); },
     });
     const rows = await collectMppHolidays({ relay, beYear });
-    const plan = planImport({ tasks: state.tasks, records, beYear, now: new Date().toISOString() });
-    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear });
+    const now = new Date().toISOString();
+    const plan = planImport({ tasks: state.tasks, records, beYear, now });
+    const holidayPlan = planHolidayImport({ holidays: state.holidays, rows, beYear, now });
     total = plan.writes.length + holidayPlan.writes.length;
     await writeImport(plan, holidayPlan, (count) => { written += count; });
     summary.textContent = importSummaryText(plan, holidayPlan);

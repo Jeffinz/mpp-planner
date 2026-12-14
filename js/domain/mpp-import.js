@@ -53,11 +53,11 @@ function courseFields(record, values) {
   return fields;
 }
 
-/** The newest `mpp.lastImportedAt` among tasks (ISO instants compare as text), or null when none was imported. */
-export function lastImportedAt(tasks) {
+/** The newest `mpp.lastImportedAt` among tasks and holidays (ISO instants compare as text), or null when none was imported. */
+export function lastImportedAt(docs) {
   let newest = null;
-  for (const task of tasks) {
-    const at = task.mpp?.lastImportedAt;
+  for (const doc of docs) {
+    const at = doc.mpp?.lastImportedAt;
     if (at && (newest === null || at > newest)) newest = at;
   }
   return newest;
