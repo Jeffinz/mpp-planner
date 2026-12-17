@@ -1971,6 +1971,7 @@ function renderMppFields(type, values = {}) {
     if (field.options === "reference") loadReferenceField(field, values[field.name], seq);
   }
   syncOutsideAgencyField(type);
+  updateTaskProgress();
 }
 
 // Non-empty values of the rendered controls, keyed by MPP field name; checkbox groups are arrays.
@@ -1986,6 +1987,36 @@ function readMppValues() {
     if (value !== "") values[node.dataset.field] = value;
   }
   return values;
+}
+
+// Required MPP fields the form can read, and how many of them hold a value. Stakeholder tables
+// and the fields the planner fills itself are not counted.
+function mppProgress() {
+  const type = pickedType();
+  const auto = autoFieldNames(type);
+  const required = mppSchema(type).filter((f) => f.required && f.kind !== "stakeholders" && !auto.has(f.name));
+  const values = readMppValues();
+  const missing = required.filter((f) => values[f.name] === undefined);
+  return { total: required.length, done: required.length - missing.length, missing };
+}
+
+function updateTaskProgress() {
+  const { total, done, missing } = mppProgress();
+  $("task-progress").hidden = total === 0;
+  $("task-progress-text").textContent = `กรอกครบ ${done} จาก ${total} ช่อง`;
+  $("task-progress-fill").style.width = total === 0 ? "0%" : `${Math.round((done / total) * 100)}%`;
+  $("task-progress-next").hidden = missing.length === 0;
+  $("task-foot-hint").textContent =
+    total === 0 ? "" : missing.length === 0 ? "ครบแล้ว · ส่งเข้า MPP ได้" : `บันทึกได้เลย · ส่งเข้า MPP ได้เมื่อกรอกครบ (เหลือ ${missing.length} ช่อง)`;
+}
+
+// Moves focus to the first required MPP field still empty.
+function focusNextMissingField() {
+  const [next] = mppProgress().missing;
+  const control = next && mppFieldControls.get(next.name);
+  if (!control) return;
+  (control.querySelector?.("input, select") ?? control).focus();
+  control.scrollIntoView({ block: "center" });
 }
 
 // An MPP id belongs to one mission type's list, so a bound task cannot change type.
@@ -2209,6 +2240,16 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
 // ---------- wiring ----------
 
 function bindEvents() {
+  const fieldsBox = $("task-mpp-fields");
+  fieldsBox.addEventListener("input", updateTaskProgress);
+  fieldsBox.addEventListener("change", updateTaskProgress);
+  // Option lists load after the render and swap controls in, which changes what counts as filled.
+  new MutationObserver(updateTaskProgress).observe(fieldsBox, { childList: true, subtree: true });
+  $("task-progress-next").addEventListener("click", focusNextMissingField);
+  $("task-mpp-type").addEventListener("change", updateTaskProgress);
+  document.querySelectorAll(".date-chips .chip").forEach((chip) =>
+    chip.addEventListener("click", () => writeThaiDate("task-date", calendar.addDays(bangkokToday(), Number(chip.dataset.offset)))),
+  );
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && state.selected && !document.querySelector("dialog[open]")) selectDay(null);
   });

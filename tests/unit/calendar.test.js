@@ -12,6 +12,7 @@ import {
   addBlockReason,
   isFestiveMonth,
   dayLoad,
+  addDays,
   monthLoad,
   mergeTask,
   restBlockReason,
@@ -304,4 +305,10 @@ test("monthLoad: counts only working days, split into full, half and free", () =
   assert.equal(load.days.find((d) => d.iso === "2026-12-10"), undefined);
   assert.equal(load.days.find((d) => d.iso === "2026-12-06"), undefined);
   assert.equal(load.days.find((d) => d.iso === "2026-12-05").load.afternoon, true);
+});
+
+test("addDays: moves an ISO date across month and year ends", () => {
+  assert.equal(addDays("2026-12-17", 1), "2026-12-18");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2026-03-01", -1), "2026-02-28");
 });

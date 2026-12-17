@@ -740,6 +740,51 @@ dialog::backdrop {
 .stack { display: flex; flex-direction: column; gap: 0.6rem; padding: var(--space-lg); }
 .stack p { margin: 0; }
 
+/* Task modal: two panes, the planner's own fields left and MPP's right */
+.sheet-wide { width: min(1000px, 100%); max-height: calc(100dvh - 2rem); }
+.sheet-wide .sheet-body.task-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+.task-pane { display: flex; flex-direction: column; gap: var(--space-md); padding: var(--space-lg); overflow-y: auto; }
+.task-right { background: var(--wash); border-left: 1px solid var(--line); }
+.date-chips { display: flex; gap: var(--space-sm); margin-top: calc(var(--space-sm) * -1); }
+.chip {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.chip:hover { background: var(--tint); }
+.task-progress {
+  position: sticky;
+  top: calc(var(--space-lg) * -1);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: calc(var(--space-lg) * -1) calc(var(--space-lg) * -1) 0;
+  padding: 12px var(--space-lg);
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+.progress-text { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: var(--navy); }
+.progress-bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; }
+.progress-bar i { display: block; height: 100%; background: var(--blue); border-radius: 4px; transition: width 0.2s; }
+.foot-hint { font-size: 0.85rem; color: var(--muted); }
+@media (max-width: 767px) {
+  .sheet-wide .sheet-body.task-panes { grid-template-columns: 1fr; overflow-y: auto; }
+  .task-right { border-left: 0; border-top: 1px solid var(--line); }
+}
+
 /* Mission fields in the task modal */
 #task-mpp-fields { display: flex; flex-direction: column; gap: var(--space-md); }
 .mpp-files {

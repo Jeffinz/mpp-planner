@@ -89,12 +89,13 @@
 
     <!-- Task modal -->
     <dialog id="task-modal" aria-labelledby="modal-title">
-        <div class="sheet">
+        <div class="sheet sheet-wide">
             <header class="sheet-head">
                 <h2 id="modal-title">เพิ่มงานใหม่</h2>
                 <button id="btn-close-task" class="icon" type="button" aria-label="ปิด">×</button>
             </header>
-            <form id="task-form" class="sheet-body">
+            <form id="task-form" class="sheet-body task-panes">
+                <div class="task-pane task-left">
                 <input type="hidden" id="task-id" />
                 <label>วันที่ปฏิบัติงาน
                     <span class="thai-date">
@@ -102,6 +103,10 @@
                         <button type="button" class="icon" data-pick="task-date" aria-label="เลือกจากปฏิทิน">📅</button>
                     </span>
                 </label>
+                <div class="date-chips" role="group" aria-label="เลือกวันอย่างเร็ว">
+                    <button type="button" class="chip" data-offset="0">วันนี้</button>
+                    <button type="button" class="chip" data-offset="1">พรุ่งนี้</button>
+                </div>
                 <label id="task-end-date-row" hidden>วันที่สิ้นสุด
                     <span class="thai-date">
                         <input type="text" id="task-end-date" inputmode="numeric" placeholder="วว/ดด/ปปปป (พ.ศ.)" autocomplete="off" />
@@ -138,6 +143,12 @@
                     <select id="task-mpp-type"></select>
                 </label>
                 <p id="task-mpp-type-note" class="muted" hidden>ประเภทภารกิจล็อกแล้วเพราะผูกกับภารกิจใน MPP — เปลี่ยนประเภทได้ด้วยการลบแล้วสร้างใหม่</p>
+                </div>
+                <div class="task-pane task-right">
+                <div class="task-progress" id="task-progress" hidden>
+                    <div class="progress-text"><span id="task-progress-text"></span><button type="button" class="text-btn accent" id="task-progress-next">ไปช่องที่ยังขาด</button></div>
+                    <div class="progress-bar" aria-hidden="true"><i id="task-progress-fill"></i></div>
+                </div>
                 <div id="task-mpp-fields" class="mpp-fields"></div>
                 <fieldset id="task-files-box" class="mpp-files">
                     <legend>ไฟล์แนบ</legend>
@@ -153,10 +164,11 @@
                     <p id="task-files-note" class="muted"></p>
                 </fieldset>
                 <p id="task-mpp-status" role="status"></p>
+                </div>
             </form>
             <footer class="sheet-foot">
                 <button id="btn-delete" class="danger" type="button" hidden>ลบงานนี้</button>
-                <span class="grow"></span>
+                <span class="grow foot-hint" id="task-foot-hint"></span>
                 <button id="btn-cancel" class="ghost" type="button">ยกเลิก</button>
                 <button id="task-save" class="primary" type="submit" form="task-form">บันทึก</button>
             </footer>

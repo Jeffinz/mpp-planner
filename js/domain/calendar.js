@@ -177,3 +177,10 @@ export function monthLoad(calendar, year, month) {
   const half = days.filter((d) => !d.load.full && (d.load.morning || d.load.afternoon)).length;
   return { days, full, half, free: days.length - full - half };
 }
+
+// The ISO date `days` after (or before, if negative) `iso`.
+export function addDays(iso, days) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const moved = new Date(Date.UTC(y, m - 1, d + days));
+  return ymd(moved.getUTCFullYear(), moved.getUTCMonth(), moved.getUTCDate());
+}
