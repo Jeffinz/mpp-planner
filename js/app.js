@@ -936,8 +936,16 @@ const relay = createRelayClient({
 
 // ---------- MPP sync ----------
 
-// One id per open page, so the lease tells this page's own renewals from another page's run.
-const TAB_ID = crypto.randomUUID();
+// One id per browser tab, so the lease tells this tab's own renewals from another tab's run.
+// It survives a reload (sessionStorage), so a reload takes back the lease the old page left.
+const TAB_ID = (() => {
+  let id = sessionStorage.getItem("syncTabId");
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem("syncTabId", id);
+  }
+  return id;
+})();
 let syncRunning = false;
 let syncTimer = null;
 let syncRecord; // sync/state as last read: lease, last run, wipe marker

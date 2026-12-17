@@ -2,7 +2,7 @@
 // ABOUTME: The relay is stubbed, so no live MPP request or real credential is used.
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
-import { importRoutes, listDocs, openSyncPanel, resetEmulators, runSyncNow, seedDoc, signInAsOwner, stubRelay, taskDocs } from "./helpers.js";
+import { MISSION_ROW, importRoutes, listDocs, openSyncPanel, resetEmulators, runSyncNow, seedDoc, signInAsOwner, stubRelay, taskDocs } from "./helpers.js";
 
 const FIXED = new Date("2026-11-10T09:00:00+07:00");
 
@@ -51,6 +51,21 @@ test("a second page skips while the lease is held", async ({ page }) => {
   await openSyncPanel(page);
   await expect(page.locator("#sync-last")).toHaveText("ยังไม่เคยซิงก์");
   expect(relayCalls).toBe(0);
+});
+
+test("reloading the page mid-run takes back the lease the old page left", async ({ page }) => {
+  const second = { ...MISSION_ROW, id: "m-2", title: "ประชุมที่สอง" };
+  const { routes } = importRoutes({ missions: [MISSION_ROW, second], gate: new Promise(() => {}) });
+  let listCalls = 0;
+  const counted = { ...routes, missionList: (request) => { listCalls += 1; return routes.missionList(request); } };
+  await stubRelay(page, counted);
+  await page.reload();
+  await expect(page.locator("#sync-bar")).toContainText("กำลังซิงก์ 1/");
+  const afterFirstLoad = listCalls;
+  await page.reload();
+  // The second load reads the lists only if it took the lease; a refused run reads nothing.
+  await expect.poll(() => listCalls).toBeGreaterThan(afterFirstLoad);
+  await expect(page.locator("#sync-bar")).not.toHaveText("มีอีกหน้าซิงก์อยู่");
 });
 
 test("the planner never asks for mpp-data.json", async ({ page }) => {
