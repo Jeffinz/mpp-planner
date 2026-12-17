@@ -104,10 +104,18 @@
                 </label>
                 <div class="two">
                     <label>เวลาเริ่ม
-                        <input type="text" id="task-time-start" inputmode="numeric" placeholder="ชช:นน (24 ชม.) เช่น 09:00" maxlength="5" autocomplete="off" required />
+                        <span class="time-select" id="task-time-start" role="group" aria-label="เวลาเริ่ม">
+                            <select id="task-time-start-h" aria-label="ชั่วโมงเริ่ม"></select>
+                            <span aria-hidden="true">:</span>
+                            <select id="task-time-start-m" aria-label="นาทีเริ่ม"></select>
+                        </span>
                     </label>
                     <label>เวลาจบ
-                        <input type="text" id="task-time-end" inputmode="numeric" placeholder="ชช:นน (24 ชม.) เช่น 16:00" maxlength="5" autocomplete="off" required />
+                        <span class="time-select" id="task-time-end" role="group" aria-label="เวลาจบ">
+                            <select id="task-time-end-h" aria-label="ชั่วโมงจบ"></select>
+                            <span aria-hidden="true">:</span>
+                            <select id="task-time-end-m" aria-label="นาทีจบ"></select>
+                        </span>
                     </label>
                 </div>
                 <label>ชื่องาน / กิจกรรม

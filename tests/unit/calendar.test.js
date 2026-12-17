@@ -14,7 +14,6 @@ import {
   restBlockReason,
   yearOptions,
   parseThaiDate,
-  parseTimeInput,
   formatThaiShort,
   formatThaiInput,
   monthCells,
@@ -254,13 +253,4 @@ test("a multi-day course blocks no slot but a one-day morning course blocks a fu
 test("a day under a multi-day course can still become a rest day", () => {
   const band = calendar({ tasks: [course("band", TUE, "2026-11-12")] });
   assert.equal(restBlockReason(band, TUE), null);
-});
-
-test("parseTimeInput reads 24-hour HH:MM or HH.MM into stored HH:MM", () => {
-  assert.equal(parseTimeInput("09:00"), "09:00");
-  assert.equal(parseTimeInput(" 9:05 "), "09:05");
-  assert.equal(parseTimeInput("13.30"), "13:30");
-  assert.equal(parseTimeInput("00:00"), "00:00");
-  for (const bad of ["", "24:00", "12:60", "9", "9:5", "12:30 PM", "ab:cd"])
-    assert.equal(parseTimeInput(bad), null, bad);
 });
