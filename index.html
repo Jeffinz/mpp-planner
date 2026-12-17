@@ -9,79 +9,94 @@
 </head>
 
 <body>
-    <header class="top">
-        <div>
-            <h1>Work Planner</h1>
-            <p>ระบบจัดการตารางงานแบบเรียบง่าย</p>
-        </div>
-        <div class="actions" id="actions" hidden>
-            <button id="btn-holidays" class="ghost" type="button">วันหยุด</button>
-            <button id="btn-settings" class="ghost" type="button">ซิงก์ MPP</button>
-            <button id="btn-signout" class="ghost" type="button">ออกจากระบบ</button>
-        </div>
-    </header>
-
-    <p id="sync-bar" class="sync-bar" role="status" hidden></p>
-
-    <section class="signin" id="signin" hidden>
-        <p>เข้าสู่ระบบด้วยบัญชี Google เพื่อดูและแก้ไขตารางงาน</p>
-        <button id="btn-signin" class="primary" type="button">เข้าสู่ระบบด้วย Google</button>
-    </section>
-
-    <main id="app" hidden>
-        <section class="toolbar">
-            <div class="month-nav">
-                <button id="btn-prev" class="icon" type="button" aria-label="เดือนก่อนหน้า">‹</button>
-                <select id="select-month" aria-label="เดือน">
-                    <option value="0">มกราคม</option>
-                    <option value="1">กุมภาพันธ์</option>
-                    <option value="2">มีนาคม</option>
-                    <option value="3">เมษายน</option>
-                    <option value="4">พฤษภาคม</option>
-                    <option value="5">มิถุนายน</option>
-                    <option value="6">กรกฎาคม</option>
-                    <option value="7">สิงหาคม</option>
-                    <option value="8">กันยายน</option>
-                    <option value="9">ตุลาคม</option>
-                    <option value="10">พฤศจิกายน</option>
-                    <option value="11">ธันวาคม</option>
-                </select>
-                <select id="select-year" aria-label="ปี"></select>
-                <button id="btn-next" class="icon" type="button" aria-label="เดือนถัดไป">›</button>
+    <div class="shell" id="shell">
+        <aside class="side" id="actions" aria-label="เมนูหลัก" hidden>
+            <div class="brand">
+                <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17M8 14.5h3"/></svg></span>
+                <h1 class="brand-name">Work Planner</h1>
+                <button id="side-toggle" class="side-toggle" type="button" aria-expanded="true" aria-label="ย่อแถบเมนู" title="ย่อ/ขยายแถบเมนู ( [ )">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                </button>
             </div>
-            <button id="btn-new" class="primary" type="button">เพิ่มงานใหม่</button>
-        </section>
+            <button id="btn-new" class="add-task" type="button" title="เพิ่มงานใหม่"><span class="add-plus" aria-hidden="true"></span><span class="lbl">เพิ่มงานใหม่</span></button>
+            <section class="side-filters" id="side-filters" aria-label="กรองงาน"></section>
+            <nav class="side-nav" aria-label="เมนู">
+                <span class="nav-item current" aria-current="page" title="ปฏิทิน"><svg class="ni" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg><span class="lbl">ปฏิทิน</span></span>
+                <button id="btn-holidays" class="nav-item" type="button" title="วันหยุด"><svg class="ni" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg><span class="lbl">วันหยุด</span></button>
+                <button id="btn-settings" class="nav-item" type="button" title="ซิงก์ MPP"><svg class="ni" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5L20 15.5M20 20v-4.5h-4.5"/></svg><span class="lbl">ซิงก์ MPP</span></button>
+                <button id="btn-signout" class="nav-item out" type="button" title="ออกจากระบบ"><svg class="ni" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span class="lbl">ออกจากระบบ</span></button>
+            </nav>
+        </aside>
 
-        <p class="loading" id="loading" role="status" hidden>กำลังโหลดข้อมูล...</p>
+        <div class="stage">
+            <p id="sync-bar" class="sync-bar" role="status" hidden></p>
 
-        <div id="course-bands" class="course-bands"></div>
+            <section class="signin" id="signin" hidden>
+                <h1>Work Planner</h1>
+                <p>เข้าสู่ระบบด้วยบัญชี Google เพื่อดูและแก้ไขตารางงาน</p>
+                <button id="btn-signin" class="primary" type="button">เข้าสู่ระบบด้วย Google</button>
+            </section>
 
-        <div class="calendar">
-            <div class="weekdays">
-                <div class="end">อาทิตย์</div>
-                <div>จันทร์</div>
-                <div>อังคาร</div>
-                <div>พุธ</div>
-                <div>พฤหัสบดี</div>
-                <div>ศุกร์</div>
-                <div class="end">เสาร์</div>
-            </div>
-            <div class="grid" id="grid"></div>
+            <main id="app" hidden>
+                <section class="toolbar">
+                    <div class="month-nav">
+                        <select id="select-month" aria-label="เดือน">
+                            <option value="0">มกราคม</option>
+                            <option value="1">กุมภาพันธ์</option>
+                            <option value="2">มีนาคม</option>
+                            <option value="3">เมษายน</option>
+                            <option value="4">พฤษภาคม</option>
+                            <option value="5">มิถุนายน</option>
+                            <option value="6">กรกฎาคม</option>
+                            <option value="7">สิงหาคม</option>
+                            <option value="8">กันยายน</option>
+                            <option value="9">ตุลาคม</option>
+                            <option value="10">พฤศจิกายน</option>
+                            <option value="11">ธันวาคม</option>
+                        </select>
+                        <select id="select-year" aria-label="ปี"></select>
+                        <button id="btn-prev" class="icon" type="button" aria-label="เดือนก่อนหน้า">‹</button>
+                        <button id="btn-next" class="icon" type="button" aria-label="เดือนถัดไป">›</button>
+                    </div>
+                </section>
+
+                <p class="loading" id="loading" role="status" hidden>กำลังโหลดข้อมูล...</p>
+
+                <section id="month-hero" class="hero" aria-label="สรุปภาระงานของเดือน" aria-live="polite"></section>
+
+                <div id="course-bands" class="course-bands"></div>
+
+                <div class="calendar">
+                    <div class="weekdays">
+                        <div class="end">อาทิตย์</div>
+                        <div>จันทร์</div>
+                        <div>อังคาร</div>
+                        <div>พุธ</div>
+                        <div>พฤหัสบดี</div>
+                        <div>ศุกร์</div>
+                        <div class="end">เสาร์</div>
+                    </div>
+                    <div class="grid" id="grid"></div>
+                </div>
+
+                <section class="list" id="list" aria-label="รายการงานประจำเดือน"></section>
+            </main>
         </div>
 
-        <section class="list" id="list" aria-label="รายการงานประจำเดือน"></section>
-    </main>
+        <aside class="day-panel" id="day-panel" aria-label="รายละเอียดของวัน" hidden></aside>
+    </div>
 
     <div class="toast" id="toast" role="status"><span id="toast-msg"></span></div>
 
     <!-- Task modal -->
     <dialog id="task-modal" aria-labelledby="modal-title">
-        <div class="sheet">
+        <div class="sheet sheet-wide">
             <header class="sheet-head">
                 <h2 id="modal-title">เพิ่มงานใหม่</h2>
                 <button id="btn-close-task" class="icon" type="button" aria-label="ปิด">×</button>
             </header>
-            <form id="task-form" class="sheet-body">
+            <form id="task-form" class="sheet-body task-panes">
+                <div class="task-pane task-left">
                 <input type="hidden" id="task-id" />
                 <label>วันที่ปฏิบัติงาน
                     <span class="thai-date">
@@ -89,6 +104,10 @@
                         <button type="button" class="icon" data-pick="task-date" aria-label="เลือกจากปฏิทิน">📅</button>
                     </span>
                 </label>
+                <div class="date-chips" role="group" aria-label="เลือกวันอย่างเร็ว">
+                    <button type="button" class="chip" data-offset="0">วันนี้</button>
+                    <button type="button" class="chip" data-offset="1">พรุ่งนี้</button>
+                </div>
                 <label id="task-end-date-row" hidden>วันที่สิ้นสุด
                     <span class="thai-date">
                         <input type="text" id="task-end-date" inputmode="numeric" placeholder="วว/ดด/ปปปป (พ.ศ.)" autocomplete="off" />
@@ -125,6 +144,12 @@
                     <select id="task-mpp-type"></select>
                 </label>
                 <p id="task-mpp-type-note" class="muted" hidden>ประเภทภารกิจล็อกแล้วเพราะผูกกับภารกิจใน MPP — เปลี่ยนประเภทได้ด้วยการลบแล้วสร้างใหม่</p>
+                </div>
+                <div class="task-pane task-right">
+                <div class="task-progress" id="task-progress" hidden>
+                    <div class="progress-text"><span id="task-progress-text"></span><button type="button" class="text-btn accent" id="task-progress-next">ไปช่องที่ยังขาด</button></div>
+                    <div class="progress-bar" aria-hidden="true"><i id="task-progress-fill"></i></div>
+                </div>
                 <div id="task-mpp-fields" class="mpp-fields"></div>
                 <fieldset id="task-files-box" class="mpp-files">
                     <legend>ไฟล์แนบ</legend>
@@ -140,10 +165,11 @@
                     <p id="task-files-note" class="muted"></p>
                 </fieldset>
                 <p id="task-mpp-status" role="status"></p>
+                </div>
             </form>
             <footer class="sheet-foot">
                 <button id="btn-delete" class="danger" type="button" hidden>ลบงานนี้</button>
-                <span class="grow"></span>
+                <span class="grow foot-hint" id="task-foot-hint"></span>
                 <button id="btn-cancel" class="ghost" type="button">ยกเลิก</button>
                 <button id="task-save" class="primary" type="submit" form="task-form">บันทึก</button>
             </footer>
@@ -181,6 +207,9 @@
                     <input type="text" id="holiday-picker" inputmode="numeric" placeholder="วว/ดด/ปปปป (พ.ศ.)" autocomplete="off" aria-label="เลือกวันที่ (พ.ศ.)" />
                     <button type="button" class="icon" data-pick="holiday-picker" aria-label="เลือกจากปฏิทิน">📅</button>
                 </span>
+                <label>ชื่อวันหยุด (ไม่บังคับ — เห็นเฉพาะใน planner)
+                    <input type="text" id="holiday-name" maxlength="40" autocomplete="off" placeholder="เช่น วันพ่อแห่งชาติ" />
+                </label>
                 <button id="holiday-add" class="primary wide" type="button">ตั้งเป็นวันหยุด</button>
                 <div id="holiday-list" class="list-box"></div>
             </div>

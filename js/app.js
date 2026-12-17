@@ -7,6 +7,7 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  updateDoc,
   deleteField,
   onSnapshot,
   runTransaction,
@@ -36,6 +37,7 @@ import {
   fieldsOf,
 } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
+import { initShell, setFestive } from "./shell.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES } from "./domain/mpp.js";
 import { bangkokToday, bangkokYearMonth, thaiStamp } from "./domain/bangkok-time.js";
@@ -95,6 +97,9 @@ const state = {
   tasks: [],
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
+  selected: null, // ISO date picked in the calendar, or null
+  filterType: null, // mission type (0-6) the sidebar dims the rest to, or null
+  onlyUnsent: false, // dim tasks MPP already holds
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
@@ -182,11 +187,16 @@ function render() {
   const loading = !COLLECTIONS.every((name) => state.loaded.has(name));
   $("loading").hidden = !loading;
   document.querySelector(".calendar").hidden = loading;
+  $("month-hero").hidden = loading;
   $("list").hidden = loading;
   $("course-bands").hidden = loading;
+  setFestive(state.month);
   if (loading) return;
   renderCourseBands();
+  renderSideFilters();
+  renderHero();
   renderGrid();
+  renderDayPanel();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
   if ($("settings-modal").open) renderSyncLast();
@@ -204,70 +214,216 @@ function courseBand(task) {
     "button",
     {
       type: "button",
-      class: `course-band${marker ? ` ${marker}` : ""}`,
+      class: `course-band${marker ? ` ${marker}` : ""}${dims(task) ? " dim" : ""}`,
       onclick: () => openTaskModal(task.id),
     },
     parts.filter(Boolean).join(" · "),
   );
 }
 
+// Weeks are separate rounded sheets of seven cells; the last week is padded to seven.
 function renderGrid() {
   const grid = $("grid");
   grid.replaceChildren();
+  const today = bangkokToday();
+  const isos = calendar.monthCells(state.year, state.month);
+  while (isos.length % 7 !== 0) isos.push(null);
 
-  for (const iso of calendar.monthCells(state.year, state.month)) {
-    if (!iso) {
-      grid.append(el("div", { class: "cell pad" }));
-      continue;
-    }
-    const d = Number(iso.slice(8));
-    const rest = isRest(iso);
-    const items = tasksOn(iso);
-    const bySlot = (slot) => items.filter((t) => t.slot === slot);
-    const full = bySlot("FULL_DAY");
-    const morning = bySlot("MORNING");
-    const afternoon = bySlot("AFTERNOON");
-    const dayHasFullDay = full.length > 0;
-
+  for (let start = 0; start < isos.length; start += 7) {
     grid.append(
-      el(
-        "div",
-        { class: rest ? "cell rest" : "cell" },
-        el(
-          "button",
-          {
-            type: "button",
-            class: "daynum",
-            title: dayToggleLabel(iso),
-            onclick: () => toggleRest(iso),
-          },
-          String(d),
-        ),
-        rest && items.length === 0
-          ? el("span", { class: "rest-note" }, "วันหยุดพักผ่อน")
-          : null,
-        el(
-          "div",
-          { class: "items" },
-          ...full.map(badge),
-          ...slotBlock(
-            iso,
-            "MORNING",
-            morning,
-            rest || dayHasFullDay,
-            "+ เช้าว่าง",
-          ),
-          ...slotBlock(
-            iso,
-            "AFTERNOON",
-            afternoon,
-            rest || dayHasFullDay,
-            "+ บ่ายว่าง",
-          ),
-        ),
-      ),
+      el("div", { class: "week" }, ...isos.slice(start, start + 7).map((iso) => dayCell(iso, today))),
     );
   }
+}
+
+function dayCell(iso, today) {
+  if (!iso) return el("div", { class: "cell pad" });
+  const rest = isRest(iso);
+  const items = tasksOn(iso);
+  const holiday = state.holidays.get(iso);
+  const classes = ["cell"];
+  if (rest) classes.push("rest");
+  if (holiday) classes.push("holiday");
+  if (iso === today) classes.push("today");
+  if (iso === state.selected) classes.push("selected");
+  const cell = el(
+    "div",
+    { class: classes.join(" "), "data-iso": iso },
+    el(
+      "div",
+      { class: "cell-head" },
+      el(
+        "button",
+        { type: "button", class: "daynum", title: "ดูรายละเอียดของวัน", onclick: () => selectDay(iso) },
+        String(Number(iso.slice(8))),
+      ),
+      iso === today ? el("span", { class: "today-mark" }, "วันนี้") : null,
+      rest ? null : loadGauge(iso),
+    ),
+    holiday ? el("span", { class: "holiday-pill", title: holiday.name ?? "วันหยุด" }, holiday.name || "วันหยุด") : null,
+    el("div", { class: "items" }, ...items.map(badge)),
+  );
+  cell.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+    selectDay(iso);
+  });
+  return cell;
+}
+
+// The day's two halves as two squares, filled when a task holds that half; "เต็ม" when both are.
+function loadGauge(iso) {
+  const load = calendar.dayLoad(state.tasks, iso);
+  if (!load.morning && !load.afternoon) return null;
+  return el(
+    "span",
+    { class: "gauge", title: load.full ? "เต็มวัน" : load.morning ? "มีงานช่วงเช้า" : "มีงานช่วงบ่าย" },
+    el("i", { class: load.morning ? "on" : "" }),
+    el("i", { class: load.afternoon ? "on" : "" }),
+    load.full ? el("em", {}, "เต็ม") : null,
+  );
+}
+
+// Month summary: how many working days are full, how many can still take work, one cell per day.
+function renderHero() {
+  const load = calendar.monthLoad(state, state.year, state.month);
+  const prefix = monthPrefix();
+  const monthTasks = state.tasks.filter((t) => t.date.startsWith(prefix) && !calendar.isCourseBand(t));
+  const sent = monthTasks.filter((t) => t.mpp && effectiveMpp(t.mpp).status === "sent").length;
+  const today = bangkokToday();
+  $("month-hero").replaceChildren(
+    el(
+      "div",
+      { class: "hero-counts" },
+      el("div", { class: "hero-n" }, el("b", {}, String(load.full)), el("span", {}, "วันเต็มแล้ว")),
+      el(
+        "div",
+        { class: "hero-n hero-free" },
+        el("b", {}, String(load.free + load.half)),
+        el("span", {}, "วันที่ยังรับงานได้"),
+        el("small", {}, `ว่างทั้งวัน ${load.free} · ว่างครึ่งวัน ${load.half}`),
+      ),
+    ),
+    el(
+      "div",
+      { class: "hero-bars" },
+      el(
+        "div",
+        { class: "hero-bar", role: "list", "aria-label": "ภาระงานรายวัน" },
+        ...load.days.map(({ iso, load: day }) => {
+          const kind = day.full ? "full" : day.morning || day.afternoon ? "half" : "free";
+          const label = { full: "เต็ม", half: "ว่างครึ่งวัน", free: "ว่าง" }[kind];
+          return el(
+            "div",
+            { class: "hero-day", role: "listitem" },
+            el("button", {
+              type: "button",
+              class: `hero-seg ${kind}${iso === today ? " today" : ""}`,
+              title: `${thaiDate(iso)} · ${label}`,
+              "aria-label": `${thaiDate(iso)} ${label}`,
+              onclick: () => selectDay(iso),
+            }),
+            el("span", {}, String(Number(iso.slice(8)))),
+          );
+        }),
+      ),
+      el(
+        "p",
+        { class: "hero-legend" },
+        el("span", { class: "key full" }, "เต็มวัน"),
+        el("span", { class: "key half" }, "มีงานครึ่งวัน"),
+        el("span", { class: "key free" }, "ว่าง"),
+        el(
+          "span",
+          { class: "hero-foot" },
+          `วันทำการ ${load.days.length} วัน (ไม่นับเสาร์–อาทิตย์และวันหยุด) · งาน ${monthTasks.length} · ส่งแล้ว ${sent}`,
+        ),
+      ),
+    ),
+  );
+}
+
+// The grid is rebuilt on every change, so the day number the user activated is gone afterwards:
+// put keyboard focus back on that day's number, whether the panel opened or closed.
+function selectDay(iso) {
+  const target = iso ?? state.selected;
+  state.selected = iso && state.selected !== iso ? iso : null;
+  renderGrid();
+  renderDayPanel();
+  if (target) document.querySelector(`.cell[data-iso="${target}"] .daynum`)?.focus();
+}
+
+const PANEL_SLOTS = [
+  ["MORNING", "ช่วงเช้า"],
+  ["AFTERNOON", "ช่วงบ่าย"],
+  ["FULL_DAY", "ทั้งวัน"],
+];
+
+// The right-hand panel for the selected day: its tasks by slot, an add button per half, and the
+// rest-day toggle. Hidden (and the column collapsed) while no day is selected.
+function renderDayPanel() {
+  const panel = $("day-panel");
+  const iso = state.selected;
+  const shown = Boolean(iso) && iso.startsWith(monthPrefix());
+  if (!shown) state.selected = null;
+  $("shell").classList.toggle("has-panel", shown);
+  panel.hidden = !shown;
+  if (!shown) return;
+
+  const items = tasksOn(iso);
+  const holiday = state.holidays.get(iso);
+  const rest = isRest(iso);
+  const sections = PANEL_SLOTS.map(([slot, label]) => {
+    const tasks = items.filter((t) => t.slot === slot);
+    if (slot === "FULL_DAY" && tasks.length === 0) return null;
+    const blocked = slot === "FULL_DAY" ? true : addBlockReason(iso, slot);
+    return el(
+      "section",
+      { class: "panel-slot" },
+      el("h3", {}, label),
+      ...tasks.map(panelCard),
+      !rest && !blocked
+        ? el(
+            "button",
+            { type: "button", class: "panel-add", onclick: () => openTaskModal(null, iso, slot) },
+            `+ เพิ่มงาน${label}`,
+          )
+        : null,
+    );
+  });
+
+  panel.replaceChildren(
+    ...[
+    el(
+      "div",
+      { class: "panel-head" },
+      el("h2", {}, thaiDate(iso)),
+      el("button", { type: "button", class: "icon", id: "day-close", "aria-label": "ปิดรายละเอียดของวัน", onclick: () => selectDay(null) }, "✕"),
+    ),
+    holiday
+      ? el("p", { class: "panel-banner" }, holiday.name ? `วันหยุด · ${holiday.name}` : "วันหยุด")
+      : rest
+        ? el("p", { class: "panel-banner" }, "วันหยุดสุดสัปดาห์")
+        : null,
+    ...sections,
+    el("button", { type: "button", class: "ghost wide", id: "day-toggle-rest", onclick: () => toggleRest(iso) }, dayToggleLabel(iso)),
+    ].filter(Boolean),
+  );
+}
+
+function panelCard(task) {
+  const marker = mppNodeClass(task);
+  return el(
+    "button",
+    {
+      type: "button",
+      class: `panel-card${marker ? ` ${marker}` : ""}${calendar.isSentToMpp(task) ? "" : " unsent"}${dims(task) ? " dim" : ""}`,
+      style: `--type: ${typeColor(task)}`,
+      onclick: () => openTaskModal(task.id),
+    },
+    el("span", { class: "time" }, thaiTimeRange(task)),
+    el("span", { class: "proj" }, el("i", { class: "dot", "aria-hidden": "true" }), el("span", {}, task.project)),
+    mppMarkerNode(task),
+  );
 }
 
 function dayToggleLabel(iso) {
@@ -283,6 +439,58 @@ function conflictReason(task) {
   return task.endDate ? null : addBlockReason(task.date, task.slot, task.id);
 }
 
+const dims = (task) => !calendar.matchesFilter(task, { type: state.filterType, unsent: state.onlyUnsent });
+
+// Sidebar: dim the calendar to one mission type, or to tasks MPP has not received.
+function renderSideFilters() {
+  const counts = calendar.filterCounts(state.tasks, monthPrefix());
+  const types = [...Object.entries(MPP_TYPES).map(([n, label]) => [Number(n), label]), [0, "การพัฒนาตนเอง"]];
+  const pick = (type) => {
+    state.filterType = state.filterType === type ? null : type;
+    render();
+  };
+  $("side-filters").replaceChildren(
+    el("h2", { class: "side-h" }, "กรองตามประเภท"),
+    ...types.map(([type, label]) =>
+      el(
+        "button",
+        {
+          type: "button",
+          class: "filter-row",
+          style: `--type: ${type === 0 ? "var(--t0)" : `var(--t${type})`}`,
+          "aria-pressed": String(state.filterType === type),
+          onclick: () => pick(type),
+        },
+        el("i", { class: "dot", "aria-hidden": "true" }),
+        el("span", { class: "nm" }, label),
+        el("b", {}, String(counts.byType.get(type) ?? 0)),
+      ),
+    ),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "filter-row unsent-row",
+        "aria-pressed": String(state.onlyUnsent),
+        onclick: () => {
+          state.onlyUnsent = !state.onlyUnsent;
+          render();
+        },
+      },
+      el("i", { class: "dot hollow", "aria-hidden": "true" }),
+      el("span", { class: "nm" }, "ยังไม่ส่ง MPP"),
+      el("b", {}, String(counts.unsent)),
+    ),
+  );
+}
+
+function typeColor(task) {
+  const type = calendar.taskType(task);
+  return type ? `var(--t${type})` : "var(--t0)";
+}
+
+// A task row in the calendar: start time over the name, a dot in the mission type's colour
+// (hollow while MPP has not heard of the task) and the MPP status marker.
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
@@ -291,31 +499,14 @@ function badge(task) {
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${calendar.isSentToMpp(task) ? "" : " unsent"}${conflict ? " conflict" : ""}${dims(task) ? " dim" : ""}`,
+      style: `--type: ${typeColor(task)}`,
       title: conflict ?? task.project,
       onclick: () => openTaskModal(task.id),
     },
-    el("span", { class: "time" }, thaiTimeRange(task)),
-    el("span", { class: "proj" }, task.project),
+    el("span", { class: "time" }, task.timeStart.replace(":", ".")),
+    el("span", { class: "proj" }, el("i", { class: "dot", "aria-hidden": "true" }), el("span", {}, task.project)),
     mppMarkerNode(task),
-  );
-}
-
-// Each slot keeps a fixed position in the cell: tasks of that slot, or a placeholder when empty.
-function slotBlock(iso, slot, items, hidePlaceholder, placeholderText) {
-  if (items.length > 0) return items.map(badge);
-  return hidePlaceholder ? [] : [slotAdd(iso, slot, placeholderText)];
-}
-
-function slotAdd(iso, slot, text) {
-  return el(
-    "button",
-    {
-      type: "button",
-      class: "slot-add",
-      onclick: () => openTaskModal(null, iso, slot),
-    },
-    text,
   );
 }
 
@@ -803,9 +994,9 @@ async function toggleRest(iso) {
 }
 
 // The holiday is stored first, then sent to MPP; a refused send leaves it set with a status.
-function setWeekdayHoliday(iso, message) {
+function setWeekdayHoliday(iso, message, name = "") {
   return persist(
-    () => setDoc(doc(db, "holidays", iso), { date: iso, source: "planner" }),
+    () => setDoc(doc(db, "holidays", iso), { date: iso, source: "planner", ...(name ? { name } : {}) }),
     message,
     () => sendHolidayToMpp(iso),
   );
@@ -863,6 +1054,9 @@ async function removeHoliday(iso) {
 }
 
 function openHolidayModal() {
+  editingHoliday = null;
+  editingDraft = null;
+  $("holiday-name").value = "";
   writeThaiDate("holiday-picker", ymd(state.year, state.month, 1));
   renderHolidayList();
   showModal("holiday-modal", true);
@@ -891,11 +1085,61 @@ async function addHolidayFromPicker() {
     toast("วันที่นี้เป็นวันหยุดอยู่แล้ว", "error");
     return;
   }
-  await setWeekdayHoliday(iso, "บันทึกวันหยุดแล้ว");
+  const name = $("holiday-name").value.trim();
+  await setWeekdayHoliday(iso, "บันทึกวันหยุดแล้ว", name);
+  $("holiday-name").value = "";
+}
+
+// The name is the planner's own; MPP is only ever sent HOLIDAY_DETAIL.
+function renameHoliday(iso, name) {
+  editingHoliday = null;
+  editingDraft = null;
+  // A holiday removed while its name was open must stay gone: merge would recreate it as a bare doc.
+  if (!state.holidays.has(iso)) {
+    renderHolidayList();
+    return toast("วันหยุดนี้ถูกลบไปแล้ว", "error");
+  }
+  return persist(
+    () => updateDoc(doc(db, "holidays", iso), { name: name || deleteField() }),
+    name ? "บันทึกชื่อวันหยุดแล้ว" : "ลบชื่อวันหยุดแล้ว",
+  );
+}
+
+let editingHoliday = null; // ISO date of the holiday whose name is being edited, or null
+// What the owner has typed so far. A sync snapshot redraws the list mid-edit and must not wipe it.
+let editingDraft = null;
+
+function holidayNameCell(iso, stored) {
+  if (editingHoliday !== iso) {
+    return el(
+      "span",
+      { class: `hol-name${stored.name ? "" : " unnamed"}` },
+      stored.name || "ยังไม่ตั้งชื่อ",
+    );
+  }
+  const input = el("input", { type: "text", maxlength: "40", value: editingDraft ?? stored.name ?? "", "aria-label": "ชื่อวันหยุด" });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") renameHoliday(iso, input.value.trim());
+    else if (event.key === "Escape") {
+      event.stopPropagation();
+      editingHoliday = null;
+      editingDraft = null;
+      renderHolidayList();
+    }
+  });
+  queueMicrotask(() => input.focus());
+  return el(
+    "span",
+    { class: "hol-edit" },
+    input,
+    el("button", { type: "button", class: "text-btn accent", onclick: () => renameHoliday(iso, input.value.trim()) }, "เก็บชื่อ"),
+  );
 }
 
 function renderHolidayList() {
   const box = $("holiday-list");
+  const typing = box.querySelector(".hol-edit input");
+  if (typing) editingDraft = typing.value;
   box.replaceChildren();
   const prefix = monthPrefix();
   const monthHolidays = [...state.holidays.keys()]
@@ -911,8 +1155,22 @@ function renderHolidayList() {
       el(
         "div",
         { class: "hol-row" },
-        el("span", {}, thaiDate(iso)),
+        holidayNameCell(iso, state.holidays.get(iso)),
+        el("span", { class: "hol-date" }, thaiDate(iso)),
         el("span", { class: "hol-status" }, holidayStatusText(state.holidays.get(iso))),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "text-btn accent",
+            onclick: () => {
+              editingHoliday = iso;
+              editingDraft = null;
+              renderHolidayList();
+            },
+          },
+          state.holidays.get(iso).name ? "แก้ชื่อ" : "ตั้งชื่อ",
+        ),
         el(
           "button",
           {
@@ -1833,6 +2091,7 @@ function renderMppFields(type, values = {}) {
     if (field.options === "reference") loadReferenceField(field, values[field.name], seq);
   }
   syncOutsideAgencyField(type);
+  updateTaskProgress();
 }
 
 // Non-empty values of the rendered controls, keyed by MPP field name; checkbox groups are arrays.
@@ -1848,6 +2107,36 @@ function readMppValues() {
     if (value !== "") values[node.dataset.field] = value;
   }
   return values;
+}
+
+// Required MPP fields the form can read, and how many of them hold a value. Stakeholder tables
+// and the fields the planner fills itself are not counted.
+function mppProgress() {
+  const type = pickedType();
+  const auto = autoFieldNames(type);
+  const required = mppSchema(type).filter((f) => f.required && f.kind !== "stakeholders" && !auto.has(f.name));
+  const values = readMppValues();
+  const missing = required.filter((f) => values[f.name] === undefined);
+  return { total: required.length, done: required.length - missing.length, missing };
+}
+
+function updateTaskProgress() {
+  const { total, done, missing } = mppProgress();
+  $("task-progress").hidden = total === 0;
+  $("task-progress-text").textContent = `กรอกครบ ${done} จาก ${total} ช่อง`;
+  $("task-progress-fill").style.width = total === 0 ? "0%" : `${Math.round((done / total) * 100)}%`;
+  $("task-progress-next").hidden = missing.length === 0;
+  $("task-foot-hint").textContent =
+    total === 0 ? "" : missing.length === 0 ? "ครบแล้ว · ส่งเข้า MPP ได้" : `บันทึกได้เลย · ส่งเข้า MPP ได้เมื่อกรอกครบ (เหลือ ${missing.length} ช่อง)`;
+}
+
+// Moves focus to the first required MPP field still empty.
+function focusNextMissingField() {
+  const [next] = mppProgress().missing;
+  const control = next && mppFieldControls.get(next.name);
+  if (!control) return;
+  (control.querySelector?.("input, select") ?? control).focus();
+  control.scrollIntoView({ block: "center" });
 }
 
 // An MPP id belongs to one mission type's list, so a bound task cannot change type.
@@ -2071,6 +2360,19 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
 // ---------- wiring ----------
 
 function bindEvents() {
+  const fieldsBox = $("task-mpp-fields");
+  fieldsBox.addEventListener("input", updateTaskProgress);
+  fieldsBox.addEventListener("change", updateTaskProgress);
+  // Option lists load after the render and swap controls in, which changes what counts as filled.
+  new MutationObserver(updateTaskProgress).observe(fieldsBox, { childList: true, subtree: true });
+  $("task-progress-next").addEventListener("click", focusNextMissingField);
+  $("task-mpp-type").addEventListener("change", updateTaskProgress);
+  document.querySelectorAll(".date-chips .chip").forEach((chip) =>
+    chip.addEventListener("click", () => writeThaiDate("task-date", calendar.addDays(bangkokToday(), Number(chip.dataset.offset)))),
+  );
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.selected && !document.querySelector("dialog[open]")) selectDay(null);
+  });
   fillTimeSelects();
   bindThaiDateFields();
   $("btn-prev").addEventListener("click", () => shiftMonth(-1));
@@ -2216,6 +2518,7 @@ async function signIn() {
 }
 
 syncMonthControls();
+initShell();
 bindEvents();
 $("btn-signin").addEventListener("click", signIn);
 $("btn-signout").addEventListener("click", () => signOut(auth));

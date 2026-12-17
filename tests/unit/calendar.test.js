@@ -10,6 +10,14 @@ import {
   isRest,
   tasksOn,
   addBlockReason,
+  isFestiveMonth,
+  dayLoad,
+  addDays,
+  taskType,
+  isSentToMpp,
+  matchesFilter,
+  filterCounts,
+  monthLoad,
   mergeTask,
   restBlockReason,
   yearOptions,
@@ -253,4 +261,96 @@ test("a multi-day course blocks no slot but a one-day morning course blocks a fu
 test("a day under a multi-day course can still become a rest day", () => {
   const band = calendar({ tasks: [course("band", TUE, "2026-11-12")] });
   assert.equal(restBlockReason(band, TUE), null);
+});
+
+test("isFestiveMonth: only December and January (0-based months)", () => {
+  assert.equal(isFestiveMonth(11), true);
+  assert.equal(isFestiveMonth(0), true);
+  for (const month of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.equal(isFestiveMonth(month), false);
+});
+
+const loadTask = (date, slot, extra = {}) => ({ date, slot, timeStart: "08:30", timeEnd: "12:00", ...extra });
+
+test("dayLoad: morning, afternoon, and a full-day task fills both halves", () => {
+  assert.deepEqual(dayLoad([], "2026-12-14"), { morning: false, afternoon: false, full: false });
+  assert.deepEqual(dayLoad([loadTask("2026-12-14", "MORNING")], "2026-12-14"), { morning: true, afternoon: false, full: false });
+  assert.deepEqual(dayLoad([loadTask("2026-12-14", "AFTERNOON")], "2026-12-14"), { morning: false, afternoon: true, full: false });
+  assert.deepEqual(dayLoad([loadTask("2026-12-14", "FULL_DAY")], "2026-12-14"), { morning: true, afternoon: true, full: true });
+  assert.deepEqual(
+    dayLoad([loadTask("2026-12-14", "MORNING"), loadTask("2026-12-14", "AFTERNOON")], "2026-12-14"),
+    { morning: true, afternoon: true, full: true },
+  );
+});
+
+test("dayLoad: ignores other dates and multi-day courses", () => {
+  const tasks = [loadTask("2026-12-15", "MORNING"), loadTask("2026-12-14", "MORNING", { endDate: "2026-12-16", mpp: { kind: "development" } })];
+  assert.deepEqual(dayLoad(tasks, "2026-12-14"), { morning: false, afternoon: false, full: false });
+});
+
+test("monthLoad: counts only working days, split into full, half and free", () => {
+  const calendar = {
+    holidays: new Map([["2026-12-10", {}]]),
+    workdays: new Set(["2026-12-05"]),
+    tasks: [
+      loadTask("2026-12-01", "MORNING"),
+      loadTask("2026-12-01", "AFTERNOON"),
+      loadTask("2026-12-02", "FULL_DAY"),
+      loadTask("2026-12-03", "MORNING"),
+      loadTask("2026-12-05", "AFTERNOON"),
+      loadTask("2026-12-06", "MORNING"),
+    ],
+  };
+  const load = monthLoad(calendar, 2026, 11);
+  // 31 days, 8 weekend days (Dec 5 is a worked Saturday, so 7 rest), and holiday Dec 10.
+  assert.equal(load.days.length, 31 - 7 - 1);
+  assert.equal(load.full, 2);
+  assert.equal(load.half, 2);
+  assert.equal(load.free, load.days.length - 4);
+  assert.equal(load.days.find((d) => d.iso === "2026-12-10"), undefined);
+  assert.equal(load.days.find((d) => d.iso === "2026-12-06"), undefined);
+  assert.equal(load.days.find((d) => d.iso === "2026-12-05").load.afternoon, true);
+});
+
+test("addDays: moves an ISO date across month and year ends", () => {
+  assert.equal(addDays("2026-12-17", 1), "2026-12-18");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+});
+
+const typed = (id, date, mpp) => ({ id, date, slot: "MORNING", timeStart: "08:30", timeEnd: "12:00", project: id, mpp });
+
+test("taskType: mission type 1-6, 0 for a self-development course, null when the task has none", () => {
+  assert.equal(taskType(typed("a", "2026-12-01", { type: 3 })), 3);
+  assert.equal(taskType(typed("b", "2026-12-01", { kind: "development" })), 0);
+  assert.equal(taskType(typed("c", "2026-12-01", undefined)), null);
+});
+
+test("isSentToMpp: only status sent counts", () => {
+  assert.equal(isSentToMpp(typed("a", "2026-12-01", { type: 1, status: "sent" })), true);
+  assert.equal(isSentToMpp(typed("b", "2026-12-01", { type: 1, status: "error" })), false);
+  assert.equal(isSentToMpp(typed("c", "2026-12-01", undefined)), false);
+});
+
+test("matchesFilter: type and unsent combine; no filter matches all", () => {
+  const sent2 = typed("a", "2026-12-01", { type: 2, status: "sent" });
+  const open2 = typed("b", "2026-12-01", { type: 2, status: "error" });
+  assert.equal(matchesFilter(sent2, {}), true);
+  assert.equal(matchesFilter(sent2, { type: 2 }), true);
+  assert.equal(matchesFilter(sent2, { type: 3 }), false);
+  assert.equal(matchesFilter(sent2, { unsent: true }), false);
+  assert.equal(matchesFilter(open2, { type: 2, unsent: true }), true);
+});
+
+test("filterCounts: tasks of one month by type, plus the unsent total", () => {
+  const tasks = [
+    typed("a", "2026-12-01", { type: 2, status: "sent" }),
+    typed("b", "2026-12-02", { type: 2, status: "error" }),
+    typed("c", "2026-12-03", { kind: "development", status: "sent" }),
+    typed("d", "2027-01-01", { type: 2, status: "sent" }),
+  ];
+  const counts = filterCounts(tasks, "2026-12");
+  assert.equal(counts.byType.get(2), 2);
+  assert.equal(counts.byType.get(0), 1);
+  assert.equal(counts.byType.get(1), undefined);
+  assert.equal(counts.unsent, 1);
 });
