@@ -43,7 +43,7 @@ Plan `docs/superpowers/plans/2026-12-14-auto-sync.md` (Tasks 0–9) is built, re
 - Click-through of plan 6 live acceptance 10–11 and plan 5 holiday acceptance (title `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
 - Not fixed, from the final review (deferred minors): a release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date (owner accepted); sign-out mid-run does not cancel the run; the holiday plan has no stale-edit guard (tasks have one).
 - Not fixed, plan 6 nits: `js/app.js` skips `addBlockReason` for a multi-day course; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`; two same-titled courses starting the same day leave `mppId` unset.
-- `gotchas.md` is over the 20 KB rule (about 28 KB): split into `gotchas/<area>.md`, still open.
+- (done) `gotchas.md` split into `gotchas/<area>.md` on branch `chore/split-gotchas`.
 
 ## Files and places
 - `D:\mpp-planner\docs\superpowers\specs\2026-12-14-auto-sync-design.md` — design; `D:\mpp-planner\docs\superpowers\plans\2026-12-14-auto-sync.md` — plan (Task 10 is the live rollout).
