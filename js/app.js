@@ -36,6 +36,7 @@ import {
   fieldsOf,
 } from "./domain/mpp-form.js";
 import * as calendar from "./domain/calendar.js";
+import { initShell, setFestive } from "./shell.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES } from "./domain/mpp.js";
 import { bangkokToday, bangkokYearMonth, thaiStamp } from "./domain/bangkok-time.js";
@@ -184,6 +185,7 @@ function render() {
   document.querySelector(".calendar").hidden = loading;
   $("list").hidden = loading;
   $("course-bands").hidden = loading;
+  setFestive(state.month);
   if (loading) return;
   renderCourseBands();
   renderGrid();
@@ -2216,6 +2218,7 @@ async function signIn() {
 }
 
 syncMonthControls();
+initShell();
 bindEvents();
 $("btn-signin").addEventListener("click", signIn);
 $("btn-signout").addEventListener("click", () => signOut(auth));

@@ -10,6 +10,7 @@ import {
   isRest,
   tasksOn,
   addBlockReason,
+  isFestiveMonth,
   mergeTask,
   restBlockReason,
   yearOptions,
@@ -253,4 +254,10 @@ test("a multi-day course blocks no slot but a one-day morning course blocks a fu
 test("a day under a multi-day course can still become a rest day", () => {
   const band = calendar({ tasks: [course("band", TUE, "2026-11-12")] });
   assert.equal(restBlockReason(band, TUE), null);
+});
+
+test("isFestiveMonth: only December and January (0-based months)", () => {
+  assert.equal(isFestiveMonth(11), true);
+  assert.equal(isFestiveMonth(0), true);
+  for (const month of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.equal(isFestiveMonth(month), false);
 });

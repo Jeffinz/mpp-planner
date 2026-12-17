@@ -150,3 +150,8 @@ export function yearOptions(currentYear, shownYear) {
   const last = Math.max(currentYear + 5, shownYear);
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
+
+// The festive backdrop (snow, string lights) runs in December and January; months are 0-based.
+export function isFestiveMonth(month) {
+  return month === 11 || month === 0;
+}
