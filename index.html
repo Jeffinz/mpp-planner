@@ -206,6 +206,9 @@
                     <input type="text" id="holiday-picker" inputmode="numeric" placeholder="วว/ดด/ปปปป (พ.ศ.)" autocomplete="off" aria-label="เลือกวันที่ (พ.ศ.)" />
                     <button type="button" class="icon" data-pick="holiday-picker" aria-label="เลือกจากปฏิทิน">📅</button>
                 </span>
+                <label>ชื่อวันหยุด (ไม่บังคับ — เห็นเฉพาะใน planner)
+                    <input type="text" id="holiday-name" maxlength="40" autocomplete="off" placeholder="เช่น วันพ่อแห่งชาติ" />
+                </label>
                 <button id="holiday-add" class="primary wide" type="button">ตั้งเป็นวันหยุด</button>
                 <div id="holiday-list" class="list-box"></div>
             </div>

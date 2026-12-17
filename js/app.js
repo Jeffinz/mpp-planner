@@ -941,9 +941,9 @@ async function toggleRest(iso) {
 }
 
 // The holiday is stored first, then sent to MPP; a refused send leaves it set with a status.
-function setWeekdayHoliday(iso, message) {
+function setWeekdayHoliday(iso, message, name = "") {
   return persist(
-    () => setDoc(doc(db, "holidays", iso), { date: iso, source: "planner" }),
+    () => setDoc(doc(db, "holidays", iso), { date: iso, source: "planner", ...(name ? { name } : {}) }),
     message,
     () => sendHolidayToMpp(iso),
   );
@@ -1001,6 +1001,8 @@ async function removeHoliday(iso) {
 }
 
 function openHolidayModal() {
+  editingHoliday = null;
+  $("holiday-name").value = "";
   writeThaiDate("holiday-picker", ymd(state.year, state.month, 1));
   renderHolidayList();
   showModal("holiday-modal", true);
@@ -1029,7 +1031,46 @@ async function addHolidayFromPicker() {
     toast("วันที่นี้เป็นวันหยุดอยู่แล้ว", "error");
     return;
   }
-  await setWeekdayHoliday(iso, "บันทึกวันหยุดแล้ว");
+  const name = $("holiday-name").value.trim();
+  await setWeekdayHoliday(iso, "บันทึกวันหยุดแล้ว", name);
+  $("holiday-name").value = "";
+}
+
+// The name is the planner's own; MPP is only ever sent HOLIDAY_DETAIL.
+function renameHoliday(iso, name) {
+  editingHoliday = null;
+  return persist(
+    () => setDoc(doc(db, "holidays", iso), { name: name || deleteField() }, { merge: true }),
+    name ? "บันทึกชื่อวันหยุดแล้ว" : "ลบชื่อวันหยุดแล้ว",
+  );
+}
+
+let editingHoliday = null; // ISO date of the holiday whose name is being edited, or null
+
+function holidayNameCell(iso, stored) {
+  if (editingHoliday !== iso) {
+    return el(
+      "span",
+      { class: `hol-name${stored.name ? "" : " unnamed"}` },
+      stored.name || "ยังไม่ตั้งชื่อ",
+    );
+  }
+  const input = el("input", { type: "text", maxlength: "40", value: stored.name ?? "", "aria-label": "ชื่อวันหยุด" });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") renameHoliday(iso, input.value.trim());
+    else if (event.key === "Escape") {
+      event.stopPropagation();
+      editingHoliday = null;
+      renderHolidayList();
+    }
+  });
+  queueMicrotask(() => input.focus());
+  return el(
+    "span",
+    { class: "hol-edit" },
+    input,
+    el("button", { type: "button", class: "text-btn accent", onclick: () => renameHoliday(iso, input.value.trim()) }, "เก็บชื่อ"),
+  );
 }
 
 function renderHolidayList() {
@@ -1049,8 +1090,21 @@ function renderHolidayList() {
       el(
         "div",
         { class: "hol-row" },
-        el("span", {}, thaiDate(iso)),
+        holidayNameCell(iso, state.holidays.get(iso)),
+        el("span", { class: "hol-date" }, thaiDate(iso)),
         el("span", { class: "hol-status" }, holidayStatusText(state.holidays.get(iso))),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "text-btn accent",
+            onclick: () => {
+              editingHoliday = iso;
+              renderHolidayList();
+            },
+          },
+          state.holidays.get(iso).name ? "แก้ชื่อ" : "ตั้งชื่อ",
+        ),
         el(
           "button",
           {

@@ -858,20 +858,25 @@ dialog::backdrop {
   overflow-y: auto;
 }
 .hol-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "name status rename remove" "date status rename remove";
   align-items: center;
-  padding: var(--space-sm) 0.7rem;
-  background: var(--ink);
+  column-gap: var(--space-sm);
+  padding: var(--space-sm) 0.8rem;
+  background: var(--wash);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   font-size: 0.9rem;
 }
-.hol-status {
-  flex: 1;
-  margin: 0 var(--space-sm);
-  color: var(--muted);
-  font-size: 0.8rem;
-}
+.hol-name { grid-area: name; font-weight: 700; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hol-name.unnamed { font-weight: 400; color: var(--muted); }
+.hol-edit { grid-area: name; display: flex; align-items: center; gap: var(--space-sm); }
+.hol-edit input { min-height: 36px; padding: 0 8px; }
+.hol-date { grid-area: date; color: var(--muted); font-size: 0.8rem; }
+.hol-status { grid-area: status; color: var(--muted); font-size: 0.8rem; }
+.hol-row .text-btn:nth-of-type(1) { grid-area: rename; }
+.hol-row .text-btn:nth-of-type(2) { grid-area: remove; }
 .muted { color: var(--muted); }
 
 .toast {
