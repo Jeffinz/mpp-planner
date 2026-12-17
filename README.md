@@ -19,7 +19,7 @@ mpp-planner/
 ├── tests/                  unit (node --test), rules (emulator), e2e (Playwright)
 ├── docs/                   mpp-api.md (สรุป API ของ MPP) และ superpowers/ (spec, plan)
 ├── firestore.rules         rules ที่เปิดเฉพาะ uid เจ้าของ
-└── gotchas.md              กับดักและข้อตัดสินใจ อ่านก่อนแก้โค้ด
+└── gotchas.md              ดัชนีกับดัก; รายการจริงอยู่ใน gotchas/<area>.md อ่านก่อนแก้โค้ด
 ```
 
 ## การใช้งาน
