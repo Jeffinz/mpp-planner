@@ -36,8 +36,10 @@ test("a task at 00:30 on 10 Nov is sent as 10/11/2569", async ({ page }) => {
   await stubRelay(page, missionRoutes(calls, () => ({ status: "success", mppId: "mpp-1" })));
   await openTaskModal(page);
   await fillTaskAndMission(page, "งานตอนเที่ยงคืนครึ่ง", { date: "10/11/2569" });
-  await page.locator("#task-time-start").fill("00:30");
-  await page.locator("#task-time-end").fill("01:00");
+  await page.locator("#task-time-start-h").selectOption("00");
+  await page.locator("#task-time-start-m").selectOption("30");
+  await page.locator("#task-time-end-h").selectOption("01");
+  await page.locator("#task-time-end-m").selectOption("00");
   await page.getByRole("button", { name: "บันทึก" }).click();
 
   await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");

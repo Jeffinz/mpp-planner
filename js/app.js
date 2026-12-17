@@ -441,13 +441,25 @@ function readThaiDate(id) {
   return iso;
 }
 
-// Time fields are 24-hour text, so the browser locale cannot turn them into AM/PM.
+// A time field is an hour select and a minute select, so it always shows 24-hour numbers
+// whatever the browser locale. Its value is the stored "HH:MM".
+function fillTimeSelects() {
+  const options = (count) =>
+    Array.from({ length: count }, (_, n) => el("option", { value: calendar.pad(n) }, calendar.pad(n)));
+  for (const id of ["task-time-start", "task-time-end"]) {
+    $(`${id}-h`).replaceChildren(...options(24));
+    $(`${id}-m`).replaceChildren(...options(60));
+  }
+}
+
+function writeTime(id, hhmm) {
+  const [h, m] = hhmm.split(":");
+  $(`${id}-h`).value = h;
+  $(`${id}-m`).value = m;
+}
+
 function readTime(id) {
-  const input = $(id);
-  const hhmm = calendar.parseTimeInput(input.value);
-  input.setCustomValidity(hhmm ? "" : "กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:00");
-  if (!hhmm) input.reportValidity();
-  return hhmm;
+  return `${$(`${id}-h`).value}:${$(`${id}-m`).value}`;
 }
 
 // One popup month picker, shared by every Thai date field. It shows BE years,
@@ -526,8 +538,6 @@ function openDatePicker(input, button) {
 }
 
 function bindThaiDateFields() {
-  for (const id of ["task-time-start", "task-time-end"])
-    $(id).addEventListener("input", () => $(id).setCustomValidity(""));
   for (const button of document.querySelectorAll("[data-pick]")) {
     const input = $(button.dataset.pick);
     input.addEventListener("input", () => input.setCustomValidity(""));
@@ -554,8 +564,8 @@ function bindThaiDateFields() {
 function applySlotTimes() {
   const slot = SLOTS[$("task-slot").value];
   if (!slot) return;
-  $("task-time-start").value = slot.start;
-  $("task-time-end").value = slot.end;
+  writeTime("task-time-start", slot.start);
+  writeTime("task-time-end", slot.end);
 }
 
 function openTaskModal(taskId = null, date = null, slot = "MORNING") {
@@ -573,8 +583,8 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     writeThaiDate("task-date", task.date);
     writeThaiDate("task-end-date", task.endDate);
     $("task-slot").value = task.slot;
-    $("task-time-start").value = task.timeStart;
-    $("task-time-end").value = task.timeEnd;
+    writeTime("task-time-start", task.timeStart);
+    writeTime("task-time-end", task.timeEnd);
     $("task-project").value = task.project;
     $("btn-delete").hidden = false;
   } else {
@@ -596,7 +606,6 @@ async function saveTask(event) {
   const project = $("task-project").value.trim();
   const timeStart = readTime("task-time-start");
   const timeEnd = readTime("task-time-end");
-  if (!timeStart || !timeEnd) return;
 
   if (!project) {
     $("task-project").focus();
@@ -2054,6 +2063,7 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
 // ---------- wiring ----------
 
 function bindEvents() {
+  fillTimeSelects();
   bindThaiDateFields();
   $("btn-prev").addEventListener("click", () => shiftMonth(-1));
   $("btn-next").addEventListener("click", () => shiftMonth(1));
