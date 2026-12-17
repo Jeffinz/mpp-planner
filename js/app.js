@@ -1050,6 +1050,7 @@ async function removeHoliday(iso) {
 
 function openHolidayModal() {
   editingHoliday = null;
+  editingDraft = null;
   $("holiday-name").value = "";
   writeThaiDate("holiday-picker", ymd(state.year, state.month, 1));
   renderHolidayList();
@@ -1087,6 +1088,7 @@ async function addHolidayFromPicker() {
 // The name is the planner's own; MPP is only ever sent HOLIDAY_DETAIL.
 function renameHoliday(iso, name) {
   editingHoliday = null;
+  editingDraft = null;
   return persist(
     () => setDoc(doc(db, "holidays", iso), { name: name || deleteField() }, { merge: true }),
     name ? "บันทึกชื่อวันหยุดแล้ว" : "ลบชื่อวันหยุดแล้ว",
@@ -1094,6 +1096,8 @@ function renameHoliday(iso, name) {
 }
 
 let editingHoliday = null; // ISO date of the holiday whose name is being edited, or null
+// What the owner has typed so far. A sync snapshot redraws the list mid-edit and must not wipe it.
+let editingDraft = null;
 
 function holidayNameCell(iso, stored) {
   if (editingHoliday !== iso) {
@@ -1103,12 +1107,13 @@ function holidayNameCell(iso, stored) {
       stored.name || "ยังไม่ตั้งชื่อ",
     );
   }
-  const input = el("input", { type: "text", maxlength: "40", value: stored.name ?? "", "aria-label": "ชื่อวันหยุด" });
+  const input = el("input", { type: "text", maxlength: "40", value: editingDraft ?? stored.name ?? "", "aria-label": "ชื่อวันหยุด" });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") renameHoliday(iso, input.value.trim());
     else if (event.key === "Escape") {
       event.stopPropagation();
       editingHoliday = null;
+      editingDraft = null;
       renderHolidayList();
     }
   });
@@ -1123,6 +1128,8 @@ function holidayNameCell(iso, stored) {
 
 function renderHolidayList() {
   const box = $("holiday-list");
+  const typing = box.querySelector(".hol-edit input");
+  if (typing) editingDraft = typing.value;
   box.replaceChildren();
   const prefix = monthPrefix();
   const monthHolidays = [...state.holidays.keys()]
@@ -1148,6 +1155,7 @@ function renderHolidayList() {
             class: "text-btn accent",
             onclick: () => {
               editingHoliday = iso;
+              editingDraft = null;
               renderHolidayList();
             },
           },
