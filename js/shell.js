@@ -36,7 +36,7 @@ export function initShell() {
   button.addEventListener("click", () => setRail(!shell.classList.contains("rail")));
   document.addEventListener("keydown", (event) => {
     if (event.key !== "[" || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.closest("input, textarea, select, dialog[open]")) return;
+    if (event.target instanceof Element && event.target.closest("input, textarea, select, dialog[open]")) return;
     setRail(!shell.classList.contains("rail"));
   });
 }

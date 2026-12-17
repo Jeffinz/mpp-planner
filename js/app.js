@@ -7,6 +7,7 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  updateDoc,
   deleteField,
   onSnapshot,
   runTransaction,
@@ -1089,8 +1090,13 @@ async function addHolidayFromPicker() {
 function renameHoliday(iso, name) {
   editingHoliday = null;
   editingDraft = null;
+  // A holiday removed while its name was open must stay gone: merge would recreate it as a bare doc.
+  if (!state.holidays.has(iso)) {
+    renderHolidayList();
+    return toast("วันหยุดนี้ถูกลบไปแล้ว", "error");
+  }
   return persist(
-    () => setDoc(doc(db, "holidays", iso), { name: name || deleteField() }, { merge: true }),
+    () => updateDoc(doc(db, "holidays", iso), { name: name || deleteField() }),
     name ? "บันทึกชื่อวันหยุดแล้ว" : "ลบชื่อวันหยุดแล้ว",
   );
 }
