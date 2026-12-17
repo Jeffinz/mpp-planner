@@ -19,10 +19,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the hero counts full days and days that can still take work", async ({ page }) => {
-  // November 2026 has 20 working days; the 11th is full (morning and afternoon), the 12th is half.
+  // November 2026 has 21 working days; the 11th is full (morning and afternoon), the 12th is half.
   await expect(page.locator(".hero-n").first()).toContainText("1");
   await expect(page.locator(".hero-n").first()).toContainText("วันเต็มแล้ว");
-  await expect(page.locator(".hero-free b")).toHaveText("19");
+  await expect(page.locator(".hero-free b")).toHaveText("20");
   await expect(page.locator(".hero-seg.full")).toHaveCount(1);
   await expect(page.locator(".hero-seg.half")).toHaveCount(1);
 });
