@@ -436,3 +436,11 @@ export async function runSyncNow(page) {
   await page.locator("#sync-import").click();
   await expect(page.locator("#sync-import")).toBeEnabled();
 }
+
+// Opens the day panel for `day` of the shown month (if it is not open yet) and presses its
+// rest-day button: a weekday becomes a holiday, a holiday is cancelled, a weekend flips.
+export async function toggleRestDay(page, day) {
+  const cell = page.locator(".cell").filter({ has: page.locator(".daynum", { hasText: new RegExp(`^${day}$`) }) });
+  if (!(await cell.evaluate((node) => node.classList.contains("selected")))) await cell.locator(".daynum").click();
+  await page.locator("#day-toggle-rest").click();
+}

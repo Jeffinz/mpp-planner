@@ -12,6 +12,7 @@ import {
   signInAsOwner,
   stubRelay,
   taskDocs,
+  toggleRestDay,
 } from "./helpers.js";
 
 function badgeOf(page, title) {
@@ -58,7 +59,7 @@ test("import adds MPP holidays and binds the planner's own", async ({ page }) =>
   });
   await stubRelay(page, routes);
   // The planner's own holiday: MPP's add answers without an id, so it stays unbound until the import.
-  await page.locator(".cell").filter({ has: page.locator(".daynum", { hasText: /^11$/ }) }).locator(".daynum").click();
+  await toggleRestDay(page, 11);
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^11$/ }) })).toHaveCount(1);
 
   await openSyncPanel(page);
@@ -119,7 +120,7 @@ test("an imported task on a holiday is written and marked", async ({ page }) => 
   const { routes } = importRoutes();
   await stubRelay(page, routes);
   // 5 November is a Thursday; make it a holiday before the import.
-  await page.locator(".cell").filter({ has: page.locator(".daynum", { hasText: /^5$/ }) }).locator(".daynum").click();
+  await toggleRestDay(page, 5);
   await expect(page.locator(".cell.rest").filter({ has: page.locator(".daynum", { hasText: /^5$/ }) })).toHaveCount(1);
 
   await openSyncPanel(page);

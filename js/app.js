@@ -192,6 +192,7 @@ function render() {
   renderCourseBands();
   renderHero();
   renderGrid();
+  renderDayPanel();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
   if ($("settings-modal").open) renderSyncLast();
@@ -249,7 +250,7 @@ function dayCell(iso, today) {
       { class: "cell-head" },
       el(
         "button",
-        { type: "button", class: "daynum", title: dayToggleLabel(iso), onclick: () => toggleRest(iso) },
+        { type: "button", class: "daynum", title: "ดูรายละเอียดของวัน", onclick: () => selectDay(iso) },
         String(Number(iso.slice(8))),
       ),
       iso === today ? el("span", { class: "today-mark" }, "วันนี้") : null,
@@ -338,8 +339,83 @@ function renderHero() {
 }
 
 function selectDay(iso) {
-  state.selected = state.selected === iso ? null : iso;
+  state.selected = iso && state.selected !== iso ? iso : null;
   renderGrid();
+  renderDayPanel();
+}
+
+const PANEL_SLOTS = [
+  ["MORNING", "ช่วงเช้า"],
+  ["AFTERNOON", "ช่วงบ่าย"],
+  ["FULL_DAY", "ทั้งวัน"],
+];
+
+// The right-hand panel for the selected day: its tasks by slot, an add button per half, and the
+// rest-day toggle. Hidden (and the column collapsed) while no day is selected.
+function renderDayPanel() {
+  const panel = $("day-panel");
+  const iso = state.selected;
+  const shown = Boolean(iso) && iso.startsWith(monthPrefix());
+  if (!shown) state.selected = null;
+  $("shell").classList.toggle("has-panel", shown);
+  panel.hidden = !shown;
+  if (!shown) return;
+
+  const items = tasksOn(iso);
+  const holiday = state.holidays.get(iso);
+  const rest = isRest(iso);
+  const sections = PANEL_SLOTS.map(([slot, label]) => {
+    const tasks = items.filter((t) => t.slot === slot);
+    if (slot === "FULL_DAY" && tasks.length === 0) return null;
+    const blocked = slot === "FULL_DAY" ? true : addBlockReason(iso, slot);
+    return el(
+      "section",
+      { class: "panel-slot" },
+      el("h3", {}, label),
+      ...tasks.map(panelCard),
+      !rest && !blocked
+        ? el(
+            "button",
+            { type: "button", class: "panel-add", onclick: () => openTaskModal(null, iso, slot) },
+            `+ เพิ่มงาน${label}`,
+          )
+        : null,
+    );
+  });
+
+  panel.replaceChildren(
+    ...[
+    el(
+      "div",
+      { class: "panel-head" },
+      el("h2", {}, thaiDate(iso)),
+      el("button", { type: "button", class: "icon", id: "day-close", "aria-label": "ปิดรายละเอียดของวัน", onclick: () => selectDay(null) }, "✕"),
+    ),
+    holiday
+      ? el("p", { class: "panel-banner" }, holiday.name ? `วันหยุด · ${holiday.name}` : "วันหยุด")
+      : rest
+        ? el("p", { class: "panel-banner" }, "วันหยุดสุดสัปดาห์")
+        : null,
+    ...sections,
+    el("button", { type: "button", class: "ghost wide", id: "day-toggle-rest", onclick: () => toggleRest(iso) }, dayToggleLabel(iso)),
+    ].filter(Boolean),
+  );
+}
+
+function panelCard(task) {
+  const marker = mppNodeClass(task);
+  return el(
+    "button",
+    {
+      type: "button",
+      class: `panel-card${marker ? ` ${marker}` : ""}${task.mpp ? "" : " unsent"}`,
+      style: `--type: ${typeColor(task)}`,
+      onclick: () => openTaskModal(task.id),
+    },
+    el("span", { class: "time" }, thaiTimeRange(task)),
+    el("span", { class: "proj" }, el("i", { class: "dot", "aria-hidden": "true" }), el("span", {}, task.project)),
+    mppMarkerNode(task),
+  );
 }
 
 function dayToggleLabel(iso) {
@@ -2133,6 +2209,9 @@ async function sendTaskEditToMpp(taskId, snapshot, files = []) {
 // ---------- wiring ----------
 
 function bindEvents() {
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.selected && !document.querySelector("dialog[open]")) selectDay(null);
+  });
   fillTimeSelects();
   bindThaiDateFields();
   $("btn-prev").addEventListener("click", () => shiftMonth(-1));
