@@ -84,3 +84,14 @@ test("the type filter dims other tasks instead of hiding them; the unsent filter
   await expect(sentBadge).toHaveClass(/dim/);
   await expect(threeBadge).not.toHaveClass(/dim/);
 });
+
+test("keyboard focus stays on the day number after the day is selected and closed", async ({ page }) => {
+  const number = dayCell(page, 11).locator(".daynum");
+  await number.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#day-panel")).toBeVisible();
+  await expect(number).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#day-panel")).toBeHidden();
+  await expect(number).toBeFocused();
+});

@@ -342,10 +342,14 @@ function renderHero() {
   );
 }
 
+// The grid is rebuilt on every change, so the day number the user activated is gone afterwards:
+// put keyboard focus back on that day's number, whether the panel opened or closed.
 function selectDay(iso) {
+  const target = iso ?? state.selected;
   state.selected = iso && state.selected !== iso ? iso : null;
   renderGrid();
   renderDayPanel();
+  if (target) document.querySelector(`.cell[data-iso="${target}"] .daynum`)?.focus();
 }
 
 const PANEL_SLOTS = [
