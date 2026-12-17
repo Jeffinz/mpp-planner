@@ -92,6 +92,16 @@ export function parseThaiDate(text) {
   return ymd(y, m - 1, d);
 }
 
+// Reads a 24-hour time a user types, "HH:MM" or "HH.MM", and returns the stored "HH:MM",
+// or null if it is not a real time of day.
+export function parseTimeInput(text) {
+  const match = /^(\d{1,2})[:.](\d{2})$/.exec(text.trim());
+  if (!match) return null;
+  const [h, m] = [Number(match[1]), Number(match[2])];
+  if (h > 23 || m > 59) return null;
+  return `${pad(h)}:${pad(m)}`;
+}
+
 export function isWeekend(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();

@@ -441,6 +441,15 @@ function readThaiDate(id) {
   return iso;
 }
 
+// Time fields are 24-hour text, so the browser locale cannot turn them into AM/PM.
+function readTime(id) {
+  const input = $(id);
+  const hhmm = calendar.parseTimeInput(input.value);
+  input.setCustomValidity(hhmm ? "" : "กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:00");
+  if (!hhmm) input.reportValidity();
+  return hhmm;
+}
+
 // One popup month picker, shared by every Thai date field. It shows BE years,
 // which the browser's own date picker cannot.
 const WEEKDAYS_SHORT = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
@@ -517,6 +526,8 @@ function openDatePicker(input, button) {
 }
 
 function bindThaiDateFields() {
+  for (const id of ["task-time-start", "task-time-end"])
+    $(id).addEventListener("input", () => $(id).setCustomValidity(""));
   for (const button of document.querySelectorAll("[data-pick]")) {
     const input = $(button.dataset.pick);
     input.addEventListener("input", () => input.setCustomValidity(""));
@@ -583,8 +594,9 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
 async function saveTask(event) {
   event.preventDefault();
   const project = $("task-project").value.trim();
-  const timeStart = $("task-time-start").value;
-  const timeEnd = $("task-time-end").value;
+  const timeStart = readTime("task-time-start");
+  const timeEnd = readTime("task-time-end");
+  if (!timeStart || !timeEnd) return;
 
   if (!project) {
     $("task-project").focus();
