@@ -96,6 +96,7 @@ const state = {
   tasks: [],
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
+  selected: null, // ISO date picked in the calendar, or null
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
@@ -183,11 +184,13 @@ function render() {
   const loading = !COLLECTIONS.every((name) => state.loaded.has(name));
   $("loading").hidden = !loading;
   document.querySelector(".calendar").hidden = loading;
+  $("month-hero").hidden = loading;
   $("list").hidden = loading;
   $("course-bands").hidden = loading;
   setFestive(state.month);
   if (loading) return;
   renderCourseBands();
+  renderHero();
   renderGrid();
   renderList();
   if ($("holiday-modal").open) renderHolidayList();
@@ -213,63 +216,130 @@ function courseBand(task) {
   );
 }
 
+// Weeks are separate rounded sheets of seven cells; the last week is padded to seven.
 function renderGrid() {
   const grid = $("grid");
   grid.replaceChildren();
+  const today = bangkokToday();
+  const isos = calendar.monthCells(state.year, state.month);
+  while (isos.length % 7 !== 0) isos.push(null);
 
-  for (const iso of calendar.monthCells(state.year, state.month)) {
-    if (!iso) {
-      grid.append(el("div", { class: "cell pad" }));
-      continue;
-    }
-    const d = Number(iso.slice(8));
-    const rest = isRest(iso);
-    const items = tasksOn(iso);
-    const bySlot = (slot) => items.filter((t) => t.slot === slot);
-    const full = bySlot("FULL_DAY");
-    const morning = bySlot("MORNING");
-    const afternoon = bySlot("AFTERNOON");
-    const dayHasFullDay = full.length > 0;
-
+  for (let start = 0; start < isos.length; start += 7) {
     grid.append(
-      el(
-        "div",
-        { class: rest ? "cell rest" : "cell" },
-        el(
-          "button",
-          {
-            type: "button",
-            class: "daynum",
-            title: dayToggleLabel(iso),
-            onclick: () => toggleRest(iso),
-          },
-          String(d),
-        ),
-        rest && items.length === 0
-          ? el("span", { class: "rest-note" }, "วันหยุดพักผ่อน")
-          : null,
-        el(
-          "div",
-          { class: "items" },
-          ...full.map(badge),
-          ...slotBlock(
-            iso,
-            "MORNING",
-            morning,
-            rest || dayHasFullDay,
-            "+ เช้าว่าง",
-          ),
-          ...slotBlock(
-            iso,
-            "AFTERNOON",
-            afternoon,
-            rest || dayHasFullDay,
-            "+ บ่ายว่าง",
-          ),
-        ),
-      ),
+      el("div", { class: "week" }, ...isos.slice(start, start + 7).map((iso) => dayCell(iso, today))),
     );
   }
+}
+
+function dayCell(iso, today) {
+  if (!iso) return el("div", { class: "cell pad" });
+  const rest = isRest(iso);
+  const items = tasksOn(iso);
+  const holiday = state.holidays.get(iso);
+  const classes = ["cell"];
+  if (rest) classes.push("rest");
+  if (holiday) classes.push("holiday");
+  if (iso === today) classes.push("today");
+  if (iso === state.selected) classes.push("selected");
+  const cell = el(
+    "div",
+    { class: classes.join(" "), "data-iso": iso },
+    el(
+      "div",
+      { class: "cell-head" },
+      el(
+        "button",
+        { type: "button", class: "daynum", title: dayToggleLabel(iso), onclick: () => toggleRest(iso) },
+        String(Number(iso.slice(8))),
+      ),
+      iso === today ? el("span", { class: "today-mark" }, "วันนี้") : null,
+      rest ? null : loadGauge(iso),
+    ),
+    holiday ? el("span", { class: "holiday-pill", title: holiday.name ?? "วันหยุด" }, holiday.name || "วันหยุด") : null,
+    el("div", { class: "items" }, ...items.map(badge)),
+  );
+  cell.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+    selectDay(iso);
+  });
+  return cell;
+}
+
+// The day's two halves as two squares, filled when a task holds that half; "เต็ม" when both are.
+function loadGauge(iso) {
+  const load = calendar.dayLoad(state.tasks, iso);
+  if (!load.morning && !load.afternoon) return null;
+  return el(
+    "span",
+    { class: "gauge", title: load.full ? "เต็มวัน" : load.morning ? "มีงานช่วงเช้า" : "มีงานช่วงบ่าย" },
+    el("i", { class: load.morning ? "on" : "" }),
+    el("i", { class: load.afternoon ? "on" : "" }),
+    load.full ? el("em", {}, "เต็ม") : null,
+  );
+}
+
+// Month summary: how many working days are full, how many can still take work, one cell per day.
+function renderHero() {
+  const load = calendar.monthLoad(state, state.year, state.month);
+  const prefix = monthPrefix();
+  const monthTasks = state.tasks.filter((t) => t.date.startsWith(prefix) && !calendar.isCourseBand(t));
+  const sent = monthTasks.filter((t) => t.mpp && effectiveMpp(t.mpp).status === "sent").length;
+  const today = bangkokToday();
+  $("month-hero").replaceChildren(
+    el(
+      "div",
+      { class: "hero-counts" },
+      el("div", { class: "hero-n" }, el("b", {}, String(load.full)), el("span", {}, "วันเต็มแล้ว")),
+      el(
+        "div",
+        { class: "hero-n hero-free" },
+        el("b", {}, String(load.free + load.half)),
+        el("span", {}, "วันที่ยังรับงานได้"),
+        el("small", {}, `ว่างทั้งวัน ${load.free} · ว่างครึ่งวัน ${load.half}`),
+      ),
+    ),
+    el(
+      "div",
+      { class: "hero-bars" },
+      el(
+        "div",
+        { class: "hero-bar", role: "list", "aria-label": "ภาระงานรายวัน" },
+        ...load.days.map(({ iso, load: day }) => {
+          const kind = day.full ? "full" : day.morning || day.afternoon ? "half" : "free";
+          const label = { full: "เต็ม", half: "ว่างครึ่งวัน", free: "ว่าง" }[kind];
+          return el(
+            "div",
+            { class: "hero-day", role: "listitem" },
+            el("button", {
+              type: "button",
+              class: `hero-seg ${kind}${iso === today ? " today" : ""}`,
+              title: `${thaiDate(iso)} · ${label}`,
+              "aria-label": `${thaiDate(iso)} ${label}`,
+              onclick: () => selectDay(iso),
+            }),
+            el("span", {}, String(Number(iso.slice(8)))),
+          );
+        }),
+      ),
+      el(
+        "p",
+        { class: "hero-legend" },
+        el("span", { class: "key full" }, "เต็มวัน"),
+        el("span", { class: "key half" }, "มีงานครึ่งวัน"),
+        el("span", { class: "key free" }, "ว่าง"),
+        el(
+          "span",
+          { class: "hero-foot" },
+          `วันทำการ ${load.days.length} วัน (ไม่นับเสาร์–อาทิตย์และวันหยุด) · งาน ${monthTasks.length} · ส่งแล้ว ${sent}`,
+        ),
+      ),
+    ),
+  );
+}
+
+function selectDay(iso) {
+  state.selected = state.selected === iso ? null : iso;
+  renderGrid();
 }
 
 function dayToggleLabel(iso) {
@@ -285,6 +355,13 @@ function conflictReason(task) {
   return task.endDate ? null : addBlockReason(task.date, task.slot, task.id);
 }
 
+function typeColor(task) {
+  const type = task.mpp?.kind === DEVELOPMENT ? 0 : Number(task.mpp?.type);
+  return type >= 1 && type <= 6 ? `var(--t${type})` : "var(--t0)";
+}
+
+// A task row in the calendar: start time over the name, a dot in the mission type's colour
+// (hollow while MPP has not heard of the task) and the MPP status marker.
 function badge(task) {
   const slot = SLOTS[task.slot] ?? SLOTS.MORNING;
   const marker = mppNodeClass(task);
@@ -293,31 +370,14 @@ function badge(task) {
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${conflict ? " conflict" : ""}`,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${task.mpp ? "" : " unsent"}${conflict ? " conflict" : ""}`,
+      style: `--type: ${typeColor(task)}`,
       title: conflict ?? task.project,
       onclick: () => openTaskModal(task.id),
     },
-    el("span", { class: "time" }, thaiTimeRange(task)),
-    el("span", { class: "proj" }, task.project),
+    el("span", { class: "time" }, task.timeStart.replace(":", ".")),
+    el("span", { class: "proj" }, el("i", { class: "dot", "aria-hidden": "true" }), el("span", {}, task.project)),
     mppMarkerNode(task),
-  );
-}
-
-// Each slot keeps a fixed position in the cell: tasks of that slot, or a placeholder when empty.
-function slotBlock(iso, slot, items, hidePlaceholder, placeholderText) {
-  if (items.length > 0) return items.map(badge);
-  return hidePlaceholder ? [] : [slotAdd(iso, slot, placeholderText)];
-}
-
-function slotAdd(iso, slot, text) {
-  return el(
-    "button",
-    {
-      type: "button",
-      class: "slot-add",
-      onclick: () => openTaskModal(null, iso, slot),
-    },
-    text,
   );
 }
 

@@ -155,3 +155,25 @@ export function yearOptions(currentYear, shownYear) {
 export function isFestiveMonth(month) {
   return month === 11 || month === 0;
 }
+
+// Which halves of a day hold a task. A full-day task fills both; a day with a morning task and an
+// afternoon task is full too. Multi-day courses take no slot and are left out (see tasksOn).
+export function dayLoad(tasks, iso) {
+  const items = tasksOn(tasks, iso);
+  const morning = items.some((t) => t.slot === "MORNING" || t.slot === "FULL_DAY");
+  const afternoon = items.some((t) => t.slot === "AFTERNOON" || t.slot === "FULL_DAY");
+  return { morning, afternoon, full: morning && afternoon };
+}
+
+// The month's working days (not weekend or holiday rest) with their load, and how many are full,
+// half-busy or free. `calendar` is {tasks, holidays, workdays}.
+export function monthLoad(calendar, year, month) {
+  const days = [];
+  for (const iso of monthCells(year, month)) {
+    if (!iso || isRest(iso, calendar)) continue;
+    days.push({ iso, load: dayLoad(calendar.tasks, iso) });
+  }
+  const full = days.filter((d) => d.load.full).length;
+  const half = days.filter((d) => !d.load.full && (d.load.morning || d.load.afternoon)).length;
+  return { days, full, half, free: days.length - full - half };
+}
