@@ -1,64 +1,63 @@
-# Handoff: auto sync live; waiting on the light run, January weekends and a lease check after the reload fix
+# Handoff: planner redesign merged and pushed; waiting on the owner's live checks
 
-Written: 2026-12-17 17:37 (Bangkok) · Working directory: D:\mpp-planner (branch `main`, in step with `origin/main` at `8f57f25` before this file)
+Written: 2026-12-17 (after the redesign push) · Working directory: D:\mpp-planner (branch `main`, in step with `origin/main` at `e616286`)
 
 ## Goal
-The planner page keeps Firestore equal to MPP for the current fiscal year while it is open, adds this month's Saturdays and Sundays to MPP as holidays named "วันหยุด", and the old planner data was wiped once. Done = the 30-minute light run and the January weekend adds have been seen working live (neither seen yet).
+The planner keeps Firestore equal to MPP for the current fiscal year while the page is open, adds weekends as MPP holidays named "วันหยุด", and (new this session) has a redesigned page the owner approved. Done = the owner has seen the light run, the January weekend adds and the lease message working live, and is happy with the new page in daily use.
 
 ## Where things stand
-Auto sync is built, merged and live (plan `docs/superpowers/plans/2026-12-14-auto-sync.md`). Since the last handoff (2026-12-14) the owner asked for four things, all merged and pushed to `main`: split of `gotchas.md`, 24-hour time fields in the task form, a fix for the "มีอีกหน้าซิงก์อยู่" message on a single tab, and cleanup of leftover branches and folders. Not started: the open items under "Waiting on the user".
+The redesign is merged to `main` (`e616286`), pushed, and GitHub Pages built it (`gh run list` showed `success` for run 50082822274). The owner looked at it locally and said "merge เลย". Auto sync (from the 2026-12-14 handoff) is unchanged and still waiting on its live checks. Not started: impeccable detector pass, a look at widths 768-900 px, and the small review nits below.
 
 ## Verified facts
-- `git log --oneline -8` ends (newest first) with `8f57f25` merge of `fix/reload-lease`, `79f7e4a` merge of `feat/time-selects`, `eb888b9` merge of `feat/time-text-input`, `f92c0b0` merge of `chore/split-gotchas`. All pushed: `git push origin main` printed `79f7e4a..8f57f25`.
-- Before each merge `sh scripts/check` printed "== all checks passed ==". Last run (the lease fix): unit 479, rules 10, e2e 111, lint clean. It was not re-run on `main` after the merge (code identical to the branch).
-- Gotchas split: `gotchas.md` is now a 841-byte index; entries (36, unchanged text) live in `gotchas/dev-and-deploy.md`, `data-and-sync.md`, `mpp-api.md`, `mpp-courses.md`, `mpp-forms.md` (largest 17.6 KB). `README.md` line about gotchas updated.
-- Task form times: `index.html` has `#task-time-start` and `#task-time-end` as `<span class="time-select">` each holding two selects `…-h` (00–23) and `…-m` (00–59); `js/app.js` `fillTimeSelects`, `writeTime`, `readTime` read and write the stored "HH:MM". The native `<input type="time">` (AM/PM by browser locale) is gone. A first attempt, a typed 24-hour text field, was merged first and replaced the same day because it lost the native dropdown. Mobile screenshot at 375 px looked right (hour/minute pairs side by side, no overflow); desktop and the opened dropdown list were not looked at.
-- Lease bug reproduced by `tests/e2e/sync-panel.spec.js` test "reloading the page mid-run takes back the lease the old page left": red without the fix, green with it. Cause: `TAB_ID` in `js/app.js` was a new `crypto.randomUUID()` per page load, so a lease left by the previous load of the same tab (held up to `LEASE_MS` = 5 min) refused the new load, and the next try was 30 min later. Fix: `TAB_ID` is kept in `sessionStorage` key `syncTabId`.
-- Deleted this session: remote branch `origin/feat/mpp-import` (was fully merged), folder `D:\mpp-planner-round2` (empty), untracked `.taste-skill\` and `shots\`. `git status --short` was empty after.
-- E2E needed `npx playwright install chromium` once on this machine (Chromium headless shell 1248 was missing; 118 MiB). Worktrees get `node_modules` through a junction: `cmd //c "mklink /J node_modules D:\\mpp-planner\\node_modules"`; remove it with `cmd //c "rmdir <worktree>\\node_modules"` before `git worktree remove`, or the removal leaves the folder behind (Git Bash `rmdir` fails with "Not a directory" on the junction).
-- Facts from the 2026-12-14 handoff still hold: MPP pull showed 48 holidays Aug–Dec 2569, none in Jan 2570; first full run "พบ 70 · อัปเดต 70 · สร้าง 0 · ลบ 0"; production rules were deployed by hand (`npx firebase deploy --only firestore:rules --project mpp-planner`); `sync/state` fields `leaseBy`, `leaseUntil`, `lastRunAt`, `lastMode`, `lastOk`, `lastSummary`, `wipedAt`.
-- `node --test "tests/unit/**/*.test.js"` (directory form fails). `npm ci` fails: `npm install` then `git checkout package-lock.json`.
+- `git log --oneline -3` on `main`: `e616286` merge of `feat/planner-redesign`, `db4254b` panel floats below 1280 px, `cc7f0e2` DESIGN.md. `git push origin main` printed `8f57f25..e616286`.
+- `sh scripts/check` on the branch before merge printed "== all checks passed ==": lint clean, unit 488, e2e 120 (about 10.6 min). After the merge I ran only `npx eslint .` (clean) and the unit tests (488 pass).
+- New files: `js/shell.js` (sidebar rail in `localStorage` key `sidebarRail`, `[` key, festive backdrop switch), `DESIGN.md`, `tests/e2e/planner-shell.spec.js`, `docs/superpowers/plans/2026-12-17-planner-redesign.md` (has a "Deviations" list), `docs/design/planner-redesign-mockup.html` (throwaway approved mockup, reference only).
+- New pure functions in `js/domain/calendar.js` with unit tests in `tests/unit/calendar.test.js`: `isFestiveMonth`, `dayLoad`, `monthLoad`, `addDays`, `taskType`, `isSentToMpp`, `matchesFilter`, `filterCounts`.
+- Rest-day toggle moved from the day number (`.daynum` now selects the day) to the day panel button `#day-toggle-rest`; e2e helper `toggleRestDay(page, day)` in `tests/e2e/helpers.js` does it. Holiday docs may carry an optional `name` (planner only; MPP still gets "วันหยุด"); `firestore.rules` accepts any field.
+- Below 1280 px the day panel floats over the calendar; from 1280 px it is a third column. Screenshot at 1024 px was readable. Below 768 px the old `#list` rows replace the calendar and panel (not redesigned).
+- Facts from the 2026-12-17 17:37 handoff still hold: lease fix (`TAB_ID` in `sessionStorage` `syncTabId`), 24-hour time selects, gotchas split into `gotchas/*.md`, production rules deployed by hand, `node --test "tests/unit/**/*.test.js"` (directory form fails), `npm ci` fails (use `npm install` then `git checkout package-lock.json`), MPP had 48 holidays Aug-Dec 2569 and none in Jan 2570, first full run "พบ 70 · อัปเดต 70 · สร้าง 0 · ลบ 0".
 
 ## Guesses, not yet proven
-- The owner's "มีอีกหน้าซิงก์อยู่" on one tab came from a reload while a run held the lease. Why: that is the only single-tab path found, and the test reproduces it. Not proven: the owner did not say whether they had reloaded. Test: after Pages deploys `8f57f25`, reload the app twice within a minute; the bar must not show the message. If it still shows on a fresh tab opened within 5 min of closing one mid-run, that case is not fixed (a closed tab cannot release its lease); the next fix would retry the run when `leaseUntil` passes instead of waiting 30 min.
-- A late renewal `takeLease()` (fire-and-forget in `onProgress`) could commit after `releaseLease` and leave a lease for 5 min. Not seen, no test. Test: a run whose last progress call starts a renewal just before release.
-- `holiday_add` accepts BE `dd/mm/yyyy` and `holiday_del` answers sensibly for an unknown id. Test: the first real weekend add in January 2570; read "เพิ่มวันหยุด" in the sync summary and the MPP holiday list.
-- The light run works live every 30 minutes (only e2e with a fake clock proved it). Test: keep the page open; "ซิงก์ล่าสุด" should move about 30 minutes with mode light.
-- More than 500 writes in one run is untested live; the `fromCache` guard and lease renewal wiring have no test (the emulator cannot force a cache snapshot).
+- Flaky e2e `sync-panel.spec.js` "a second page skips while the lease is held": failed once in a full check, passed 3 reruns. Guess: the test writes the lease after `page.reload()`, so the page starts its own run first. Test: seed the lease before the reload; run the spec 5 times.
+- The "มีอีกหน้าซิงก์อยู่" message after a reload is gone (lease fix `8f57f25`). Not confirmed by the owner. Test: reload twice within a minute.
+- The light run works live every 30 minutes (only a fake-clock e2e proved it). Test: "ซิงก์ล่าสุด" moves about 30 min with mode light.
+- `holiday_add` accepts BE `dd/mm/yyyy` and `holiday_del` answers sensibly for an unknown id. Test: the first real weekend add in January 2570.
+- The live deployed page looks like the local one. I checked only the Pages workflow status, not the page.
 
 ## Ruled out and wrong turns
 - Worker cron with a service account: dropped; do not build it.
-- A `<datalist>` of times every 15 minutes: I proposed it and the owner rejected it as arbitrary; they wanted number selects. Typed 24-hour text was also rejected in effect (it removed the dropdown the native field had). When a change removes a control the user had, say so before asking which option.
-- An e2e that checks `#sync-bar` text with `toHaveText(/^กำลังซิงก์/)` passes before the lease decision (the bar says "กำลังซิงก์" first), so it proved nothing. The test now polls the relay list-call count instead.
-- A `maxlength` on a text input cuts a filled value ("9:00 AM" became "9:00"); relevant only if a typed time field returns.
-- A December 2569 course belongs to FY2570 = `yr_bg` 2027; check any cleanup against that year.
-- Do not edit files while `sh scripts/check` runs (10–11 min); read its log for "all checks passed". CRLF files (`gotchas*`, `HANDOFF.md`): use the Edit tool or a newline-aware script.
-- Declined review finding "delete on partial list": `listAll` throws on a short count, an empty list throws, MPP wins by the owner's decision, and a backup button exists.
+- Two earlier designs were rejected: `feat/light-theme` (css only) and the "ระวางแผนที่" build in `D:\mpp-planner-light` (uncommitted). Do not merge or reuse them.
+- The owner has no design vocabulary and reacts to mockups; asking "which style?" in words failed repeatedly. Show side-by-side previews.
+- Friendly copy was rejected ("ถ้อยคำเป็นมิตรไม่จำเป็น"); keep texts plain.
+- Holiday names in early mockups were invented; the data had none. The owner chose a planner-only optional name.
+- A rename with `setDoc(..., {merge:true})` can recreate a deleted holiday; it uses `updateDoc` now.
+- Do not edit files while `sh scripts/check` runs. A new worktree needs the `node_modules` junction (see `gotchas/dev-and-deploy.md`).
 
 ## Next step
-1. Ask the owner for the light-run report: the "ซิงก์ล่าสุด" line about 30 minutes after the last run (should say mode light, not "ซิงก์ล้มเหลว"), and whether the "มีอีกหน้าซิงก์อยู่" message is gone after the deploy of `8f57f25`. Record both in a new `journal/2026-12-17.md`.
-2. In January 2570 check that the app added every Saturday and Sunday of January to MPP exactly once ("เพิ่มวันหยุด", MPP list shows "วันหยุด" rows, no duplicates) and none were added in December. If the date format or delete behaves differently, fix `js/domain/mpp.js` / the relay client and update `docs/mpp-api.md`.
-3. Then close the open items below.
+1. Ask the owner for the three live reports: the light run ("ซิงก์ล่าสุด" about 30 min after the last run, mode light), the lease message after a reload, and January 2570 weekends added once each. Record them in `journal/2026-12-17.md` (already written for the redesign; append).
+2. Ask whether the live page looks right on the owner's screen sizes; if they use 768-900 px, look at it and fix.
+3. Then, if wanted: the review nits (dim the mobile `#list` by filter and make the sidebar counts and hero count use the same task set; date chips fire an `input` event) and the impeccable detector pass.
 
 ## Waiting on the user
-- Report of the first light run, of January weekends, and of the lease message after the deploy.
-- Click-through of plan 6 live acceptance 10–11 and plan 5 holiday acceptance (title `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
-- Not fixed, from the final review (deferred minors): a release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date (owner accepted); sign-out mid-run does not cancel the run; the holiday plan has no stale-edit guard (tasks have one).
-- Not fixed, plan 6 nits: `js/app.js` skips `addBlockReason` for a multi-day course; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`; two same-titled courses starting the same day leave `mppId` unset.
-- Not done by me: a screenshot of the new time selects on desktop width and with a dropdown open.
+- The three live reports above.
+- Whether to delete the rejected worktree `D:\mpp-planner-light` and branch `feat/light-theme` (I did not delete them).
+- Whether to add `.superpowers/` to `.gitignore` or delete it (untracked; holds throwaway mockups and a visual-companion server state).
+- Plan 6 and plan 5 live acceptance click-throughs (test course title `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
+- Deferred review minors from earlier: release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date; sign-out mid-run does not cancel it; the holiday plan has no stale-edit guard; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`.
 
 ## Files and places
-- `D:\mpp-planner\docs\superpowers\specs\2026-12-14-auto-sync-design.md` — design; `D:\mpp-planner\docs\superpowers\plans\2026-12-14-auto-sync.md` — plan.
-- `D:\mpp-planner\js\app.js` — sync wiring (`TAB_ID`, `takeLease`, `runSync`, `startAutoSync`), time selects (`fillTimeSelects`, `writeTime`, `readTime`); `D:\mpp-planner\js\domain\` — `sync-lease.js` (`claimLease`, `LEASE_MS` 5 min, `SYNC_INTERVAL_MS` 30 min) and the other sync modules; `D:\mpp-planner\firestore.rules`.
-- `D:\mpp-planner\scripts\check` (10–11 min, run in background), `scripts\test-e2e <spec>`, `scripts\test-rules`, `scripts\mpp-sync.mjs` (read-only MPP pull; needs `MPP_USER`/`MPP_PASS` in the environment, never print them).
-- `D:\mpp-planner\tests\e2e\sync-panel.spec.js` (lease tests), `tests\e2e\time-input.spec.js`, `tests\e2e\bangkok-time.spec.js` (time selects).
-- `D:\mpp-planner\gotchas.md` (index) and `D:\mpp-planner\gotchas\*.md`; `D:\mpp-planner\journal\2026-12-14.md` (latest journal); `D:\mpp-planner\docs\mpp-api.md`.
-- Production app: https://jeffinz.github.io/mpp-planner/ ; Worker (untouched): https://mpp-relay.k-khemkhao.workers.dev ; Firebase project `mpp-planner`.
-- The scratchpad mobile screenshot is temporary and not needed.
+- `D:\mpp-planner\DESIGN.md` — the look, tokens, layout, rules to keep (e2e ids and classes).
+- `D:\mpp-planner\css\style.css` — all styles; tokens in `:root`. `D:\mpp-planner\index.html` — shell, dialogs. `D:\mpp-planner\js\app.js` — render functions (`renderGrid`, `renderHero`, `renderDayPanel`, `renderSideFilters`, task progress, holiday list). `D:\mpp-planner\js\shell.js` — rail and festive switch.
+- `D:\mpp-planner\docs\superpowers\plans\2026-12-17-planner-redesign.md` — plan and deviations. `D:\mpp-planner\docs\design\planner-redesign-mockup.html` — reference mockup.
+- `D:\mpp-planner\scripts\check` (about 11 min, run in background), `scripts\test-e2e <spec>`, `scripts\test-rules`.
+- `D:\mpp-planner\tests\e2e\planner-shell.spec.js` (new), `tests\e2e\mpp-holidays.spec.js` (holiday names), `tests\e2e\sync-panel.spec.js` (lease).
+- `D:\mpp-planner\gotchas.md` (index) and `gotchas\*.md`; `D:\mpp-planner\journal\2026-12-17.md`.
+- Production app: https://jeffinz.github.io/mpp-planner/ ; Worker: https://mpp-relay.k-khemkhao.workers.dev ; Firebase project `mpp-planner`.
+- Leftovers on this machine: folder `D:\mpp-planner-ui` (worktree already removed from git; the folder could not be deleted, "Device or resource busy"; safe to delete once nothing holds it); background tasks `b9o821mnu` (http-server port 4185 serving the old rejected worktree) and `bdqmy82ao` (visual-companion server, port 58375) are still running.
 
 ## Changes made
-- Committed and pushed to `main` this session: gotchas split (`68302fa`, merge `f92c0b0`), time fields (`4d152ae` then `f307639`, merges `eb888b9`, `79f7e4a`), lease fix (`0712191`, merge `8f57f25`). Production: none (no rules or Worker change; the page redeploys from `main` through GitHub Pages).
-- Deleted: `origin/feat/mpp-import`, `D:\mpp-planner-round2`, `.taste-skill\`, `shots\` (all with the owner's OK). Local branches and worktrees from this session are gone.
-- Uncommitted: this `HANDOFF.md` rewrite (committed next, not pushed). No gotchas entry or journal file was written this session; the lease cause and the worktree junction note above are candidates for `gotchas/data-and-sync.md` and `gotchas/dev-and-deploy.md`.
+- Committed and pushed to `main`: the whole redesign (12 commits, merge `e616286`).
+- Uncommitted: this `HANDOFF.md`, `journal/2026-12-17.md`, two new entries in `gotchas/dev-and-deploy.md` and `gotchas/data-and-sync.md`. Untracked: `.superpowers/`.
+- Deleted: branch `feat/planner-redesign` and its worktree registration. Not deleted: `D:\mpp-planner-light`, `feat/light-theme`.
 
 Start the next session with: `Read D:\mpp-planner\HANDOFF.md and continue from "Next step".`
