@@ -37,9 +37,9 @@ Mitr for headings and numbers (month, day numbers, counts); Sarabun for everythi
 Three columns: sidebar, stage (calendar card), day panel.
 
 - Sidebar is 272px, or a 76px icon rail. Toggle with the button or the `[` key; the choice is kept in `localStorage` (`sidebarRail`). It holds the add button, the type and unsent filters, and the four navigation tiles. It never shows a scrollbar.
-- The day panel is 348px and exists only while a day is selected. Close with the ✕ button, Esc, or by selecting the same day again. While it is open the calendar drops the "วันนี้" and "เต็ม" labels and tightens padding.
+- The day panel is 348px and exists only while a day is selected. Close with the ✕ button, Esc, or by selecting the same day again. From 1280px up it is its own column and the calendar drops the "วันนี้" and "เต็ม" labels and tightens padding. Below 1280px it floats over the right edge instead, so the calendar keeps its width.
 - Inside the card, top to bottom: month and year selects with previous and next buttons; the month hero; course bands; weekday row; the weeks.
-- Below 768px the calendar and day panel are replaced by the plain `#list` rows. Widths between 768 and 1180px are not yet checked.
+- Below 768px the calendar and day panel are replaced by the plain `#list` rows. Checked at 1024px; widths between 768 and 900px are not checked.
 
 ## Components
 
