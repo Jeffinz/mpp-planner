@@ -13,6 +13,10 @@ import {
   isFestiveMonth,
   dayLoad,
   addDays,
+  taskType,
+  isSentToMpp,
+  matchesFilter,
+  filterCounts,
   monthLoad,
   mergeTask,
   restBlockReason,
@@ -311,4 +315,42 @@ test("addDays: moves an ISO date across month and year ends", () => {
   assert.equal(addDays("2026-12-17", 1), "2026-12-18");
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+});
+
+const typed = (id, date, mpp) => ({ id, date, slot: "MORNING", timeStart: "08:30", timeEnd: "12:00", project: id, mpp });
+
+test("taskType: mission type 1-6, 0 for a self-development course, null when the task has none", () => {
+  assert.equal(taskType(typed("a", "2026-12-01", { type: 3 })), 3);
+  assert.equal(taskType(typed("b", "2026-12-01", { kind: "development" })), 0);
+  assert.equal(taskType(typed("c", "2026-12-01", undefined)), null);
+});
+
+test("isSentToMpp: only status sent counts", () => {
+  assert.equal(isSentToMpp(typed("a", "2026-12-01", { type: 1, status: "sent" })), true);
+  assert.equal(isSentToMpp(typed("b", "2026-12-01", { type: 1, status: "error" })), false);
+  assert.equal(isSentToMpp(typed("c", "2026-12-01", undefined)), false);
+});
+
+test("matchesFilter: type and unsent combine; no filter matches all", () => {
+  const sent2 = typed("a", "2026-12-01", { type: 2, status: "sent" });
+  const open2 = typed("b", "2026-12-01", { type: 2, status: "error" });
+  assert.equal(matchesFilter(sent2, {}), true);
+  assert.equal(matchesFilter(sent2, { type: 2 }), true);
+  assert.equal(matchesFilter(sent2, { type: 3 }), false);
+  assert.equal(matchesFilter(sent2, { unsent: true }), false);
+  assert.equal(matchesFilter(open2, { type: 2, unsent: true }), true);
+});
+
+test("filterCounts: tasks of one month by type, plus the unsent total", () => {
+  const tasks = [
+    typed("a", "2026-12-01", { type: 2, status: "sent" }),
+    typed("b", "2026-12-02", { type: 2, status: "error" }),
+    typed("c", "2026-12-03", { kind: "development", status: "sent" }),
+    typed("d", "2027-01-01", { type: 2, status: "sent" }),
+  ];
+  const counts = filterCounts(tasks, "2026-12");
+  assert.equal(counts.byType.get(2), 2);
+  assert.equal(counts.byType.get(0), 1);
+  assert.equal(counts.byType.get(1), undefined);
+  assert.equal(counts.unsent, 1);
 });

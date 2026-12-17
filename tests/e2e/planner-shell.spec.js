@@ -67,3 +67,20 @@ test("the festive backdrop shows only in December and January", async ({ page })
   await page.locator("#select-month").selectOption("1");
   await expect(page.locator(".stage")).not.toHaveClass(/fest/);
 });
+
+test("the type filter dims other tasks instead of hiding them; the unsent filter dims sent ones", async ({ page }) => {
+  await seedDoc("tasks/t4", { ...task("t4", "2026-11-13", "MORNING", "ส่งแล้ว", "08:30", "12:00"), mpp: { type: 2, status: "sent" } });
+  await seedDoc("tasks/t5", { ...task("t5", "2026-11-13", "AFTERNOON", "งานประเภทสาม", "13:00", "16:30"), mpp: { type: 3, status: "error" } });
+  await page.reload();
+  const sentBadge = page.locator(".calendar .badge", { hasText: "ส่งแล้ว" });
+  const threeBadge = page.locator(".calendar .badge", { hasText: "งานประเภทสาม" });
+  await expect(sentBadge).not.toHaveClass(/dim/);
+  await page.locator(".filter-row", { hasText: "ประสานความร่วมมือ" }).click();
+  await expect(threeBadge).not.toHaveClass(/dim/);
+  await expect(sentBadge).toHaveClass(/dim/);
+  await expect(page.locator(".calendar .badge")).toHaveCount(5);
+  await page.locator(".filter-row", { hasText: "ประสานความร่วมมือ" }).click();
+  await page.locator(".unsent-row").click();
+  await expect(sentBadge).toHaveClass(/dim/);
+  await expect(threeBadge).not.toHaveClass(/dim/);
+});

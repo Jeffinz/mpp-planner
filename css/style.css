@@ -157,6 +157,34 @@ textarea { line-height: 1.45; resize: vertical; }
     linear-gradient(var(--navy), var(--navy)) center / 2.5px 16px no-repeat;
 }
 
+.side-filters { display: flex; flex-direction: column; gap: 4px; }
+.side-h { margin: 0 4px 6px; font: 600 0.85rem "Sarabun", sans-serif; color: #b9cdf7; }
+.filter-row {
+  --type: #fff;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 2ch;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.07);
+  color: #fff;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.filter-row:hover { background: rgb(255 255 255 / 0.16); }
+.filter-row[aria-pressed="true"] { background: #fff; color: var(--navy); font-weight: 700; }
+.filter-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-row b { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.filter-row .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--type); box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.9); }
+.filter-row[aria-pressed="true"] .dot { box-shadow: 0 0 0 1.5px var(--navy); }
+.filter-row .dot.hollow { background: transparent; }
+.unsent-row { margin-top: 6px; }
+.badge.dim, .panel-card.dim, .course-band.dim { opacity: 0.28; }
+.shell.rail .side-filters { display: none; }
+
 .side-nav {
   display: grid;
   grid-template-columns: 1fr 1fr;

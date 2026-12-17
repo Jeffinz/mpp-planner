@@ -184,3 +184,31 @@ export function addDays(iso, days) {
   const moved = new Date(Date.UTC(y, m - 1, d + days));
   return ymd(moved.getUTCFullYear(), moved.getUTCMonth(), moved.getUTCDate());
 }
+
+// A task's mission type: 1-6 as MPP numbers them, 0 for a self-development course, null if unknown.
+export function taskType(task) {
+  if (task.mpp?.kind === "development") return 0;
+  const type = Number(task.mpp?.type);
+  return type >= 1 && type <= 6 ? type : null;
+}
+
+export const isSentToMpp = (task) => task.mpp?.status === "sent";
+
+// Whether a task shows at full strength under the sidebar filter {type, unsent}; unset means no limit.
+export function matchesFilter(task, { type = null, unsent = false } = {}) {
+  if (type !== null && taskType(task) !== type) return false;
+  return !unsent || !isSentToMpp(task);
+}
+
+// Counts for the sidebar filters: the month's tasks per mission type, and how many are not at MPP.
+export function filterCounts(tasks, monthPrefix) {
+  const byType = new Map();
+  let unsent = 0;
+  for (const task of tasks) {
+    if (!task.date.startsWith(monthPrefix)) continue;
+    const type = taskType(task);
+    if (type !== null) byType.set(type, (byType.get(type) ?? 0) + 1);
+    if (!isSentToMpp(task)) unsent += 1;
+  }
+  return { byType, unsent };
+}

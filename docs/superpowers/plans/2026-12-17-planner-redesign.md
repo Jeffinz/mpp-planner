@@ -1,6 +1,6 @@
 # Planner redesign (calendar shell, forms, festive theme)
 
-Status: phase 0 done (branch + plan). Compactions on this plan: 0.
+Status: phases 1-7 built and committed; phase 8 (full check, code review, DESIGN.md) next. Compactions on this plan: 1.
 Branch/worktree: `feat/planner-redesign` at `D:\mpp-planner-ui` (from `main` a6b7af6). The old `feat/light-theme`
 worktree (`D:\mpp-planner-light`) holds a rejected design; do not merge it.
 
@@ -58,3 +58,10 @@ options are mock only.
 7. Type filter + unsent filter, keyboard navigation, festive months logic.
 8. Fix e2e, run `sh scripts/check`, one `/code-review` pass, impeccable detector once, write DESIGN.md.
 Do not merge or push without owner approval.
+
+## Deviations from the plan (decided while building)
+- Mobile (<768px) keeps the old `#list` rows; the day panel is desktop only (owner works on a computer).
+- Task form keeps the `#task-mpp-type` select instead of type cards, so the e2e selectors stay valid.
+- Day panel cards open the task on click; no pencil/bin icons (delete stays in the task form).
+- Progress meter counts required MPP fields the form can read; stakeholder tables are not counted.
+- Holiday `name` is a planner-only optional field; `firestore.rules` allows it and the MPP import keeps it (`...doc`).

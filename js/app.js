@@ -97,6 +97,8 @@ const state = {
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
   selected: null, // ISO date picked in the calendar, or null
+  filterType: null, // mission type (0-6) the sidebar dims the rest to, or null
+  onlyUnsent: false, // dim tasks MPP already holds
   loaded: new Set(), // collections whose first snapshot (or error) has arrived
 };
 const COLLECTIONS = ["tasks", "holidays", "workdays"];
@@ -190,6 +192,7 @@ function render() {
   setFestive(state.month);
   if (loading) return;
   renderCourseBands();
+  renderSideFilters();
   renderHero();
   renderGrid();
   renderDayPanel();
@@ -210,7 +213,7 @@ function courseBand(task) {
     "button",
     {
       type: "button",
-      class: `course-band${marker ? ` ${marker}` : ""}`,
+      class: `course-band${marker ? ` ${marker}` : ""}${dims(task) ? " dim" : ""}`,
       onclick: () => openTaskModal(task.id),
     },
     parts.filter(Boolean).join(" · "),
@@ -408,7 +411,7 @@ function panelCard(task) {
     "button",
     {
       type: "button",
-      class: `panel-card${marker ? ` ${marker}` : ""}${task.mpp ? "" : " unsent"}`,
+      class: `panel-card${marker ? ` ${marker}` : ""}${calendar.isSentToMpp(task) ? "" : " unsent"}${dims(task) ? " dim" : ""}`,
       style: `--type: ${typeColor(task)}`,
       onclick: () => openTaskModal(task.id),
     },
@@ -431,9 +434,54 @@ function conflictReason(task) {
   return task.endDate ? null : addBlockReason(task.date, task.slot, task.id);
 }
 
+const dims = (task) => !calendar.matchesFilter(task, { type: state.filterType, unsent: state.onlyUnsent });
+
+// Sidebar: dim the calendar to one mission type, or to tasks MPP has not received.
+function renderSideFilters() {
+  const counts = calendar.filterCounts(state.tasks, monthPrefix());
+  const types = [...Object.entries(MPP_TYPES).map(([n, label]) => [Number(n), label]), [0, "การพัฒนาตนเอง"]];
+  const pick = (type) => {
+    state.filterType = state.filterType === type ? null : type;
+    render();
+  };
+  $("side-filters").replaceChildren(
+    el("h2", { class: "side-h" }, "กรองตามประเภท"),
+    ...types.map(([type, label]) =>
+      el(
+        "button",
+        {
+          type: "button",
+          class: "filter-row",
+          style: `--type: ${type === 0 ? "var(--t0)" : `var(--t${type})`}`,
+          "aria-pressed": String(state.filterType === type),
+          onclick: () => pick(type),
+        },
+        el("i", { class: "dot", "aria-hidden": "true" }),
+        el("span", { class: "nm" }, label),
+        el("b", {}, String(counts.byType.get(type) ?? 0)),
+      ),
+    ),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "filter-row unsent-row",
+        "aria-pressed": String(state.onlyUnsent),
+        onclick: () => {
+          state.onlyUnsent = !state.onlyUnsent;
+          render();
+        },
+      },
+      el("i", { class: "dot hollow", "aria-hidden": "true" }),
+      el("span", { class: "nm" }, "ยังไม่ส่ง MPP"),
+      el("b", {}, String(counts.unsent)),
+    ),
+  );
+}
+
 function typeColor(task) {
-  const type = task.mpp?.kind === DEVELOPMENT ? 0 : Number(task.mpp?.type);
-  return type >= 1 && type <= 6 ? `var(--t${type})` : "var(--t0)";
+  const type = calendar.taskType(task);
+  return type ? `var(--t${type})` : "var(--t0)";
 }
 
 // A task row in the calendar: start time over the name, a dot in the mission type's colour
@@ -446,7 +494,7 @@ function badge(task) {
     "button",
     {
       type: "button",
-      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${task.mpp ? "" : " unsent"}${conflict ? " conflict" : ""}`,
+      class: `badge ${slot.cls}${marker ? ` ${marker}` : ""}${calendar.isSentToMpp(task) ? "" : " unsent"}${conflict ? " conflict" : ""}${dims(task) ? " dim" : ""}`,
       style: `--type: ${typeColor(task)}`,
       title: conflict ?? task.project,
       onclick: () => openTaskModal(task.id),
