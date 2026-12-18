@@ -121,3 +121,21 @@ test("a course template opens the course form with no end date", async ({ page }
   await expect(page.locator("#task-end-date")).toHaveValue("");
   await expect(field(page, "agncy")).toHaveValue("หน่วยงานทดสอบ");
 });
+
+test("a template whose end time is not after its start time is not saved", async ({ page }) => {
+  await openTaskModal(page);
+  await page.locator("#task-project").fill("เวลาผิด");
+  await page.locator("#task-time-start-h").selectOption("12");
+  await page.locator("#task-time-end-h").selectOption("09");
+  await page.locator("#btn-save-template").click();
+  await expect(page.locator("#toast")).toContainText("เวลาจบต้องอยู่หลังเวลาเริ่ม");
+  expect(await listDocs("templates")).toHaveLength(0);
+});
+
+test("a template document with no name is left out of the picker and the others still load", async ({ page }) => {
+  await seedDoc("templates/bad", { project: "ไม่มีชื่อ", slot: "MORNING", timeStart: "08:30", timeEnd: "12:00", mpp: { type: 4, values: {} } });
+  await seedDoc("templates/t1", TYPE4);
+  await page.reload();
+  await openTaskModal(page);
+  await expect(page.locator("#task-template option")).toHaveText(["ไม่ใช้แม่แบบ", TYPE4.name]);
+});

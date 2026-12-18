@@ -798,6 +798,13 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
 
 // ---------- task templates ----------
 
+// Toasts and answers false when the task ends at or before it starts.
+function endsAfterStart(timeStart, timeEnd) {
+  if (timeEnd > timeStart) return true;
+  toast("เวลาจบต้องอยู่หลังเวลาเริ่ม", "error");
+  return false;
+}
+
 function renderTemplateOptions() {
   const select = $("task-template");
   const chosen = select.value;
@@ -826,12 +833,15 @@ async function saveTemplate() {
     $("task-project").focus();
     return;
   }
+  const timeStart = readTime("task-time-start");
+  const timeEnd = readTime("task-time-end");
+  if (!endsAfterStart(timeStart, timeEnd)) return;
   const picked = pickedType();
   const template = buildTemplate({
     project,
     slot: $("task-slot").value,
-    timeStart: readTime("task-time-start"),
-    timeEnd: readTime("task-time-end"),
+    timeStart,
+    timeEnd,
     ...(picked === DEVELOPMENT ? { kind: DEVELOPMENT } : { type: picked }),
     values: readMppValues(),
   });
@@ -867,10 +877,7 @@ async function saveTask(event) {
     $("task-project").focus();
     return;
   }
-  if (timeEnd <= timeStart) {
-    toast("เวลาจบต้องอยู่หลังเวลาเริ่ม", "error");
-    return;
-  }
+  if (!endsAfterStart(timeStart, timeEnd)) return;
 
   const id = $("task-id").value || doc(collection(db, "tasks")).id;
   $("task-id").value = id; // the MPP status update finds this task by the same id
@@ -2545,10 +2552,14 @@ function startRealtimeSync() {
     (snapshot) => {
       state.templates = snapshot.docs
         .map((d) => ({ ...d.data(), id: d.id }))
+        .filter((t) => typeof t.name === "string") // a doc without a name cannot be listed or sorted
         .sort((a, b) => a.name.localeCompare(b.name, "th"));
       renderTemplateOptions();
     },
-    (err) => console.error(err),
+    (err) => {
+      console.error(err);
+      toast("โหลดแม่แบบไม่สำเร็จ", "error");
+    },
   ));
   stops.push(onSnapshot(
     syncStateRef(),
