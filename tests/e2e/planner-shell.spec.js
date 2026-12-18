@@ -58,6 +58,16 @@ test("the sidebar collapses to a rail with [ and remembers it after a reload", a
   await expect(page.locator("#shell")).not.toHaveClass(/rail/);
 });
 
+test("below 900 px the sidebar starts as a rail until the owner expands it", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.reload();
+  await expect(page.locator("#shell")).toHaveClass(/rail/);
+  await page.locator("#side-toggle").click();
+  await expect(page.locator("#shell")).not.toHaveClass(/rail/);
+  await page.reload();
+  await expect(page.locator("#shell")).not.toHaveClass(/rail/);
+});
+
 test("the festive backdrop shows only in December and January", async ({ page }) => {
   await expect(page.locator(".stage")).not.toHaveClass(/fest/);
   await page.locator("#select-month").selectOption("11");
