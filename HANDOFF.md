@@ -40,8 +40,6 @@ The redesign is merged to `main` (`e616286`), pushed, and GitHub Pages built it 
 
 ## Waiting on the user
 - The three live reports above.
-- Whether to delete the rejected worktree `D:\mpp-planner-light` and branch `feat/light-theme` (I did not delete them).
-- Whether to add `.superpowers/` to `.gitignore` or delete it (untracked; holds throwaway mockups and a visual-companion server state).
 - Plan 6 and plan 5 live acceptance click-throughs (test course title `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
 - Deferred review minors from earlier: release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date; sign-out mid-run does not cancel it; the holiday plan has no stale-edit guard; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`.
 
@@ -53,11 +51,10 @@ The redesign is merged to `main` (`e616286`), pushed, and GitHub Pages built it 
 - `D:\mpp-planner\tests\e2e\planner-shell.spec.js` (new), `tests\e2e\mpp-holidays.spec.js` (holiday names), `tests\e2e\sync-panel.spec.js` (lease).
 - `D:\mpp-planner\gotchas.md` (index) and `gotchas\*.md`; `D:\mpp-planner\journal\2026-12-17.md`.
 - Production app: https://jeffinz.github.io/mpp-planner/ ; Worker: https://mpp-relay.k-khemkhao.workers.dev ; Firebase project `mpp-planner`.
-- Leftovers on this machine: folder `D:\mpp-planner-ui` (worktree already removed from git; the folder could not be deleted, "Device or resource busy"; safe to delete once nothing holds it); background tasks `b9o821mnu` (http-server port 4185 serving the old rejected worktree) and `bdqmy82ao` (visual-companion server, port 58375) are still running.
+- Cleanup done 2026-12-18: `D:\mpp-planner-light`, `D:\mpp-planner-ui`, branch `feat/light-theme` are gone; ports 4185 and 58375 are free; `.superpowers/` is in `.gitignore` (`63ff282`).
 
 ## Changes made
 - Committed and pushed to `main`: the whole redesign (12 commits, merge `e616286`).
-- Uncommitted: this `HANDOFF.md`, `journal/2026-12-17.md`, two new entries in `gotchas/dev-and-deploy.md` and `gotchas/data-and-sync.md`. Untracked: `.superpowers/`.
-- Deleted: branch `feat/planner-redesign` and its worktree registration. Not deleted: `D:\mpp-planner-light`, `feat/light-theme`.
+- Deleted: branch `feat/planner-redesign` and its worktree registration, plus the rejected `D:\mpp-planner-light` and `feat/light-theme`.
 
 Start the next session with: `Read D:\mpp-planner\HANDOFF.md and continue from "Next step".`
