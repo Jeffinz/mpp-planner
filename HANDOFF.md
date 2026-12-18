@@ -1,60 +1,64 @@
-# Handoff: planner redesign merged and pushed; waiting on the owner's live checks
+# Handoff: planner redesign, narrow-screen rail and task templates are live; waiting on the owner's live checks
 
-Written: 2026-12-17 (after the redesign push) · Working directory: D:\mpp-planner (branch `main`, in step with `origin/main` at `e616286`)
+Written: 2026-12-18 17:35 · Working directory: D:\mpp-planner (branch `main`, in step with `origin/main` at `86e7382` before this file's commit)
 
 ## Goal
-The planner keeps Firestore equal to MPP for the current fiscal year while the page is open, adds weekends as MPP holidays named "วันหยุด", and (new this session) has a redesigned page the owner approved. Done = the owner has seen the light run, the January weekend adds and the lease message working live, and is happy with the new page in daily use.
+The planner keeps Firestore equal to MPP for the current fiscal year while the page is open, adds weekends as MPP holidays named "วันหยุด", has a redesigned page the owner approved, and (new this session) lets the owner save a task's MPP form as a template and start new tasks from it. Done = the owner has seen the light run, the January weekend adds and the lease message working live, and has used a template on the real page.
 
 ## Where things stand
-The redesign is merged to `main` (`e616286`), pushed, and GitHub Pages built it (`gh run list` showed `success` for run 50082822274). The owner looked at it locally and said "merge เลย". Auto sync (from the 2026-12-14 handoff) is unchanged and still waiting on its live checks. Not started: impeccable detector pass, a look at widths 768-900 px, and the small review nits below.
+Everything is merged to `main` and pushed. The `templates` Firestore rule is deployed to production (`firebase deploy --only firestore:rules --project mpp-planner` printed "Deploy complete!"). Not started: impeccable detector pass, the two deferred template minors, the review nits listed below. Nobody has used templates on the live page yet.
 
 ## Verified facts
-- `git log --oneline -3` on `main`: `e616286` merge of `feat/planner-redesign`, `db4254b` panel floats below 1280 px, `cc7f0e2` DESIGN.md. `git push origin main` printed `8f57f25..e616286`.
-- `sh scripts/check` on the branch before merge printed "== all checks passed ==": lint clean, unit 488, e2e 120 (about 10.6 min). After the merge I ran only `npx eslint .` (clean) and the unit tests (488 pass).
-- New files: `js/shell.js` (sidebar rail in `localStorage` key `sidebarRail`, `[` key, festive backdrop switch), `DESIGN.md`, `tests/e2e/planner-shell.spec.js`, `docs/superpowers/plans/2026-12-17-planner-redesign.md` (has a "Deviations" list), `docs/design/planner-redesign-mockup.html` (throwaway approved mockup, reference only).
-- New pure functions in `js/domain/calendar.js` with unit tests in `tests/unit/calendar.test.js`: `isFestiveMonth`, `dayLoad`, `monthLoad`, `addDays`, `taskType`, `isSentToMpp`, `matchesFilter`, `filterCounts`.
-- Rest-day toggle moved from the day number (`.daynum` now selects the day) to the day panel button `#day-toggle-rest`; e2e helper `toggleRestDay(page, day)` in `tests/e2e/helpers.js` does it. Holiday docs may carry an optional `name` (planner only; MPP still gets "วันหยุด"); `firestore.rules` accepts any field.
-- Below 1280 px the day panel floats over the calendar; from 1280 px it is a third column. Screenshot at 1024 px was readable. Below 768 px the old `#list` rows replace the calendar and panel (not redesigned).
-- Facts from the 2026-12-17 17:37 handoff still hold: lease fix (`TAB_ID` in `sessionStorage` `syncTabId`), 24-hour time selects, gotchas split into `gotchas/*.md`, production rules deployed by hand, `node --test "tests/unit/**/*.test.js"` (directory form fails), `npm ci` fails (use `npm install` then `git checkout package-lock.json`), MPP had 48 holidays Aug-Dec 2569 and none in Jan 2570, first full run "พบ 70 · อัปเดต 70 · สร้าง 0 · ลบ 0".
+- `git log --oneline -3` on `main`: `86e7382` merge of `feat/task-templates`, `2192b2f` review fixes, `6dfd856` button rename. `git push origin main` printed `5559c38..86e7382`.
+- Last full `sh scripts/check` (on the branch, before merge) printed unit 493 pass, rules 11 pass, e2e 130 passed and 1 failed. The failure was `mpp-edit-delete.spec.js:287` timing out in `beforeEach` at `waitForEvent("popup")` (helpers.js:61, the sign-in popup); the spec passed on rerun. The check before that printed "== all checks passed ==" (129 e2e).
+- Narrow screens: below 900 px the sidebar starts as a rail unless the owner chose (`js/shell.js`, `NARROW`; `localStorage` key `sidebarRail` is written only by the owner's click or `[`). At 768 px the calendar went from about 496 to 692 px wide. Commit `1f34b4f`.
+- Templates: Firestore collection `templates` (`{name, project, slot, timeStart, timeEnd, mpp: {type | kind, values}}`); pure code in `js/domain/templates.js` (`buildTemplate`, `seedFromTemplate`, `templateName`); UI in `js/app.js` section "task templates" (`#task-template`, `#btn-template-delete`, `#btn-save-template`, `setupMppSection(task, seed)`); e2e in `tests/e2e/task-templates.spec.js` (10 tests). A template keeps no date, end date, `mppId`, status or files.
+- `templates` is deliberately not in `COLLECTIONS` in `js/app.js` (that list gates the first render and auto sync). Written in `gotchas/data-and-sync.md`.
+- The button text is "เก็บเป็นแม่แบบ", not "บันทึก…": 51 e2e call sites click `getByRole("button", { name: "บันทึก" })`, a substring match, and a second button containing "บันทึก" made 66 tests fail.
+- Latest `gh run list` entry: "pages build and deployment" `success`, 2026-12-18T10:21:13Z, branch `main`. I did not match it to the `86e7382` sha, and I did not open the live page.
+- Earlier facts still hold: lease fix (`TAB_ID` in `sessionStorage` `syncTabId`), `node --test "tests/unit/**/*.test.js"` (directory form fails), `npm ci` fails (use `npm install` then `git checkout package-lock.json`), production rules are deployed by hand, `.superpowers/` is in `.gitignore`.
 
 ## Guesses, not yet proven
-- Flaky e2e `sync-panel.spec.js` "a second page skips while the lease is held": failed once in a full check, passed 3 reruns. Guess: the test writes the lease after `page.reload()`, so the page starts its own run first. Test: seed the lease before the reload; run the spec 5 times.
-- The "มีอีกหน้าซิงก์อยู่" message after a reload is gone (lease fix `8f57f25`). Not confirmed by the owner. Test: reload twice within a minute.
+- Flaky sign-in in e2e (`signInOnly` popup never opens): now seen in `sync-panel.spec.js` (lease test), `mpp-edit-delete.spec.js` (twice, different tests) and once more in `task-templates.spec.js` (a 26 s `toBeVisible`, not reproduced in 3 repeats). Each passed on rerun. `helpers.js` already notes the cause is unproven. Test: capture a network trace of a failing sign-in.
+- Low memory can kill `scripts/check`: free RAM was 1.4 GB of 15.9 GB during this session and the harness killed one run. A killed run leaves a Firestore emulator (java, port 4180) behind; I stopped the stray one (PID 18256). Test: before a check, `netstat -ano | grep -E ":(4180|4183|4184) "` should print nothing.
 - The light run works live every 30 minutes (only a fake-clock e2e proved it). Test: "ซิงก์ล่าสุด" moves about 30 min with mode light.
+- The "มีอีกหน้าซิงก์อยู่" message after a reload is gone (lease fix `8f57f25`). Not confirmed by the owner. Test: reload twice within a minute.
 - `holiday_add` accepts BE `dd/mm/yyyy` and `holiday_del` answers sensibly for an unknown id. Test: the first real weekend add in January 2570.
-- The live deployed page looks like the local one. I checked only the Pages workflow status, not the page.
+- `loadReferenceField` leaves a field empty when the saved district or sub-district is not in the relay list: the e2e "a saved sub-district the relay no longer lists" passes against a stub, but I did not read the function and never tried it against real MPP.
 
 ## Ruled out and wrong turns
 - Worker cron with a service account: dropped; do not build it.
-- Two earlier designs were rejected: `feat/light-theme` (css only) and the "ระวางแผนที่" build in `D:\mpp-planner-light` (uncommitted). Do not merge or reuse them.
+- Rejected designs `feat/light-theme` and `D:\mpp-planner-light` are deleted; do not rebuild them.
 - The owner has no design vocabulary and reacts to mockups; asking "which style?" in words failed repeatedly. Show side-by-side previews.
 - Friendly copy was rejected ("ถ้อยคำเป็นมิตรไม่จำเป็น"); keep texts plain.
-- Holiday names in early mockups were invented; the data had none. The owner chose a planner-only optional name.
-- A rename with `setDoc(..., {merge:true})` can recreate a deleted holiday; it uses `updateDoc` now.
-- Do not edit files while `sh scripts/check` runs. A new worktree needs the `node_modules` junction (see `gotchas/dev-and-deploy.md`).
+- Do not edit files or switch branches while `sh scripts/check` runs (it takes 11-15 min; run it in the background and wait for the notification). A new worktree needs the `node_modules` junction (see `gotchas/dev-and-deploy.md`).
+- I built the template e2e tests after the code, so RED was never watched for those eight (a ledgered ruling). The two later tests (end time, unnamed doc) were RED first.
+- The final template review was read by me alone, plus one `/code-review medium` run that found only nits. No independent fresh-context reviewer saw the whole branch beyond that.
 
 ## Next step
-1. Ask the owner for the three live reports: the light run ("ซิงก์ล่าสุด" about 30 min after the last run, mode light), the lease message after a reload, and January 2570 weekends added once each. Record them in `journal/2026-12-17.md` (already written for the redesign; append).
-2. Ask whether the live page looks right on the owner's screen sizes; if they use 768-900 px, look at it and fix.
-3. Then, if wanted: the review nits (dim the mobile `#list` by filter and make the sidebar counts and hero count use the same task set; date chips fire an `input` event) and the impeccable detector pass.
+1. Ask the owner to try templates on https://jeffinz.github.io/mpp-planner/ : save one from a filled task, start a new task from it, delete it. If saving shows a failure toast, the production rules did not take; re-run the deploy and read the output.
+2. Ask the owner for the three earlier live reports: the light run ("ซิงก์ล่าสุด" about 30 min after the last run, mode light), the lease message after a reload, and January 2570 weekends added once each. Record them in `journal/2026-12-18.md` (exists; append).
+3. Ask whether the page looks right at 768-900 px now that the sidebar starts as a rail. The day panel still floats over more than half the calendar at 768 px; left as is.
+4. Then, if wanted: the deferred template minors, the review nits, the flaky sign-in, and the impeccable detector pass (all below).
 
 ## Waiting on the user
-- The three live reports above.
+- The template try-out and the three live reports above.
 - Plan 6 and plan 5 live acceptance click-throughs (test course title `ทดสอบหลักสูตร planner — ลบได้`; delete each right after).
-- Deferred review minors from earlier: release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date; sign-out mid-run does not cancel it; the holiday plan has no stale-edit guard; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`.
+- Whether to fix the deferred template minors: saving twice makes two templates with the same label (no rename or overwrite); picking a template replaces everything already typed in the form, files included, without asking.
+- Deferred review minors from earlier: release-lease failure shows a successful run as failed; a light run misses edits that change neither title nor date; sign-out mid-run does not cancel it; the holiday plan has no stale-edit guard; `mppTypeOf` gives NaN for an `mpp` with neither `kind` nor `type`; the mobile `#list` is not dimmed by the filter; sidebar counts and the hero count use different task sets; date chips fire no `input` event.
 
 ## Files and places
-- `D:\mpp-planner\DESIGN.md` — the look, tokens, layout, rules to keep (e2e ids and classes).
-- `D:\mpp-planner\css\style.css` — all styles; tokens in `:root`. `D:\mpp-planner\index.html` — shell, dialogs. `D:\mpp-planner\js\app.js` — render functions (`renderGrid`, `renderHero`, `renderDayPanel`, `renderSideFilters`, task progress, holiday list). `D:\mpp-planner\js\shell.js` — rail and festive switch.
-- `D:\mpp-planner\docs\superpowers\plans\2026-12-17-planner-redesign.md` — plan and deviations. `D:\mpp-planner\docs\design\planner-redesign-mockup.html` — reference mockup.
-- `D:\mpp-planner\scripts\check` (about 11 min, run in background), `scripts\test-e2e <spec>`, `scripts\test-rules`.
-- `D:\mpp-planner\tests\e2e\planner-shell.spec.js` (new), `tests\e2e\mpp-holidays.spec.js` (holiday names), `tests\e2e\sync-panel.spec.js` (lease).
-- `D:\mpp-planner\gotchas.md` (index) and `gotchas\*.md`; `D:\mpp-planner\journal\2026-12-17.md`.
+- `D:\mpp-planner\js\domain\templates.js` — template build and seed functions. `D:\mpp-planner\js\app.js` — template UI (search "task templates"), `setupMppSection`, `openTaskModal`, the `templates` snapshot in the listener block. `D:\mpp-planner\js\shell.js` — rail, now with the `NARROW` default.
+- `D:\mpp-planner\tests\e2e\task-templates.spec.js`, `D:\mpp-planner\tests\unit\templates.test.js`, `D:\mpp-planner\tests\rules\firestore-rules.test.js`, `D:\mpp-planner\tests\e2e\planner-shell.spec.js` (new narrow-screen test).
+- `D:\mpp-planner\docs\superpowers\plans\2026-12-18-task-templates.md` — the plan. `D:\mpp-planner\DESIGN.md` — look and ids. `D:\mpp-planner\gotchas.md` and `gotchas\*.md`; `D:\mpp-planner\journal\2026-12-18.md`.
+- `D:\mpp-planner\scripts\check` (11-15 min, background), `scripts\test-e2e <spec>`, `scripts\test-rules`.
 - Production app: https://jeffinz.github.io/mpp-planner/ ; Worker: https://mpp-relay.k-khemkhao.workers.dev ; Firebase project `mpp-planner`.
-- Cleanup done 2026-12-18: `D:\mpp-planner-light`, `D:\mpp-planner-ui`, branch `feat/light-theme` are gone; ports 4185 and 58375 are free; `.superpowers/` is in `.gitignore` (`63ff282`).
+- Screenshots from the 768-900 px look are in the scratchpad (`C:\Users\PC\AppData\Local\Temp\claude\s\417709375896\scratchpad\`) and may disappear; they are not needed.
 
 ## Changes made
-- Committed and pushed to `main`: the whole redesign (12 commits, merge `e616286`).
-- Deleted: branch `feat/planner-redesign` and its worktree registration, plus the rejected `D:\mpp-planner-light` and `feat/light-theme`.
+- Committed and pushed to `main`: `.gitignore` entry, handoff cleanup, `fix: sidebar starts as a rail below 900 px`, the templates feature (4 commits plus merge `86e7382`), the templates docs.
+- Production: `firestore.rules` released to `mpp-planner` with `"templates"` added to the allowed collections.
+- Deleted: branches `fix/narrow-screen-rail` and `feat/task-templates` (merged), the plan's `.superpowers/sdd` workspace.
+- Committed but not pushed: this `HANDOFF.md` and the last `journal/2026-12-18.md` line.
 
 Start the next session with: `Read D:\mpp-planner\HANDOFF.md and continue from "Next step".`
