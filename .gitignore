@@ -6,3 +6,4 @@ firestore-debug.log
 firebase-debug.log
 test-results/
 playwright-report/
+.superpowers/
