@@ -3,12 +3,16 @@
 import { isFestiveMonth } from "./domain/calendar.js";
 
 const RAIL_KEY = "sidebarRail";
+// Below this width the full sidebar leaves the calendar too narrow to read task titles.
+const NARROW = "(max-width: 899px)";
 
+// The saved choice, or null when the owner never chose.
 function readRail() {
   try {
-    return localStorage.getItem(RAIL_KEY) === "1";
+    const saved = localStorage.getItem(RAIL_KEY);
+    return saved === null ? null : saved === "1";
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -25,13 +29,17 @@ export function initShell() {
   const shell = document.getElementById("shell");
   const button = document.getElementById("side-toggle");
 
-  const setRail = (on) => {
+  const showRail = (on) => {
     shell.classList.toggle("rail", on);
     button.setAttribute("aria-expanded", String(!on));
     button.setAttribute("aria-label", on ? "ขยายแถบเมนู" : "ย่อแถบเมนู");
+  };
+  // A choice made with the button or "[" is remembered; the narrow-screen default is not.
+  const setRail = (on) => {
+    showRail(on);
     writeRail(on);
   };
-  setRail(readRail());
+  showRail(readRail() ?? window.matchMedia(NARROW).matches);
 
   button.addEventListener("click", () => setRail(!shell.classList.contains("rail")));
   document.addEventListener("keydown", (event) => {
