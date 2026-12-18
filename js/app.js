@@ -40,6 +40,7 @@ import * as calendar from "./domain/calendar.js";
 import { initShell, setFestive } from "./shell.js";
 import { courseBandsIn, courseRangeText } from "./domain/development.js";
 import { MPP_TYPES } from "./domain/mpp.js";
+import { buildTemplate, seedFromTemplate } from "./domain/templates.js";
 import { bangkokToday, bangkokYearMonth, thaiStamp } from "./domain/bangkok-time.js";
 import { HOLIDAY_DETAIL, holidayRemovePlan, holidayStatusText } from "./domain/mpp-holidays.js";
 import {
@@ -97,6 +98,7 @@ const state = {
   tasks: [],
   holidays: new Map(), // weekday holiday docs by "YYYY-MM-DD" (the doc id): {date, source?, mpp?}
   workdays: new Set(), // weekend days the user has marked as working days
+  templates: [], // saved task templates, sorted by name; kept out of COLLECTIONS so they never gate the first render
   selected: null, // ISO date picked in the calendar, or null
   filterType: null, // mission type (0-6) the sidebar dims the rest to, or null
   onlyUnsent: false, // dim tasks MPP already holds
@@ -788,8 +790,81 @@ function openTaskModal(taskId = null, date = null, slot = "MORNING") {
     applySlotTimes();
   }
   setupMppSection(task);
+  $("template-row").hidden = Boolean(task);
+  renderTemplateOptions();
   showModal("task-modal", true);
   $("task-project").focus();
+}
+
+// ---------- task templates ----------
+
+// Toasts and answers false when the task ends at or before it starts.
+function endsAfterStart(timeStart, timeEnd) {
+  if (timeEnd > timeStart) return true;
+  toast("เวลาจบต้องอยู่หลังเวลาเริ่ม", "error");
+  return false;
+}
+
+function renderTemplateOptions() {
+  const select = $("task-template");
+  const chosen = select.value;
+  select.replaceChildren(el("option", { value: "" }, "ไม่ใช้แม่แบบ"));
+  for (const template of state.templates) select.append(el("option", { value: template.id }, template.name));
+  select.value = state.templates.some((t) => t.id === chosen) ? chosen : "";
+  $("btn-template-delete").hidden = select.value === "";
+}
+
+// Fills the new task's project, slot, times and MPP form from the picked template; the date stays.
+function pickTemplate() {
+  const template = state.templates.find((t) => t.id === $("task-template").value);
+  $("btn-template-delete").hidden = !template;
+  if (!template) return;
+  const seed = seedFromTemplate(template);
+  $("task-project").value = seed.project;
+  $("task-slot").value = seed.slot;
+  writeTime("task-time-start", seed.timeStart);
+  writeTime("task-time-end", seed.timeEnd);
+  setupMppSection(null, seed.mpp);
+}
+
+async function saveTemplate() {
+  const project = $("task-project").value.trim();
+  if (!project) {
+    $("task-project").focus();
+    return;
+  }
+  const timeStart = readTime("task-time-start");
+  const timeEnd = readTime("task-time-end");
+  if (!endsAfterStart(timeStart, timeEnd)) return;
+  const picked = pickedType();
+  const template = buildTemplate({
+    project,
+    slot: $("task-slot").value,
+    timeStart,
+    timeEnd,
+    ...(picked === DEVELOPMENT ? { kind: DEVELOPMENT } : { type: picked }),
+    values: readMppValues(),
+  });
+  try {
+    await setDoc(doc(collection(db, "templates")), template);
+  } catch (err) {
+    console.error(err);
+    toast("บันทึกแม่แบบไม่สำเร็จ", "error");
+    return;
+  }
+  toast("บันทึกแม่แบบแล้ว");
+}
+
+async function deleteTemplate() {
+  const template = state.templates.find((t) => t.id === $("task-template").value);
+  if (!template) return;
+  if (!await confirmDialog(`ลบแม่แบบ "${template.name}"?`)) return;
+  try {
+    await deleteDoc(doc(db, "templates", template.id));
+  } catch (err) {
+    console.error(err);
+    toast("ลบแม่แบบไม่สำเร็จ", "error");
+  }
 }
 
 async function saveTask(event) {
@@ -802,10 +877,7 @@ async function saveTask(event) {
     $("task-project").focus();
     return;
   }
-  if (timeEnd <= timeStart) {
-    toast("เวลาจบต้องอยู่หลังเวลาเริ่ม", "error");
-    return;
-  }
+  if (!endsAfterStart(timeStart, timeEnd)) return;
 
   const id = $("task-id").value || doc(collection(db, "tasks")).id;
   $("task-id").value = id; // the MPP status update finds this task by the same id
@@ -2145,13 +2217,15 @@ function lockMppType(bound) {
   $("task-mpp-type-note").hidden = !bound;
 }
 
-function setupMppSection(task) {
+// `seed` is a template's { type | kind, values }: it fills a new task's form, unbound and unlocked.
+function setupMppSection(task, seed = null) {
   const stored = task?.mpp ?? null;
+  const shown = stored ?? seed;
   populateMppTypes();
-  $("task-mpp-type").value = String(stored ? mppTypeOf(stored) : MPP_DEFAULT_TYPE);
+  $("task-mpp-type").value = String(shown ? mppTypeOf(shown) : MPP_DEFAULT_TYPE);
   lockMppType(Boolean(stored?.mppId));
   syncCourseFields();
-  renderMppFields(pickedType(), stored?.values ?? {});
+  renderMppFields(pickedType(), shown?.values ?? {});
   clearFileInputs();
   renderAttachments(stored, pickedType());
   showMppStatus(stored ? effectiveMpp(stored) : null);
@@ -2398,6 +2472,9 @@ function bindEvents() {
   });
   $("task-mpp-fields").addEventListener("change", onMppParentChange);
   $("btn-delete").addEventListener("click", deleteTask);
+  $("task-template").addEventListener("change", pickTemplate);
+  $("btn-save-template").addEventListener("click", saveTemplate);
+  $("btn-template-delete").addEventListener("click", deleteTemplate);
   $("btn-cancel").addEventListener("click", () =>
     showModal("task-modal", false),
   );
@@ -2469,6 +2546,20 @@ function startRealtimeSync() {
       markLoaded("workdays", !snapshot.metadata.fromCache);
     },
     onError("workdays"),
+  ));
+  stops.push(onSnapshot(
+    collection(db, "templates"),
+    (snapshot) => {
+      state.templates = snapshot.docs
+        .map((d) => ({ ...d.data(), id: d.id }))
+        .filter((t) => typeof t.name === "string") // a doc without a name cannot be listed or sorted
+        .sort((a, b) => a.name.localeCompare(b.name, "th"));
+      renderTemplateOptions();
+    },
+    (err) => {
+      console.error(err);
+      toast("โหลดแม่แบบไม่สำเร็จ", "error");
+    },
   ));
   stops.push(onSnapshot(
     syncStateRef(),

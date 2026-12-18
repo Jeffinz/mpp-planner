@@ -36,7 +36,7 @@ const owner = () => env.authenticatedContext(OWNER).firestore();
 const stranger = () => env.authenticatedContext("someone-else").firestore();
 const anonymous = () => env.unauthenticatedContext().firestore();
 
-for (const name of ["tasks", "holidays", "workdays"]) {
+for (const name of ["tasks", "holidays", "workdays", "templates"]) {
   test(`owner can read and write ${name}`, async () => {
     await assertSucceeds(setDoc(doc(owner(), `${name}/x`), { date: "2026-11-10" }));
     await assertSucceeds(getDoc(doc(owner(), `${name}/x`)));
