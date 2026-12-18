@@ -53,7 +53,7 @@ Three columns: sidebar, stage (calendar card), day panel.
 
 **Day panel.** Holiday banner when relevant; sections for morning, afternoon and full day; a dashed add button per half day; one button that sets or cancels the rest day. The rest-day toggle lives here, not on the day number.
 
-**Task form.** Two panes. Left: date (with "วันนี้" and "พรุ่งนี้" chips), slot, times, name, mission type. Right: a sticky progress bar ("กรอกครบ N จาก M ช่อง", a jump to the next empty required field), the MPP fields, files and MPP status. The footer says how many required fields remain; saving is always allowed.
+**Task form.** Two panes. Left: date (with "วันนี้" and "พรุ่งนี้" chips), slot, times, name, mission type. Right: a sticky progress bar ("กรอกครบ N จาก M ช่อง", a jump to the next empty required field), the MPP fields, files and MPP status. The footer says how many required fields remain; saving is always allowed. A new task also shows "เริ่มจากแม่แบบ" (`#task-template`, with `#btn-template-delete`) above the date; picking a template fills name, slot, times and the MPP fields but keeps the date. "บันทึกเป็นแม่แบบ" (`#btn-save-template`) in the footer saves the current form as a template. A template keeps no date, end date or MPP id.
 
 **Holiday manager.** Date, optional name (max 40 characters), list with name, date, MPP status, rename and delete. The name is stored only in the planner (`holidays/{date}.name`); MPP always receives "วันหยุด".
 
