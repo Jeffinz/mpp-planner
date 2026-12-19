@@ -48,6 +48,9 @@ const SIGNOFF_FIELDS = [
 const OUTSIDE_AGENCY_FIELD =
   { name: "othr_org", label: "หน่วยงานในพื้นที่", kind: "text", required: false };
 
+// A field with `when: { field, value }` is shown, required and sent only while the named
+// field holds that value, as MPP's own form does.
+
 // A select descriptor says where its options come from: `options: "form"` reads the add
 // form's own field list (GET /form/:type); `options: "reference"` reads
 // GET /reference/:kind with `parent`'s current value as `id`.
@@ -103,9 +106,12 @@ export const MPP_FIELD_SCHEMA = {
     { name: "prtnr_id", label: "ภาคีเครือข่าย", kind: "select", required: false, options: "form" },
     // MPP shows one of these by the partner picked: PN-000004 asks `prtnr_othr`, PN-000001
     // `pulic_sector` (MPP's spelling), PN-000002 `civil_society`; each is required there.
-    { name: "prtnr_othr", label: "อื่น (ระบุ)", kind: "text", required: false },
-    { name: "pulic_sector", label: "ภาครัฐ", kind: "text", required: false },
-    { name: "civil_society", label: "ภาคประชาคม", kind: "text", required: false },
+    { name: "prtnr_othr", label: "อื่น (ระบุ)", kind: "text", required: true,
+      when: { field: "prtnr_id", value: "PN-000004" } },
+    { name: "pulic_sector", label: "ภาครัฐ", kind: "text", required: true,
+      when: { field: "prtnr_id", value: "PN-000001" } },
+    { name: "civil_society", label: "ภาคประชาคม", kind: "text", required: true,
+      when: { field: "prtnr_id", value: "PN-000002" } },
     { name: "trgt_cprtn", label: "กลุ่มเป้าหมาย", kind: "textarea", required: false },
     { name: "prtcpnt_cprtn", label: "จำนวนผู้เข้าร่วม", kind: "number", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
@@ -165,6 +171,11 @@ const TITLE_FIELD = {
 
 function text(value) {
   return value == null ? "" : String(value).trim();
+}
+
+/** Says whether a field is in play: it has no `when`, or its controlling field holds that value. */
+export function appliesTo(field, values) {
+  return !field.when || text(values[field.when.field]) === field.when.value;
 }
 
 /**
@@ -249,6 +260,7 @@ export function assembleMission({ type, task = {}, values = {}, emptyGroups = ne
       missing.push(...table.missing);
       continue;
     }
+    if (!appliesTo(field, values)) continue;
     const submitted = submittedValues(fieldValue(field.name, { type, task, values }));
     if (submitted.length === 0) {
       if (field.required) missing.push({ name: field.name, label: field.label });
@@ -306,7 +318,7 @@ function buildEdit({ fields, auto, valueOf, values }) {
       continue;
     }
     const raw = values[field.name];
-    if (field.required && submittedValues(raw ?? "").length === 0) {
+    if (field.required && appliesTo(field, values) && submittedValues(raw ?? "").length === 0) {
       missing.push({ name: field.name, label: field.label });
     }
     if (Object.hasOwn(values, field.name)) add(field.name, raw, field.name.endsWith("[]"));

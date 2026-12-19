@@ -341,6 +341,35 @@ test("the outside agency name appears only for the external agency type", async 
   await expect(page.locator('#task-mpp-fields [data-field="othr_org"]')).toHaveCount(0);
 });
 
+test("type 3 shows the partner block of the partner picked and requires it", async ({ page }) => {
+  const calls = [];
+  await stubRelay(page, missionRoutes(calls, () => ({ status: "success" })));
+  await openTaskModal(page);
+  await page.locator("#task-date").fill("02/11/2569");
+  await page.locator("#task-project").fill("ประสานภาคี");
+  await page.locator("#task-mpp-type").selectOption("3");
+  await fillMissionFields(page, { agency: false });
+  await page.locator('#task-mpp-fields [data-field="rslt_act"]').fill("ผลทดสอบ");
+  const block = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  const partner = page.locator('#task-mpp-fields select[data-field="prtnr_id"]');
+
+  for (const name of ["pulic_sector", "civil_society", "prtnr_othr"]) await expect(block(name)).toHaveCount(0);
+  await partner.selectOption("PN-000001");
+  await expect(block("pulic_sector")).toBeVisible();
+  await expect(block("civil_society")).toHaveCount(0);
+  await partner.selectOption("PN-000002");
+  await expect(block("civil_society")).toBeVisible();
+  await expect(block("pulic_sector")).toHaveCount(0);
+  await partner.selectOption("PN-000003");
+  for (const name of ["pulic_sector", "civil_society", "prtnr_othr"]) await expect(block(name)).toHaveCount(0);
+
+  // The public sector asks for its name: an empty block stops the save.
+  await partner.selectOption("PN-000001");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toContainText("ภาครัฐ");
+  expect(calls).toHaveLength(0);
+});
+
 test("province and village lists filter as you type", async ({ page }) => {
   await stubRelay(page, missionRoutes([], () => ({ status: "success" })));
   await openTaskModal(page);

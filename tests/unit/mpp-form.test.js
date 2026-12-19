@@ -18,6 +18,7 @@ import {
   assembleDevelopmentEdit,
   isAllowedDevelopmentField,
   fieldsOf,
+  appliesTo,
 } from "../../js/domain/mpp-form.js";
 import { STAKEHOLDER_COLUMNS, stakeholderName, stakeholderValues } from "../../js/domain/stakeholders.js";
 
@@ -177,6 +178,47 @@ test("place and agency selects say where their options come from", () => {
 test("type 3 picks its partner from MPP's own list, not free text", () => {
   const partner = MPP_FIELD_SCHEMA[3].find((field) => field.name === "prtnr_id");
   assert.deepEqual([partner.kind, partner.options], ["select", "form"]);
+});
+
+// MPP asks for one partner block by the partner picked: PN-000001 the public sector,
+// PN-000002 civil society, PN-000004 the typed "other"; PN-000003 asks for nothing more.
+const TYPE3_BASE = { ...SHARED_VALUES, type_cprtn_id: "TC-000002", rslt_act: "ผล" };
+const PARTNER_BLOCKS = [
+  ["PN-000001", "pulic_sector"], ["PN-000002", "civil_society"], ["PN-000004", "prtnr_othr"],
+];
+
+test("a partner block is required, and sent, only for the partner that asks for it", () => {
+  for (const [partner, block] of PARTNER_BLOCKS) {
+    const empty = assembleMission({ type: 3, task: TASK, values: { ...TYPE3_BASE, prtnr_id: partner } });
+    assert.ok(empty.missing.some((field) => field.name === block), `${partner} requires ${block}`);
+    const filled = assembleMission({ type: 3, task: TASK, values: { ...TYPE3_BASE, prtnr_id: partner, [block]: "x" } });
+    assert.ok(!filled.missing.some((field) => field.name === block));
+    assert.ok(filled.entries.some(([name]) => name === block));
+  }
+});
+
+test("a partner block left over from another partner is neither required nor sent", () => {
+  const others = PARTNER_BLOCKS.filter(([partner]) => partner !== "PN-000001").map(([, block]) => block);
+  const values = { ...TYPE3_BASE, prtnr_id: "PN-000001", pulic_sector: "รัฐ", prtnr_othr: "เก่า", civil_society: "เก่า" };
+  const { entries, missing } = assembleMission({ type: 3, task: TASK, values });
+  assert.deepEqual(missing.map((field) => field.name).filter((name) => others.includes(name)), []);
+  assert.deepEqual(entries.filter(([name]) => others.includes(name)), []);
+  const local = assembleMission({ type: 3, task: TASK, values: { ...TYPE3_BASE, prtnr_id: "PN-000003" } });
+  assert.deepEqual(local.missing, []);
+});
+
+test("an edit requires the partner block only for the partner that asks for it", () => {
+  const edit = (values) => assembleEdit({ type: 3, task: TASK, values: { ...TYPE3_BASE, ...values } });
+  assert.ok(edit({ prtnr_id: "PN-000002" }).missing.some((field) => field.name === "civil_society"));
+  assert.ok(!edit({ prtnr_id: "PN-000003" }).missing.some((field) => field.name === "civil_society"));
+});
+
+test("appliesTo tells whether a conditional field is in play", () => {
+  const block = MPP_FIELD_SCHEMA[3].find((field) => field.name === "pulic_sector");
+  assert.equal(appliesTo(block, { prtnr_id: "PN-000001" }), true);
+  assert.equal(appliesTo(block, { prtnr_id: "PN-000002" }), false);
+  assert.equal(appliesTo(block, {}), false);
+  assert.equal(appliesTo(MPP_FIELD_SCHEMA[3][0], {}), true);
 });
 
 test("fields MPP only requires in some cases stay optional", () => {
