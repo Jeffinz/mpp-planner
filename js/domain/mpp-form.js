@@ -87,6 +87,7 @@ export const MPP_FIELD_SCHEMA = {
     OUTSIDE_AGENCY_FIELD,
     { name: "frwd_dt", label: "รายละเอียดการส่งต่อ", kind: "text", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
+    { name: "media_link", label: "ลิงค์สื่อที่จัดทำ", kind: "text", required: false },
     ...SIGNOFF_FIELDS,
   ],
   3: [
@@ -99,10 +100,16 @@ export const MPP_FIELD_SCHEMA = {
     { name: "trgt_space", label: "กลุ่มเป้าหมาย", kind: "textarea", required: false },
     { name: "prtcpnt_space", label: "จำนวนผู้เข้าร่วม", kind: "number", required: false },
     { name: "obj_cprtn", label: "วัตถุประสงค์", kind: "textarea", required: false },
-    { name: "prtnr_id", label: "ภาคีเครือข่าย", kind: "text", required: false },
+    { name: "prtnr_id", label: "ภาคีเครือข่าย", kind: "select", required: false, options: "form" },
+    // MPP shows one of these by the partner picked: PN-000004 asks `prtnr_othr`, PN-000001
+    // `pulic_sector` (MPP's spelling), PN-000002 `civil_society`; each is required there.
+    { name: "prtnr_othr", label: "อื่น (ระบุ)", kind: "text", required: false },
+    { name: "pulic_sector", label: "ภาครัฐ", kind: "text", required: false },
+    { name: "civil_society", label: "ภาคประชาคม", kind: "text", required: false },
     { name: "trgt_cprtn", label: "กลุ่มเป้าหมาย", kind: "textarea", required: false },
     { name: "prtcpnt_cprtn", label: "จำนวนผู้เข้าร่วม", kind: "number", required: false },
     { name: "rslt_act", label: "ผลการดำเนินงานของกิจกรรม", kind: "textarea", required: true },
+    { name: "feedback", label: "ปัญหาข้อเสนอแนะ", kind: "textarea", required: false },
     ...SIGNOFF_FIELDS,
   ],
   4: [
