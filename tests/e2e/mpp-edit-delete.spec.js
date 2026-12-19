@@ -8,6 +8,7 @@ import {
   missionRoutes,
   openTaskModal,
   fillTaskAndMission,
+  fillMissionFields,
   taskDocs,
 } from "./helpers.js";
 
@@ -217,6 +218,29 @@ test("an edit clears only the fields the user emptied and leaves fields never fi
   const sent = calls.edits[0].entries;
   expect(sent.filter(([name]) => name === "othr_org")).toEqual([["othr_org", ""]]);
   expect(sent.some(([name]) => name === "type_org_list_id")).toBe(false);
+});
+
+test("a reopened type 3 task shows its partner block with the saved value", async ({ page }) => {
+  const { routes } = relayRoutes();
+  await stubRelay(page, routes);
+  const field = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  await openTaskModal(page);
+  await page.locator("#task-date").fill("02/11/2569");
+  await page.locator("#task-project").fill("งานภาคีรัฐ");
+  await page.locator("#task-mpp-type").selectOption("3");
+  await fillMissionFields(page, { agency: false });
+  await field("rslt_act").fill("ผลทดสอบ");
+  await field("type_cprtn_id").fill("TC-000002"); // the stub lists no options, so it stays typeable
+  await page.locator('#task-mpp-fields select[data-field="prtnr_id"]').selectOption("PN-000001");
+  await field("pulic_sector").fill("กรมทดสอบ");
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page.locator("#task-mpp-status")).toHaveText("ส่งเข้า MPP แล้ว");
+  await page.locator("#btn-close-task").click();
+
+  await reopen(page, "งานภาคีรัฐ");
+  await expect(field("prtnr_id")).toHaveValue("PN-000001");
+  await expect(field("pulic_sector")).toHaveValue("กรมทดสอบ");
+  await expect(field("civil_society")).toHaveCount(0);
 });
 
 // Adds a delete stub to relay routes; `answer` gives each delete call's answer.
