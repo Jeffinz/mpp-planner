@@ -1861,6 +1861,7 @@ async function loadFormFieldOptions(type, fields, values, seq) {
     return;
   }
   if (seq !== mppFieldsSeq) return;
+  mppFormFields = answer?.fields ?? {};
   for (const field of fields) {
     const options = optionsOf(answer?.fields?.[field.name]);
     if (options.length === 0) continue;
@@ -1948,20 +1949,31 @@ function syncOutsideAgencyField(type) {
   }
 }
 
-// A field with a `when` condition (type 3's partner blocks) has a control only while its
+// A conditional field appearing after the form's option lists arrived gets its list at once;
+// before they arrive it starts as the usual text stand-in, which loadFormFieldOptions swaps.
+function newConditionalControl(field, value) {
+  const options = field.options === "form" ? optionsOf(mppFormFields[field.name]) : [];
+  if (options.length === 0) return mppFieldInput(field, value);
+  return mppChoiceInput(field, carryChoice(value, options), options);
+}
+
+// A field with a `when` condition (type 3's cooperation and partner blocks) has a control only while its
 // controlling field holds the condition's value, so a hidden value can never be sent.
 // `values` seeds a control that appears while a stored task opens.
 function syncConditionalFields(type, values = {}) {
-  for (const field of mppSchema(type).filter((item) => item.when)) {
+  const schema = mppSchema(type);
+  for (const field of schema.filter((item) => item.when)) {
     const controller = mppFieldControls.get(field.when.field);
     const show = appliesTo(field, { [field.when.field]: controller?.value });
     const control = mppFieldControls.get(field.name);
     if (show && !control) {
-      const created = mppFieldInput(field, values[field.name]);
+      const created = newConditionalControl(field, values[field.name]);
       mppFieldControls.set(field.name, created);
       const wrapper = mppFieldWrap(field, created);
-      const label = controller?.closest("label");
-      if (label) label.after(wrapper);
+      // Sit after the nearest field above it in the schema, so a block keeps MPP's order.
+      const above = schema.slice(0, schema.indexOf(field)).reverse()
+        .map((item) => mppFieldControls.get(item.name)?.closest("label")).find(Boolean);
+      if (above) above.after(wrapper);
       else $("task-mpp-fields").append(wrapper);
     } else if (!show && control) {
       control.closest("label")?.remove();
@@ -1978,6 +1990,7 @@ const STAKEHOLDER_CHOICES = [
   "group_psn_id", "group_psn_lst_id", "pwr_inflnc_id", "type_impct_id", "stkhldr_attd_id", "level_pblc_id",
 ];
 let stakeholderFormFields = {}; // the add form's option lists for the table's columns
+let mppFormFields = {}; // the add form's option lists, by field name, once loaded
 const personLists = new Map(); // group id -> its loaded person options
 
 // Groups whose loaded person list holds no one but the "other" option MPP's script always adds.
@@ -2171,6 +2184,7 @@ function renderMppFields(type, values = {}) {
   mppFieldControls.clear();
   personLists.clear();
   stakeholderFormFields = {};
+  mppFormFields = {};
   const auto = autoFieldNames(type);
   const fields = mppSchema(type).filter((field) => !auto.has(field.name));
   for (const field of fields.filter((item) => !item.when)) {

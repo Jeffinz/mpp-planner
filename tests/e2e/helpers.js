@@ -87,6 +87,10 @@ export const FORM_OPTIONS = {
       { value: "TX-000001", label: "ระนาบแนวตั้ง" },
       { value: "TX-000003", label: "ระนาบผู้นำ" },
     ],
+    type_cprtn_id: [
+      { value: "TC-000001", label: "สร้างพื้นที่กลาง" },
+      { value: "TC-000002", label: "ประสานความร่วมมือ" },
+    ],
     prtnr_id: [
       { value: "PN-000001", label: "ภาครัฐ" },
       { value: "PN-000002", label: "ภาคประชาสังคม" },

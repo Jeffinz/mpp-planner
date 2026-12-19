@@ -352,6 +352,10 @@ test("type 3 shows the partner block of the partner picked and requires it", asy
   await page.locator('#task-mpp-fields [data-field="rslt_act"]').fill("ผลทดสอบ");
   const block = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
   const partner = page.locator('#task-mpp-fields select[data-field="prtnr_id"]');
+  await page.locator('#task-mpp-fields select[data-field="type_cprtn_id"]').selectOption("TC-000002");
+  await block("obj_cprtn").fill("วัตถุประสงค์");
+  await block("trgt_cprtn").fill("กลุ่มเป้าหมาย");
+  await block("prtcpnt_cprtn").fill("5");
 
   for (const name of ["pulic_sector", "civil_society", "prtnr_othr"]) await expect(block(name)).toHaveCount(0);
   await partner.selectOption("PN-000001");
@@ -368,6 +372,34 @@ test("type 3 shows the partner block of the partner picked and requires it", asy
   await page.getByRole("button", { name: "บันทึก" }).click();
   await expect(page.locator("#task-mpp-status")).toContainText("ภาครัฐ");
   expect(calls).toHaveLength(0);
+});
+
+test("type 3 shows the block of the cooperation type picked, in MPP's order", async ({ page }) => {
+  await stubRelay(page, missionRoutes([], () => ({ status: "success" })));
+  await openTaskModal(page);
+  await page.locator("#task-date").fill("02/11/2569");
+  await page.locator("#task-project").fill("ประสานภาคี");
+  await page.locator("#task-mpp-type").selectOption("3");
+  const block = (name) => page.locator(`#task-mpp-fields [data-field="${name}"]`);
+  const kind = page.locator('#task-mpp-fields select[data-field="type_cprtn_id"]');
+  const space = ["obj_space", "trgt_space", "prtcpnt_space"];
+  const cooperation = ["obj_cprtn", "prtnr_id", "trgt_cprtn", "prtcpnt_cprtn"];
+
+  for (const name of [...space, ...cooperation]) await expect(block(name)).toHaveCount(0);
+  await kind.selectOption("TC-000001");
+  for (const name of space) await expect(block(name)).toBeVisible();
+  for (const name of cooperation) await expect(block(name)).toHaveCount(0);
+  await kind.selectOption("TC-000002");
+  for (const name of cooperation) await expect(block(name)).toBeVisible();
+  for (const name of space) await expect(block(name)).toHaveCount(0);
+
+  // The partner list arrives with the block, and the blocks keep MPP's order.
+  await expect(block("prtnr_id").locator("option")).toHaveCount(5);
+  const order = await page.locator("#task-mpp-fields [data-field]").evaluateAll(
+    (nodes) => nodes.map((node) => node.dataset.field));
+  expect(order.filter((name) => cooperation.includes(name))).toEqual(cooperation);
+  expect(order.indexOf("type_cprtn_id")).toBeLessThan(order.indexOf("obj_cprtn"));
+  expect(order.indexOf("trgt_cprtn")).toBeLessThan(order.indexOf("rslt_act"));
 });
 
 test("province and village lists filter as you type", async ({ page }) => {
