@@ -33,6 +33,7 @@ import {
   assembleDevelopmentEdit,
   assembleEdit,
   assembleMission,
+  appliesTo,
   autoFieldNames,
   fieldsOf,
 } from "./domain/mpp-form.js";
@@ -1868,6 +1869,7 @@ async function loadFormFieldOptions(type, fields, values, seq) {
   }
   applyStakeholderFormOptions(answer?.fields);
   syncOutsideAgencyField(type);
+  syncConditionalFields(type, values);
 }
 
 // Clears a reference field. A select or combobox falls back to its placeholder; a text
@@ -1943,6 +1945,28 @@ function syncOutsideAgencyField(type) {
   } else if (!show && control) {
     control.closest("label")?.remove();
     mppFieldControls.delete(field.name);
+  }
+}
+
+// A field with a `when` condition (type 3's partner blocks) has a control only while its
+// controlling field holds the condition's value, so a hidden value can never be sent.
+// `values` seeds a control that appears while a stored task opens.
+function syncConditionalFields(type, values = {}) {
+  for (const field of mppSchema(type).filter((item) => item.when)) {
+    const controller = mppFieldControls.get(field.when.field);
+    const show = appliesTo(field, { [field.when.field]: controller?.value });
+    const control = mppFieldControls.get(field.name);
+    if (show && !control) {
+      const created = mppFieldInput(field, values[field.name]);
+      mppFieldControls.set(field.name, created);
+      const wrapper = mppFieldWrap(field, created);
+      const label = controller?.closest("label");
+      if (label) label.after(wrapper);
+      else $("task-mpp-fields").append(wrapper);
+    } else if (!show && control) {
+      control.closest("label")?.remove();
+      mppFieldControls.delete(field.name);
+    }
   }
 }
 
@@ -2134,6 +2158,7 @@ function onMppParentChange(event) {
     loadReferenceField(child, "", seq);
   }
   if (node.dataset.field === "type_org_id") syncOutsideAgencyField(type);
+  syncConditionalFields(type);
 }
 
 // Renders every mission field the task does not supply, keeping `values` for names that
@@ -2148,7 +2173,7 @@ function renderMppFields(type, values = {}) {
   stakeholderFormFields = {};
   const auto = autoFieldNames(type);
   const fields = mppSchema(type).filter((field) => !auto.has(field.name));
-  for (const field of fields) {
+  for (const field of fields.filter((item) => !item.when)) {
     if (field.kind === "stakeholders") {
       box.append(mppStakeholderTable(field, values));
       continue;
@@ -2163,6 +2188,7 @@ function renderMppFields(type, values = {}) {
     if (field.options === "reference") loadReferenceField(field, values[field.name], seq);
   }
   syncOutsideAgencyField(type);
+  syncConditionalFields(type, values);
   updateTaskProgress();
 }
 
@@ -2186,8 +2212,10 @@ function readMppValues() {
 function mppProgress() {
   const type = pickedType();
   const auto = autoFieldNames(type);
-  const required = mppSchema(type).filter((f) => f.required && f.kind !== "stakeholders" && !auto.has(f.name));
   const values = readMppValues();
+  const required = mppSchema(type).filter(
+    (f) => f.required && f.kind !== "stakeholders" && !auto.has(f.name) && appliesTo(f, values),
+  );
   const missing = required.filter((f) => values[f.name] === undefined);
   return { total: required.length, done: required.length - missing.length, missing };
 }

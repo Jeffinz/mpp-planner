@@ -87,6 +87,12 @@ export const FORM_OPTIONS = {
       { value: "TX-000001", label: "ระนาบแนวตั้ง" },
       { value: "TX-000003", label: "ระนาบผู้นำ" },
     ],
+    prtnr_id: [
+      { value: "PN-000001", label: "ภาครัฐ" },
+      { value: "PN-000002", label: "ภาคประชาสังคม" },
+      { value: "PN-000003", label: "ผู้นำท้องถิ่น" },
+      { value: "PN-000004", label: "อื่น ๆ" },
+    ],
     // The type 1 stakeholder table: MPP's add page names these bare and writes Thai text beside each.
     group_psn_id: [
       { value: "GP-000001", label: "ผู้นำท้องที่" },
