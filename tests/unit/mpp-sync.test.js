@@ -103,8 +103,8 @@ test("editValues marks a shown field the user emptied as cleared", () => {
   // frwd_dt is not a type 4 field, so it is MPP-only there; for type 2 the form owns it.
   const shown = new Set(["frwd_dt", "cmm_id[]"]);
   assert.deepEqual(
-    editValues(2, { frwd_dt: "เก่า", "cmm_id[]": ["C1"], media_link: "x" }, {}, shown),
-    { media_link: "x", frwd_dt: "", "cmm_id[]": [] },
+    editValues(2, { frwd_dt: "เก่า", "cmm_id[]": ["C1"], msn1_id: "x" }, {}, shown),
+    { msn1_id: "x", frwd_dt: "", "cmm_id[]": [] },
   );
 });
 

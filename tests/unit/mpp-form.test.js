@@ -35,7 +35,8 @@ const SHARED = [...LOCATION, ...SIGNOFF];
 
 // Fields each cooperation type adds to mission 3, in the order its add form shows them.
 const COOPERATION_FIELDS = [
-  "obj_space", "trgt_space", "prtcpnt_space", "obj_cprtn", "prtnr_id", "trgt_cprtn", "prtcpnt_cprtn",
+  "obj_space", "trgt_space", "prtcpnt_space", "obj_cprtn", "prtnr_id", "prtnr_othr", "pulic_sector",
+  "civil_society", "trgt_cprtn", "prtcpnt_cprtn",
 ];
 
 // Field names in the order MPP's own add form lays them out, checked against the
@@ -44,9 +45,9 @@ const SCHEMA_ORDER = {
   1: [...SCHEDULE, ...LOCATION, "topic", "type_cnflct_id", "cnflct_othr", "cnflct_decs", "cnflct_axs[]",
     "type_cnflct_lv_id", "type_cnflct_lv_decs", "type_manage_id", "stkhldr", ...SIGNOFF],
   2: [...SCHEDULE, ...LOCATION, "num_prtcpnt", "topic", "cmm_gdln_id[]", "resolve_issue", "cmm_id[]",
-    "type_org_id", "type_org_list_id", "othr_org", "frwd_dt", "rslt_act", ...SIGNOFF],
+    "type_org_id", "type_org_list_id", "othr_org", "frwd_dt", "rslt_act", "media_link", ...SIGNOFF],
   3: [...SCHEDULE, ...LOCATION, "topic", "type_cprtn_id", ...COOPERATION_FIELDS,
-    "rslt_act", ...SIGNOFF],
+    "rslt_act", "feedback", ...SIGNOFF],
   4: [...SCHEDULE, ...LOCATION, ...SIGNOFF, "type_org_id", "type_org_list_id", "othr_org", "prjct_name",
     "obj_prjct", "msn_vlntr", "rslt_act", "num_prtcpnt"],
   5: [...SCHEDULE, ...LOCATION, "type_vlntr_id", "type_org_id", "type_org_list_id", "othr_org", "act_name",
@@ -173,6 +174,11 @@ test("place and agency selects say where their options come from", () => {
   );
 });
 
+test("type 3 picks its partner from MPP's own list, not free text", () => {
+  const partner = MPP_FIELD_SCHEMA[3].find((field) => field.name === "prtnr_id");
+  assert.deepEqual([partner.kind, partner.options], ["select", "form"]);
+});
+
 test("fields MPP only requires in some cases stay optional", () => {
   const conditional = [
     [1, "cnflct_othr"],
@@ -180,6 +186,8 @@ test("fields MPP only requires in some cases stay optional", () => {
     [2, "resolve_issue"],
     [2, "type_org_id"],
     [2, "frwd_dt"],
+    [2, "media_link"],
+    [3, "feedback"],
     ...COOPERATION_FIELDS.map((name) => [3, name]),
     [4, "type_org_list_id"],
     [5, "type_org_list_id"],
@@ -420,10 +428,10 @@ test("assembleEdit sends each checked value and nothing for an empty group", () 
 
 test("assembleEdit puts task fields, then schema fields, then edit-page-only fields", () => {
   const { entries } = assembleEdit({ type: 2, task: TASK,
-    values: { media_link: "https://x", ...TYPE2_REQUIRED, "stkhldr[0][group_psn_id]": "GP-1" } });
+    values: { msn1_id: "https://x", ...TYPE2_REQUIRED, "stkhldr[0][group_psn_id]": "GP-1" } });
   const names = entries.map(([name]) => name);
   assert.deepEqual(names.slice(0, 5), ["yr_bg", "date_work", "time_b", "time_e", "topic"]);
-  assert.deepEqual(names.slice(-2), ["media_link", "stkhldr[0][group_psn_id]"]);
+  assert.deepEqual(names.slice(-2), ["msn1_id", "stkhldr[0][group_psn_id]"]);
 });
 
 test("assembleEdit reports missing required fields like assembleMission", () => {
