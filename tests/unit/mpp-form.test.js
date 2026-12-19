@@ -182,7 +182,9 @@ test("type 3 picks its partner from MPP's own list, not free text", () => {
 
 // MPP asks for one partner block by the partner picked: PN-000001 the public sector,
 // PN-000002 civil society, PN-000004 the typed "other"; PN-000003 asks for nothing more.
-const TYPE3_BASE = { ...SHARED_VALUES, type_cprtn_id: "TC-000002", rslt_act: "ผล" };
+const TYPE3_BASE = {
+  ...SHARED_VALUES, type_cprtn_id: "TC-000002", obj_cprtn: "o", trgt_cprtn: "t", prtcpnt_cprtn: "5", rslt_act: "ผล",
+};
 const PARTNER_BLOCKS = [
   ["PN-000001", "pulic_sector"], ["PN-000002", "civil_society"], ["PN-000004", "prtnr_othr"],
 ];
@@ -205,6 +207,33 @@ test("a partner block left over from another partner is neither required nor sen
   assert.deepEqual(entries.filter(([name]) => others.includes(name)), []);
   const local = assembleMission({ type: 3, task: TASK, values: { ...TYPE3_BASE, prtnr_id: "PN-000003" } });
   assert.deepEqual(local.missing, []);
+});
+
+// MPP asks for one block by the cooperation type picked: TC-000001 (a shared space) its
+// space fields, TC-000002 (cooperation) its objective, partner and target fields.
+const SPACE_ONLY = ["obj_space", "trgt_space", "prtcpnt_space"];
+const COOPERATION_ONLY = ["obj_cprtn", "prtnr_id", "trgt_cprtn", "prtcpnt_cprtn"];
+const names = (list) => list.map((item) => (Array.isArray(item) ? item[0] : item.name));
+
+test("each cooperation type requires, and sends, only its own fields", () => {
+  const base = { ...SHARED_VALUES, rslt_act: "ผล" };
+  const run = (values) => assembleMission({ type: 3, task: TASK, values: { ...base, ...values } });
+  const stale = { obj_cprtn: "เก่า", trgt_cprtn: "เก่า", prtcpnt_cprtn: "9", prtnr_id: "PN-000003",
+    obj_space: "เก่า", trgt_space: "เก่า", prtcpnt_space: "9" };
+
+  const space = run({ ...stale, type_cprtn_id: "TC-000001" });
+  assert.deepEqual(space.missing, []);
+  assert.deepEqual(names(space.entries).filter((n) => COOPERATION_ONLY.includes(n)), []);
+  assert.deepEqual(names(space.entries).filter((n) => SPACE_ONLY.includes(n)), SPACE_ONLY);
+
+  const cooperation = run({ ...stale, type_cprtn_id: "TC-000002" });
+  assert.deepEqual(cooperation.missing, []);
+  assert.deepEqual(names(cooperation.entries).filter((n) => SPACE_ONLY.includes(n)), []);
+  assert.deepEqual(names(cooperation.entries).filter((n) => COOPERATION_ONLY.includes(n)), COOPERATION_ONLY);
+
+  assert.deepEqual(names(run({ type_cprtn_id: "TC-000001" }).missing), SPACE_ONLY);
+  assert.deepEqual(names(run({ type_cprtn_id: "TC-000002" }).missing), COOPERATION_ONLY);
+  assert.deepEqual(names(run({}).missing).filter((n) => [...SPACE_ONLY, ...COOPERATION_ONLY].includes(n)), []);
 });
 
 test("an edit requires the partner block only for the partner that asks for it", () => {
@@ -350,10 +379,6 @@ test("type 3 sends the cooperation details the chosen type needs", () => {
     ["obj_space", "วัตถุประสงค์พื้นที่"],
     ["trgt_space", "กลุ่มเป้าหมายพื้นที่"],
     ["prtcpnt_space", "20"],
-    ["obj_cprtn", "วัตถุประสงค์ความร่วมมือ"],
-    ["prtnr_id", "PR-000001"],
-    ["trgt_cprtn", "กลุ่มเป้าหมายความร่วมมือ"],
-    ["prtcpnt_cprtn", "15"],
   ]);
 });
 

@@ -230,7 +230,10 @@ test("a reopened type 3 task shows its partner block with the saved value", asyn
   await page.locator("#task-mpp-type").selectOption("3");
   await fillMissionFields(page, { agency: false });
   await field("rslt_act").fill("ผลทดสอบ");
-  await field("type_cprtn_id").fill("TC-000002"); // the stub lists no options, so it stays typeable
+  await page.locator('#task-mpp-fields select[data-field="type_cprtn_id"]').selectOption("TC-000002");
+  await field("obj_cprtn").fill("วัตถุประสงค์");
+  await field("trgt_cprtn").fill("กลุ่มเป้าหมาย");
+  await field("prtcpnt_cprtn").fill("5");
   await page.locator('#task-mpp-fields select[data-field="prtnr_id"]').selectOption("PN-000001");
   await field("pulic_sector").fill("กรมทดสอบ");
   await page.getByRole("button", { name: "บันทึก" }).click();
@@ -238,6 +241,7 @@ test("a reopened type 3 task shows its partner block with the saved value", asyn
   await page.locator("#btn-close-task").click();
 
   await reopen(page, "งานภาคีรัฐ");
+  await expect(field("type_cprtn_id")).toHaveValue("TC-000002");
   await expect(field("prtnr_id")).toHaveValue("PN-000001");
   await expect(field("pulic_sector")).toHaveValue("กรมทดสอบ");
   await expect(field("civil_society")).toHaveCount(0);
