@@ -69,11 +69,16 @@ test("the captured type 4 edit page offers exactly the type 4 schema fields", ()
   assert.equal(form.values.obj_prjct, "ทดสอบ obj_prjct\nบรรทัดสอง");
 });
 
-test("a duplicated value attribute reads as the first, as a browser does", () => {
-  // mission6's edit page renders time_b as value="08:30" readonly value="08:30:00".
-  const form = parseEditForm(fixture("mission6-edit.html"));
-  assert.equal(form.values.time_b, "08:30");
-  assert.equal(form.values.time_e, "16:30");
+test("a duplicated value attribute reads as the last, which holds the saved data", () => {
+  // mission6's edit page renders a hard-coded default before the saved time:
+  // value="08:30" readonly value="13:00:00".
+  const form = parseEditForm(
+    '<form><input type="hidden" name="id" value="X=">' +
+      '<input type="text" name="time_b" value="08:30" readonly value="13:00:00" />' +
+      '<input type="text" name="time_e" value="16:30" readonly value="16:30:00" /></form>'
+  );
+  assert.equal(form.values.time_b, "13:00:00");
+  assert.equal(form.values.time_e, "16:30:00");
 });
 
 test("checked checkboxes and radios on the captured type 1 page are read", () => {
