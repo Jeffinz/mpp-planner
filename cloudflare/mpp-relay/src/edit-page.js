@@ -23,6 +23,14 @@ export function attributes(source) {
   return attrs;
 }
 
+// MPP's mission6 edit page puts a hard-coded default before the saved value of time_b and time_e
+// (value="08:30" readonly value="13:00:00"), so the last value holds the data.
+function savedValue(source) {
+  const values = [...source.matchAll(ATTRIBUTE_RE)].filter((match) => match[1].toLowerCase() === "value");
+  const last = values.at(-1);
+  return last ? decodeEntities(last[2] ?? last[3] ?? last[4] ?? "") : undefined;
+}
+
 export function textOf(html) {
   return decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 }
@@ -93,7 +101,7 @@ function textareaValue(body) {
  * `id` is the hidden id's value, or null when the page has none (MPP's not-found page has no form).
  * `fieldNames` is every control MPP would submit except id, token and file inputs; it is the
  * allowlist for an edit. Disabled controls are left out of both, as a browser never posts them.
- * `values` holds what MPP would submit now: checked boxes only, the selected options, textarea
+ * `values` holds MPP's saved data (see savedValue for a repeated `value`): checked boxes only, the selected options, textarea
  * text; a `[]` name or a multiple select is always an array, and a select that would post
  * nothing has no entry.
  */
@@ -134,7 +142,7 @@ export function parseEditForm(html) {
     else if (type === "checkbox" || type === "radio") {
       if (!Object.hasOwn(attrs, "checked")) continue;
       value = attrs.value ?? "on";
-    } else value = attrs.value ?? "";
+    } else value = savedValue(inputAttrs) ?? "";
 
     if (isArray) values[name].push(value);
     else values[name] = value;
